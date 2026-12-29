@@ -184,7 +184,7 @@
                 const flare = Math.max(Math.exp(-Math.pow((middle(index, isBefore) - sweep) / 44, 2)), isUnder ? 1 : 0);
                 const thick = Math.min(unit - 2, mix(slim, wide, on) + (isUnder ? 1.6 : 0));
                 const body = lit <= 1 ? blend(shade, before, lit) : blend(before, sand, lit - 1);
-                const bright = flare > .02 ? blend(body, inks.isNight ? partsOf('#fff4dd') : high, flare * .85) : body;
+                const bright = flare > .02 ? blend(body, inks.isNight ? partsOf('#f9f5fb') : high, flare * .85) : body;
                 const top = blend(bright, high, on * (1 - flare * .5));
                 const tall = values[index] * scale * grown, deepness = (backs?.[index] ?? 0) * scale * grown;
                 const round = Math.min(thick / 2, 7);
@@ -234,7 +234,7 @@
                     const on = clamp(light[at.earlier + index] - 1, 0, 1), long = Math.min(unit - 1.5, wide + 7);
                     const y = base - (given.before[index] ?? 0) * scale * (still ? 1 : settle((now - born - index * 3 - 90) / 460));
                     pen.globalAlpha = levels * on;
-                    pen.fillStyle = inks.isNight ? 'rgba(3,17,11,.85)' : 'rgba(255,255,255,.9)';
+                    pen.fillStyle = inks.isNight ? 'rgba(21,8,46,.85)' : 'rgba(255,255,255,.9)';
                     bar(pen, across(middle(index)) - long / 2 - 1, y - 2, long + 2, 4, 2);
                     pen.fillStyle = ink(text, .84);
                     bar(pen, across(middle(index)) - long / 2, y - 1, long, 2, 1);
@@ -704,7 +704,7 @@
     const ROW = ['drop', 'square', 'round', 'pump', 'jar', 'square', 'drop', 'round', 'square', 'pump', 'drop', 'jar', 'square', 'round', 'drop', 'square', 'pump', 'square', 'round', 'drop', 'jar', 'square', 'pump', 'round'];
     const liquids = (ids) => `<linearGradient id="${ids.full}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--p-liquid-1)"/><stop offset=".55" stop-color="var(--p-liquid-2)"/><stop offset="1" stop-color="var(--p-liquid-3)"/></linearGradient>
         <linearGradient id="${ids.low}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--p-sand-hi)"/><stop offset="1" stop-color="var(--p-sand)"/></linearGradient>
-        <linearGradient id="${ids.cap}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8f6a3a"/><stop offset=".3" stop-color="#f3dcb4"/><stop offset=".55" stop-color="#c9a77e"/><stop offset="1" stop-color="#7f5e34"/></linearGradient>
+        <linearGradient id="${ids.cap}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1778b7"/><stop offset=".3" stop-color="#bbe5fe"/><stop offset=".55" stop-color="#4db6f4"/><stop offset="1" stop-color="#386892"/></linearGradient>
         <pattern id="${ids.void}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="2" height="6" fill="var(--p-fall)" opacity=".55"/></pattern>`;
     const bottle = (shape, level, state, ids, x = 0, order = 0) => {
         const { glass, hollow, top, neck, cap, shine } = BOTTLES[shape];

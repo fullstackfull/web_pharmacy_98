@@ -6,8 +6,8 @@ One engine, seven complete themes. Each is a set of real pages made of the compo
 | --- | --- |
 | AURA Beauty House | A whole beauty shop: a home page of twenty sections, seventeen pages (six departments, brands, brand of the month, collections, a season, gifts, offers, guides to care, fragrance and brushes, our story, help) and an arrangement of the nineteen pages the shop already has, with its own demonstration pictures ([register](READY_PICTURES.md)) |
 | AURA Signature Glass | Glass panes, category tiles, one shelf per beauty category, editorial banner. Pages: offers, care guide, gifts, help, our story |
-| AURA Pure Ivory | Few, large things: split first screen, a statement, three products, chips |
-| AURA Forest | Dark by default, full-width first screen, scent and care |
+| AURA Pure | Few, large things: split first screen, a statement, three products, chips |
+| AURA Evening | Dark by default, full-width first screen, scent and care |
 | AURA Soft Beauty | Rose tones, routine in steps, category circles, tabs of products, reviews the shop really has |
 | AURA Celebration | Gifts, mosaic, today's deal, running coupons |
 | AURA Classic | Flat and dense, straight to the products. The look without glass or motion |

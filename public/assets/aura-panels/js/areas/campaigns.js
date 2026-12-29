@@ -552,7 +552,7 @@
         const [type, mode, words] = ['zender_type', 'sms_mode', 'zender_message'].map((id) => document.getElementById(id));
         const [sms, whatsapp, device, gateway] = ['sms-settings', 'whatsapp-settings', 'device-settings', 'gateway-settings'].map((id) => document.getElementById(id));
         const [phone, bubble, lost, door] = ['phone', 'bubble', 'lost', 'door'].map((name) => form.querySelector(`[data-k-code-${name}]`));
-        const [mark, sample] = ['{{otp}}', '482913'];
+        const [mark, sample] = ['{{otp}}', '013450'];
         const follow = () => {
             const isText = type.value === 'sms';
             [sms.hidden, whatsapp.hidden, device.hidden, gateway.hidden] = [!isText, isText, mode.value !== 'devices', mode.value !== 'credits'];

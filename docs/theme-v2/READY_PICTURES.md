@@ -21,23 +21,23 @@ They come with the ready-made theme `beauty_house` and stand on the second shelf
 
 | Name | What it shows | بالعربية | Made for | Light or dark | Cuts |
 | --- | --- | --- | --- | --- | --- |
-| `skincare` | Skin care bottles on a stone base among green leaves | عبوات عناية بالبشرة على قاعدة حجرية بين أوراق خضراء | `hero_banner` | light | desktop, phone, app, square |
-| `makeup` | Lipsticks and powder compacts on a rose ground | أقلام حمرة وعلب بودرة على خلفية وردية | `hero_banner` | light | desktop, phone, app, square |
-| `fragrance` | Two perfume bottles on deep green stands | زجاجتا عطر على قواعد خضراء داكنة | `hero_banner` | dark | desktop, phone, app, square |
-| `haircare` | Hair care bottles before a sage wall | عبوات عناية بالشعر أمام خلفية بلون الميرمية | `editorial_collection` | light | desktop, phone, app, square |
+| `skincare` | Skin care bottles on a stone base among leaves | عبوات عناية بالبشرة على قاعدة حجرية بين أوراق الشجر | `hero_banner` | light | desktop, phone, app, square |
+| `makeup` | Lipsticks and powder compacts on a soft ground | أقلام حمرة وعلب بودرة على خلفية ناعمة | `hero_banner` | light | desktop, phone, app, square |
+| `fragrance` | Two perfume bottles on dark stands | زجاجتا عطر على قواعد داكنة | `hero_banner` | dark | desktop, phone, app, square |
+| `haircare` | Hair care bottles before a quiet wall | عبوات عناية بالشعر أمام جدار هادئ اللون | `editorial_collection` | light | desktop, phone, app, square |
 | `personal` | White towels, soap and body care bottles | مناشف بيضاء وصابون وعبوات عناية بالجسم | `promotional_banner` | light | desktop, phone, app, square |
 | `wellness` | A lit candle, smooth stones and a dark bottle | شمعة مضاءة وأحجار ملساء وزجاجة داكنة | `promotional_banner` | light | desktop, phone, app, square |
-| `premium` | Cream and serum on marble before a champagne arch | كريم وسيروم على رخام أمام قوس بلون الشمبانيا | `editorial_collection` | dark | desktop, phone, app, square |
+| `premium` | Cream and serum on marble before a lit arch | كريم وسيروم على رخام أمام قوس مضيء | `editorial_collection` | dark | desktop, phone, app, square |
 | `gifts` | Gift boxes with ribbons and a perfume bottle | علب هدايا بشرائط وزجاجة عطر | `banner_mosaic` | light | desktop, phone, app, square |
-| `season` | Two golden lanterns and a perfume bottle in evening light | فانوسان ذهبيان وزجاجة عطر في إضاءة مسائية | `campaign_takeover` | dark | desktop, phone, app, square |
+| `season` | Two lanterns and a perfume bottle in evening light | فانوسان وزجاجة عطر في إضاءة مسائية | `campaign_takeover` | dark | desktop, phone, app, square |
 | `routine` | Four care bottles on rising stands | أربع عبوات عناية على قواعد متدرجة | `routine` | light | desktop, phone, app, square |
-| `sun` | Two summer care bottles among green leaves | عبوتا عناية صيفية بين أوراق خضراء | `split_banner` | light | desktop, phone, app, square |
+| `sun` | Two summer care bottles among leaves | عبوتا عناية صيفية بين أوراق الشجر | `split_banner` | light | desktop, phone, app, square |
 | `men` | A care set for men in dark bottles | مجموعة عناية رجالية بعبوات داكنة | `promotional_banner` | dark | desktop, phone, app, square |
-| `brushes` | Make-up brushes in a green cup beside lipsticks | فرش مكياج في كوب أخضر وأقلام حمرة | `split_banner` | light | desktop, phone, app, square |
+| `brushes` | Make-up brushes in a cup beside lipsticks | فرش مكياج في كوب وأقلام حمرة | `split_banner` | light | desktop, phone, app, square |
 | `glasswall` | Overlapping glass panes and coloured spheres | ألواح زجاجية متداخلة وكرات ملونة | `banner_strip` | light | desktop, phone |
-| `silk` | Folds of ivory cloth | طيات قماش عاجية | `banner_strip` | light | desktop, phone |
-| `silk_forest` | Folds of deep green cloth | طيات قماش خضراء داكنة | `banner_strip` | dark | desktop, phone |
-| `silk_rose` | Folds of rose cloth | طيات قماش وردية | `banner_strip` | light | desktop, phone |
-| `silk_sage` | Folds of sage cloth | طيات قماش بلون الميرمية | `banner_strip` | light | desktop, phone |
+| `silk` | Folds of light cloth | طيات قماش فاتحة | `banner_strip` | light | desktop, phone |
+| `silk_forest` | Folds of dark cloth | طيات قماش داكنة | `banner_strip` | dark | desktop, phone |
+| `silk_rose` | Folds of coloured cloth | طيات قماش ملوّنة | `banner_strip` | light | desktop, phone |
+| `silk_sage` | Folds of quiet cloth | طيات قماش هادئة اللون | `banner_strip` | light | desktop, phone |
 
 A picture is exchanged in the editor: open the picture field, choose or upload another, then *Replace everywhere in this draft*. The published version changes only when the draft is published.

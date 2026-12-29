@@ -4,18 +4,18 @@ How the screens of AURA are drawn, and with what. It covers the two panels of th
 
 Read it before you draw a screen. Every part named here is on show at `/admin/design-system`, the playground: each with its variants and the line that uses it, ready to copy, and with switches for the light, the direction and less motion.
 
-Why it is so: [what stood before](what-stood-before.md) keeps the review of the old design with its pictures and says which part answers each weak point ([in Arabic](what-stood-before.ar.md)), and [three directions](three-directions.md) shows the two that were not chosen. [What was repaired](what-was-repaired.md) on the way says how the pages behave now.
+[What was repaired](what-was-repaired.md) on the way says how the pages behave now.
 
 ## 1. The look: the garden at night
 
-AURA is forest green, ivory and sand. The panels are its garden: by day the pages lie in mist, by night the figures are the light. In both, the subject of a page stands on **one dark stage**, lit by a lamp, and everything else is quiet around it.
+The colours, the letters and the logo are the shop's own and are written once, in [`brand/brand.json`](../../brand/brand.json); chapter 3 says how they reach the pages. The panels are its garden: by day the pages lie in mist, by night the figures are the light. In both, the subject of a page stands on **one dark stage**, lit by a lamp, and everything else is quiet around it.
 
 What makes it AURA and nobody else:
 
 - **The niche and the arch.** Pictures stand in a lit niche with a shelf under them: goods, brands, categories, a field waiting for a picture.
 - **The road.** What travels is drawn as one road from the shop's door to the customer's: an order, a return, a delivery, a parcel of a supplier.
 - **The bottle and the shelf.** Stock is a level in a bottle, sales are bottles on a shelf.
-- **The two rings of the name.** Two things that belong together are linked rings: payment and order, website and app, a provider that is connected. Waiting is the two rings running through each other.
+- **The linked rings.** Two things that belong together are linked rings: payment and order, website and app, a provider that is connected. Waiting is one ring with a light that runs round it.
 - **The ticket and the paper.** A coupon is a ticket, money is a receipt, an address is a parcel's label.
 - **The cut corner.** A pane may have one corner cut out for a round button, so that the action belongs to the pane. One to three on a page.
 - **Our own pictures.** Twenty-seven still pictures and six short films made for AURA (`public/assets/aura/scenes`, `<x-k.scene name="…">`), never a bought or a borrowed one.
@@ -37,20 +37,20 @@ What makes it AURA and nobody else:
 
 ## 3. Tokens
 
-`resources/assets/aura-panels/_tokens.scss` holds every colour, measure and time, once for the day and once for the night. A sheet never writes a colour of its own; a part that must be dark on a light page wears the class `k-night` and all tokens inside turn.
+`resources/assets/aura-panels/_tokens.scss` holds every colour, measure and time, once for the day and once for the night. Which colours these are is written in `brand/brand.json`: after a change there run `php scripts/brand/apply.php`, then the two build scripts; `php scripts/brand/apply.php --check` says what differs. A sheet never writes a colour of its own; a part that must be dark on a light page wears the class `k-night` and all tokens inside turn.
 
 | For | Tokens |
 |---|---|
 | Ground and surfaces | `--p-ground` (page), `--p-pane` (glass), `--p-surface` (paper), `--p-surface-2/-3`, `--p-lit`, `--p-well` (a place sunk into the paper), `--p-field` |
 | Text | `--p-text`, `--p-text-2`, `--p-muted`; `--p-accent-text` for a code; never a chart colour |
 | Lines and fills | `--p-line`, `--p-line-strong`, `--p-fill`, `--p-fill-2`, `--p-shelf` (the line a field stands on) |
-| Light | `--p-lamp`, `--p-lamp-flat`, `--p-lamp-ink`, `--p-sand`, `--p-em` (emerald), `--p-em-hi`, `--p-em-lo` |
+| Light | `--p-lamp`, `--p-lamp-flat`, `--p-lamp-ink`, `--p-sand` (the accent of the shop), `--p-em` (its living colour), `--p-em-hi`, `--p-em-lo` |
 | States | `--p-ok`, `--p-warn`, `--p-bad`, `--p-info` and the same with `-soft` |
 | Charts | `--p-chart-1` … `--p-chart-6` in this order, `--p-heat-0` … `-5`, `--p-before` (the period before), `--p-fall` |
 | Corners | stage `--p-r-stage` 28, pane `--p-r-lg` 24 and `--p-r` 20, small `--p-r-sm` 12, `--p-r-xs` 8; a pill is 999 |
 | Time | `--p-fast` 160 ms, `--p-base` 280 ms, `--p-slow` 420 ms, `--p-ease`, `--p-spring` |
 
-**Type.** Tajawal for Arabic, Montserrat for Latin letters and all figures. Titles of a page 27/800, of a pane 15.5/700, text 14/500, notes 13/500, never smaller than 12.5. Large figures are thin (250 to 300) and tight. Figures wear `.k-num`, which keeps them left to right inside Arabic; a margin on a `.k-num` therefore points the wrong way, so use `gap` on its parent.
+**Type.** One family for Arabic and one for Latin letters and all figures, both named in `brand/brand.json`. Titles of a page 27/800, of a pane 15.5/700, text 14/500, notes 13/500, never smaller than 12.5. Large figures are thin (250 to 300) and tight. Figures wear `.k-num`, which keeps them left to right inside Arabic; a margin on a `.k-num` therefore points the wrong way, so use `gap` on its parent.
 
 **Space.** 4, 8, 12, 18, 24, 40. Twelve columns with 12 between them in a bento (`.k-bento > .k-span-3` … `.k-span-9`).
 
@@ -66,7 +66,7 @@ What makes it AURA and nobody else:
 | **Workbench** | the sheet with the fields at one side, at the other the thing itself, which follows every key | the coupon, the general settings |
 | **Settings** | one sheet of lines (name and hint at the start, the answer at the end) with chapters on a string beside it | `/admin/business-settings/web-config` |
 | **Wall** | what is seen rather than read (banners, brands, pictures) hangs as it looks, in different sizes, with its place shown on a small plan | |
-| **Connections** | providers as ivory plates with their mark; linked rings when they work, rings apart when they do not | |
+| **Connections** | providers as light plates with their mark; linked rings when they work, rings apart when they do not | |
 | **Report** | a question as title, its figure, one wide drawing on the night stage, period and export in the cut corner; under it small multiples; then the table with a spark bar in each row | |
 | **File** | one person, order or thing: a band that says who it is and how it stands, then its story and its facts, never six equal cards | |
 | **Conversation** | three parts: who, what was said, what is known | |
@@ -82,7 +82,7 @@ What makes it AURA and nobody else:
 | Till | a counter with the receipt growing beside it |
 | Products, stock | niches on a shelf; the level in a bottle against its limit |
 | Categories, regions, taxes by place | a tree of arches |
-| Brands, providers, channels | plates of ivory |
+| Brands, providers, channels | plates of light paper |
 | Customers, staff, riders, shops | a portrait, how long and how much, the timeline of what they did |
 | Wallet, points, payouts, books | what flows in and out; two columns that must agree |
 | Coupons, deals, campaigns | tickets, a clock, a strip of the calendar |
@@ -194,7 +194,7 @@ Rules: choose the form by the question, the colour last. One axis. Colours in th
 `motion.js`: `count` (a figure runs to its value), `turn`, `change`, `follow` (a spring that follows), `rearrange` (a list puts itself in order), `light`, `sweep`, `tip`. Shared times and springs come from the tokens; the apps use the same spring (`SpringDescription.withDurationAndBounce`).
 
 - A page turns into the next: the frame stands still, the lit place of the menu travels, the page changes (`_shell.scss`, `@view-transition`).
-- What is chosen travels, what opens grows out of what was pressed, what is saved closes the two rings.
+- What is chosen travels, what opens grows out of what was pressed, what is saved closes the ring.
 - Whoever asked for less motion (`prefers-reduced-motion`) sees the end state at once: ask `isStill()` in a script (it is also true while `<html>` carries `data-k-still`, which is the switch of the playground), and end every sheet with movement with the matching `@media` block.
 - Only `transform`, `opacity` and colours move. No endless animation, no blur that moves, no script that runs while nothing changes.
 
@@ -245,7 +245,7 @@ Rules: choose the form by the question, the colour last. One axis. Colours in th
 
 ## 12. The website
 
-The shop is the same garden by day and by night: warm light from above at one end, green from below at the other, panes of light on it, and one lamp for the thing a page asks for. Everything is written under `body.lk` and drawn from what Theme Studio has published; **no sheet of the shop holds a colour of its own**. All parts stand together at `/admin/design-system/shop`.
+The shop is the same garden by day and by night: warm light from above at one end, the shop's own colour from below at the other, panes of light on it, and one lamp for the thing a page asks for. Everything is written under `body.lk` and drawn from what Theme Studio has published; **no sheet of the shop holds a colour of its own**. All parts stand together at `/admin/design-system/shop`.
 
 ### Tokens
 
@@ -259,7 +259,7 @@ Written by `App\Services\Theme\Experience\ExperienceStyles` (what the merchant c
 | `--lk-text`, `--lk-second-ink`, `--lk-muted-text` | three inks, no fourth |
 | `--lk-lamp`, `--lk-lamp-ink`, `--lk-lamp-card`, `--lk-lamp-card-ink` | the one thing to press, the one lit card |
 | `--lk-fill`, `--lk-fill-strong`, `--lk-rest` | a quiet button, the same under the pointer, what is not reached yet |
-| `--lk-sand`, `--lk-sand-bright`, `--lk-sand-text`, `--lk-before` | the champagne accent, brighter, as text, the price of before |
+| `--lk-sand`, `--lk-sand-bright`, `--lk-sand-text`, `--lk-before` | the accent, brighter, as text; the price of before, which is also the middle tone of the shop's own colour |
 | `--lk-good(-fill)`, `--lk-back(-fill)`, `--lk-warning(-fill)`, `--lk-error` | arrived, taken away, careful, wrong |
 | `--lk-r-card`, `--lk-r-glass`, `--lk-r-button`, `--lk-shadow-2`, `--lk-shade` | corners and depth |
 | `--lk-time`, `--lk-swift`, `--lk-press`, `--lk-ease` | times; all are nothing when movement is off |
@@ -283,7 +283,7 @@ In `resources/views/components/lk`, dressed by `resources/assets/aura/_lk.scss`.
 | `<x-lk.window id kind :title>` | `dialog`, `drawer`, `near`; from below on a phone; `data-lk-open="id"`, `data-lk-shut` |
 | `<x-lk.price :now :before :saving>`, `<x-lk.receipt :lines :sum>` | amounts as the writer of money wrote them, and what they come to |
 | `<x-lk.ticket>`, `<x-lk.road :stations>`, `<x-lk.stars :value :count>` | something given (a button in its `stub` takes the ink of the paper), the way of an order, a rating |
-| `<x-lk.arch :src :href>`, `<x-lk.scene name>`, `<x-lk.icon name>`, `<x-lk.plate>` | a photograph in the niche, one of the shop's own pictures, a drawing, an ivory plate for marks drawn for paper |
+| `<x-lk.arch :src :href>`, `<x-lk.scene name>`, `<x-lk.icon name>`, `<x-lk.plate>` | a photograph in the niche, one of the shop's own pictures, a drawing, a light plate for marks drawn for paper |
 | `<x-lk.empty scene :title>`, `<x-lk.bones of count>`, `<x-lk.notice kind>` | nothing yet, in a moment, said beside what it is about |
 
 ### An area

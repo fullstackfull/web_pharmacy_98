@@ -28,7 +28,7 @@ This says what is really in the repository, not what was once planned.
 | Library | Terms | Taken |
 |---|---|---|
 | [Lucide](https://lucide.dev/) | "ISC License Copyright (c) 2026 Lucide Icons and Contributors"; the icons that come from Feather are "The MIT License (MIT) Copyright (c) 2013-present Cole Bemis". Both texts are shipped in `public/assets/aura/LICENSE-Lucide.txt` | The line icons of the shop (`resources/assets/aura/_icons.scss`), not those of the panels |
-| Tajawal and Montserrat | SIL Open Font License 1.1, shipped beside the files in `public/assets/aura/fonts` | The official type. Montserrat in one file with every weight from 100 to 900, for figures and Latin words; Tajawal in 400, 500, 700 and, for Arabic, 800. There is no light Tajawal |
+| The two families named in `brand/brand.json` | SIL Open Font License 1.1, shipped beside the files in `public/assets/aura/fonts` | The official type of this shop: Latin letters and all figures in one file with every weight from 100 to 900, Arabic in 400, 500, 700 and 800 |
 
 ### Looked at for this work and not in the product
 

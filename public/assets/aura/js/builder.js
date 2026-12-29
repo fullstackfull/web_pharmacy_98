@@ -322,8 +322,8 @@
 
         var style = doc.createElement('style');
         style.textContent = '[data-tb-section]{position:relative;transition:box-shadow .18s}'
-            + '[data-tb-section]:hover{box-shadow:inset 0 0 0 2px rgba(61,139,122,.55)}'
-            + '[data-tb-section].tb-selected{box-shadow:inset 0 0 0 2px #3d8b7a}';
+            + '[data-tb-section]:hover{box-shadow:inset 0 0 0 2px rgba(142,109,201,.55)}'
+            + '[data-tb-section].tb-selected{box-shadow:inset 0 0 0 2px #8e6dc9}';
         doc.head && doc.head.appendChild(style);
 
         doc.querySelectorAll('[data-tb-section]').forEach(function (node) {
