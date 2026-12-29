@@ -52,7 +52,7 @@
 <footer class="lk-foot rtl" role="contentinfo" @if (($__experience['components']['footer'] ?? 'brand') === 'brand') data-lk-scheme="dark" @endif>
     <div class="container">
         <div class="lk-foot__first">
-            {{-- Who we are: the rings in their niche, and the shop's own words, the summary of the About us page the merchant wrote. --}}
+            {{-- Who we are: a picture in its niche, and the shop's own words, the summary of the About us page the merchant wrote. --}}
             <a class="lk-foot__niche" href="{{ route('home') }}" aria-label="{{ $web_config['company_name'] }}"><x-lk.scene name="rings_link" :height="74" /></a>
             <div class="lk-foot__shop">
                 <span class="lk-foot__logo">

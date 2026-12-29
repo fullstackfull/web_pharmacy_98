@@ -14,9 +14,9 @@
   box-shadow:
     inset 0 1.5px 0 rgb(255 255 255 / calc(var(--lk-edge) * var(--lk-lit))),
     inset 0 -1px 0 rgb(255 255 255 / calc(var(--lk-edge) * .7 * var(--lk-lit))),
-    inset 0 -14px 22px -18px rgb(201 167 126 / calc(var(--lk-edge) * .75)),
-    0 1px 2px rgb(5 53 34 / calc(var(--lk-glass-depth) * .16)),
-    0 22px 44px -22px rgb(5 53 34 / calc(var(--lk-glass-depth) * .8));
+    inset 0 -14px 22px -18px rgb(77 182 244 / calc(var(--lk-edge) * .75)),
+    0 1px 2px rgb(48 35 80 / calc(var(--lk-glass-depth) * .16)),
+    0 22px 44px -22px rgb(48 35 80 / calc(var(--lk-glass-depth) * .8));
 }
 
 @mixin glass-live {

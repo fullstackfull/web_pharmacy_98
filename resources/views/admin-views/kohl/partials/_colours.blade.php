@@ -1,7 +1,7 @@
 @php
     $pans = [
         translate('ink_and_ground') => ['--p-primary' => translate('what_is_pressed'), '--p-canvas' => translate('ground_of_the_page'), '--p-surface' => translate('pane_of_glass'), '--p-text' => translate('writing'), '--p-muted' => translate('quiet_writing')],
-        translate('light_and_powder') => ['--p-accent' => translate('gold'), '--p-sand' => translate('sand'), '--p-rose' => translate('rose'), '--p-sage' => translate('sage'), '--p-em' => translate('emerald')],
+        translate('light_and_powder') => ['--p-accent' => translate('accent'), '--p-sand' => '2', '--p-rose' => '3', '--p-sage' => '4', '--p-em' => '5'],
         translate('how_it_stands') => ['--p-ok' => translate('good'), '--p-warn' => translate('look_here'), '--p-bad' => translate('something_is_wrong'), '--p-info' => translate('good_to_know'), '--p-fall' => translate('it_fell')],
         translate('drawings') => ['--p-chart-1' => '1', '--p-chart-2' => '2', '--p-chart-3' => '3', '--p-chart-4' => '4', '--p-chart-5' => '5', '--p-chart-6' => '6'],
     ];
@@ -25,5 +25,5 @@
 <div class="k-writing">
     <p class="k-writing__large" lang="ar" dir="rtl">الجمال يبدأ بلمسة</p>
     <p class="k-writing__figure k-num" dir="ltr">24,540</p>
-    <p class="k-writing__small">Tajawal, Montserrat</p>
+    <p class="k-writing__small">{{ \App\Services\Theme\AuraIdentity::ARABIC }}, {{ \App\Services\Theme\AuraIdentity::LATIN }}</p>
 </div>

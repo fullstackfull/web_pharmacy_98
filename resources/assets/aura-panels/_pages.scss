@@ -33,11 +33,11 @@
 .k-ledger__lead {
   display: flex; flex-direction: column; justify-content: space-between; gap: 22px; padding: 20px 22px 22px;
   color: var(--p-forest-text);
-  background: radial-gradient(26rem 16rem at 100% 0, rgb(201 167 126 / .34), transparent 70%), linear-gradient(160deg, #0f4a33, #053522 70%);
+  background: radial-gradient(26rem 16rem at 100% 0, rgb(77 182 244 / .34), transparent 70%), linear-gradient(160deg, #502496, #302350 70%);
 }
 .k-ledger__title { margin: 0; font-size: 16px; font-weight: 600; color: var(--p-forest-text) !important; }
 .k-ledger__amount { font-size: clamp(26px, 1.2rem + 1.2vw, 34px); font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
-.k-ledger__label { margin-top: 4px; color: #d5dfd3; font-size: 14px; }
+.k-ledger__label { margin-top: 4px; color: #e0d4f6; font-size: 14px; }
 .k-ledger__label::first-letter, .k-ledger__rows dt::first-letter { text-transform: uppercase; }
 .k-ledger__rows { margin: 0; padding: 8px 22px; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); column-gap: 32px; align-content: center;
   > div { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 15px 0; border-bottom: 1px solid var(--p-line); }
@@ -50,7 +50,7 @@
 .option-select-btn { display: inline-flex; margin: 0; padding: 3px; list-style: none; border: 0; border-radius: 999px; background: var(--p-surface-3); }
 .option-select-btn label { margin: 0; box-shadow: none !important; background: none; }
 .option-select-btn label span { display: grid; place-items: center; min-height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--p-text-2); font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-.option-select-btn label input:checked + span { background: var(--p-surface); color: var(--p-text); box-shadow: 0 1px 3px rgb(11 46 34 / .16); }
+.option-select-btn label input:checked + span { background: var(--p-surface); color: var(--p-text); box-shadow: 0 1px 3px rgb(47 35 81 / .16); }
 @media (max-width: 767px) { .option-select-btn label span { min-height: 40px; } }
 
 .k-leaders { @include sheet; padding: 16px 10px 10px; min-width: 0; display: flex; flex-direction: column; }
@@ -65,7 +65,7 @@
 .k-leader__name { font-weight: 600; color: var(--p-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .k-leader__sub { font-size: 13px; color: var(--p-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .k-leader__value { font-weight: 700; color: var(--p-text); white-space: nowrap; text-align: center; small { display: block; font-size: 12.5px; font-weight: 500; color: var(--p-muted); } }
-.k-leader__star { color: #b07f2c; }
+.k-leader__star { color: #0d8edc; }
 .k-leader__heart { color: var(--p-bad); }
 @media (max-width: 575px) { .k-stat { padding: 14px; .k-stat__value { font-size: clamp(17px, 5.2vw, 24px); overflow-wrap: anywhere; } } }
 
@@ -84,8 +84,8 @@
 .k-till .pos-product-item_title { color: var(--p-text); margin: 0; font-size: 13.5px; }
 .k-till .pos-product-item_price { color: var(--p-text); font-size: 15px; margin-top: auto; }
 // How many are left stands on the picture and does not wait for a mouse.
-.k-till .pos-product-item_hover-content { opacity: 1; visibility: visible; inset: auto; inset-block-end: 6px; inset-inline-start: 6px; inline-size: auto; block-size: auto; padding: 2px 9px; border-radius: 999px; background: rgb(5 53 34 / .82);
-  .text-center { display: flex; align-items: baseline; gap: 5px; } :is(h2, h4) { margin: 0 !important; font-size: 12px !important; font-weight: 600; line-height: 1.6; color: #f7f4ea !important; }
+.k-till .pos-product-item_hover-content { opacity: 1; visibility: visible; inset: auto; inset-block-end: 6px; inset-inline-start: 6px; inline-size: auto; block-size: auto; padding: 2px 9px; border-radius: 999px; background: rgb(48 35 80 / .82);
+  .text-center { display: flex; align-items: baseline; gap: 5px; } :is(h2, h4) { margin: 0 !important; font-size: 12px !important; font-weight: 600; line-height: 1.6; color: #f5f5fb !important; }
 }
 .k-till .bottom-absolute-buttons { position: static; box-shadow: none; border-top: 1px solid var(--p-line); padding: 10px 0 0; background: none; border-radius: 0; }
 .k-till__bill > .card { padding: 0; }
@@ -161,5 +161,5 @@
 @mixin beside-its-title { display: grid; grid-template-columns: minmax(200px, 250px) minmax(0, 1fr); gap: 28px; align-items: start; > :first-child { margin: 6px 0 0 !important; } }
 $titled-part: ".card-body:has(> div:first-child:not(.row, .bg-section, .table-responsive) > :is(h1, h2, h3, h4, h5)):has(> .bg-section:nth-child(2):last-child)";
 @media (min-width: 1360px) { body.v2-active .v2-main .content:not(:has(.k-editor)) #{$titled-part} { @include beside-its-title; } }
-.k-ledger__lead .btn { min-height: 44px; border-radius: 999px !important; background: #f7f4ea !important; border-color: #f7f4ea !important; color: #053522 !important; font-weight: 700; &.btn-outline--primary { background: transparent !important; color: #f7f4ea !important; } &:disabled { opacity: .8; } }
+.k-ledger__lead .btn { min-height: 44px; border-radius: 999px !important; background: #f5f5fb !important; border-color: #f5f5fb !important; color: #302350 !important; font-weight: 700; &.btn-outline--primary { background: transparent !important; color: #f5f5fb !important; } &:disabled { opacity: .8; } }
 [dir="rtl"] .k-ledger__amount { text-align: right; }

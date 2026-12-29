@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Localization;
 
+use App\Services\Theme\AuraIdentity;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Finder\Finder;
 use Tests\TestCase;
@@ -74,7 +75,7 @@ class TheArabicTextsSpellAWordOneWayTest extends TestCase
             }
         };
 
-        $this->assertSame(['AURA', 'AURA', 'My shop 24'], [$shown('6valley1766900000'), $shown('AURA1766900000'), $shown('My shop 24')]);
+        $this->assertSame([AuraIdentity::NAME, 'AURA', 'My shop 24'], [$shown('6valley1766900000'), $shown('AURA1766900000'), $shown('My shop 24')]);
     }
 
     /** @return array<string, string> */

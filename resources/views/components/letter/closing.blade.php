@@ -10,7 +10,7 @@
 @endphp
 <table {{ LetterLook::table() }}>
     <tr>
-        <td align="center" bgcolor="#052a1c" {{ LetterLook::of(part: 'foot') }}>
+        <td align="center" bgcolor="#281d47" {{ LetterLook::of(part: 'foot') }}>
             <div {{ LetterLook::of(part: 'foot-name') }}>{{ $name }}</div>
             <div>
                 @if($phone)<a href="tel:{{ $phone }}" dir="ltr" {{ LetterLook::of(part: 'foot-link') }}>{{ $phone }}</a>@endif

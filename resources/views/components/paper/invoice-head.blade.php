@@ -6,7 +6,7 @@
     <tr>
         <td width="55%">
             @if ($logo)
-                <img height="46" src="{{ $logo }}" alt="{{ getWebConfig(name: 'company_name') }}">
+                <img height="{{ PaperLogo::HEIGHT }}" src="{{ $logo }}" alt="{{ getWebConfig(name: 'company_name') }}">
             @else
                 <span class="deed-mark">{{ getWebConfig(name: 'company_name') }}</span>
             @endif

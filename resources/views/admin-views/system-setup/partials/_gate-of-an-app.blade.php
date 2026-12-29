@@ -10,7 +10,7 @@
                 <div class="k-gate__one" role="group" aria-label="{{ $app }}, {{ $itsName }}">
                     <div class="k-phone k-gate__phone" aria-hidden="true">
                         <div class="k-phone__screen">
-                            <div class="k-gate__open"><img src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-green.svg') }}" alt="" width="38"><b>{{ translate('every_version_opens') }}</b><i></i><i></i></div>
+                            <div class="k-gate__open"><img src="{{ dynamicAsset(path: 'public/assets/aura/brand/app-icon.png') }}" alt="" width="38"><b>{{ translate('every_version_opens') }}</b><i></i><i></i></div>
                             <div class="k-gate__shut" data-k-when="{{ $phone }}[version] {{ $phone }}[status]">
                                 <x-k.icon name="download" :size="24" />
                                 <b>{{ translate('there_is_a_newer_version') }}</b>

@@ -21,7 +21,7 @@
             <x-k.button variant="secondary" icon="download">{{ translate('export') }}</x-k.button>
         </x-slot:actions>
         <x-slot:filters>
-            <x-k.chip :key="translate('store')">AURA</x-k.chip>
+            <x-k.chip :key="translate('store')">{{ \App\Services\Theme\AuraIdentity::NAME }}</x-k.chip>
             <x-k.chip :key="translate('date')">{{ translate('last_30_days') }}</x-k.chip>
         </x-slot:filters>
         <x-slot:bulk>
@@ -93,8 +93,8 @@
         <x-k.chip :key="translate('status')">{{ translate('pending') }}</x-k.chip>
     </div>
 @endcomponent
-@component('admin-views.kohl.partials._specimen', ['name' => 'ticket', 'says' => translate('a_coupon_with_its_part_to_tear_off'), 'use' => '&lt;x-k.ticket off="15%" :name="…" code="AURA15" />'])
-    <x-k.ticket off="15%" :name="translate('night_serum')" :for="translate('All_Customers')" code="AURA15" :rows="[[translate('Total_Used'), '124']]" />
+@component('admin-views.kohl.partials._specimen', ['name' => 'ticket', 'says' => translate('a_coupon_with_its_part_to_tear_off'), 'use' => '&lt;x-k.ticket off="15%" :name="…" code="SAVE15" />'])
+    <x-k.ticket off="15%" :name="translate('night_serum')" :for="translate('All_Customers')" code="SAVE15" :rows="[[translate('Total_Used'), '124']]" />
 @endcomponent
 @component('admin-views.kohl.partials._specimen', ['name' => 'meter, term', 'says' => translate('how_much_of_a_limit_is_used_and_how_long_it_lasts'), 'use' => '&lt;x-k.meter :value="$used" :of="$limit" /> &lt;x-k.term :from="$start" :to="$end" />'])
     <div class="k-stack">
@@ -113,12 +113,12 @@
     </x-k.story>
 @endcomponent
 @component('admin-views.kohl.partials._specimen', ['name' => 'facts, steps', 'says' => translate('what_it_is_called_and_the_work_in_its_order'), 'use' => '&lt;x-k.facts :items="[[…, …]]" /> &lt;x-k.steps :items="[…]" :at="1" />'])
-    <x-k.facts :items="[[translate('brand'), 'AURA'], [translate('category'), translate('skincare')], [translate('stock'), '124']]" />
+    <x-k.facts :items="[[translate('brand'), \App\Services\Theme\AuraIdentity::NAME], [translate('category'), translate('skincare')], [translate('stock'), '124']]" />
     <x-k.steps :items="[translate('choose_a_picture'), translate('price'), translate('published')]" :at="1" />
 @endcomponent
 @component('admin-views.kohl.partials._specimen', ['name' => 'plate', 'says' => translate('a_brand_or_a_provider_on_a_plate_of_ivory'), 'use' => '&lt;x-k.plate :name="…" :logo="…" :lit="true" />', 'on' => 'k-specimen__stage--two'])
-    <x-k.plate name="AURA" :logo="dynamicAsset(path: 'public/assets/aura/scenes/rings.webp')" :lit="true" :note="translate('active')" :level="4" />
-    <x-k.plate name="AURA" :logo="dynamicAsset(path: 'public/assets/aura/scenes/rings_apart.webp')" :note="translate('inactive')" :level="4" />
+    <x-k.plate :name="\App\Services\Theme\AuraIdentity::NAME" :logo="dynamicAsset(path: 'public/assets/aura/scenes/rings.webp')" :lit="true" :note="translate('active')" :level="4" />
+    <x-k.plate :name="\App\Services\Theme\AuraIdentity::NAME" :logo="dynamicAsset(path: 'public/assets/aura/scenes/rings_apart.webp')" :note="translate('inactive')" :level="4" />
 @endcomponent
 @component('admin-views.kohl.partials._specimen', ['name' => '.k-tree', 'says' => translate('categories_or_places_with_what_lies_in_them'), 'use' => '&lt;ul class="k-tree">&lt;li>&lt;span class="k-tree__row">…&lt;/span>&lt;ul>…&lt;/ul>&lt;/li>&lt;/ul>'])
     <ul class="k-tree">

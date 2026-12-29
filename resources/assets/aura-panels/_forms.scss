@@ -124,10 +124,10 @@ body.v2-active :is(.form-check-input, .k-tick):not(.switcher_input) {
 body.v2-active :is(.form-check-input, .k-tick)[type="checkbox"] { border-radius: 7px; }
 body.v2-active :is(.form-check-input, .k-tick)[type="radio"] { border-radius: 50%; }
 body.v2-active :is(.form-check-input, .k-tick):not(.switcher_input):checked { background-color: var(--p-lamp-flat); background-size: 16px; box-shadow: none; filter: none; }
-body.v2-active :is(.form-check-input, .k-tick)[type="checkbox"]:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='none' stroke='%23f7f4ea' stroke-linecap='round' stroke-linejoin='round' stroke-width='2.6' d='m4.5 10.5 3.6 3.6 7.4-8'/%3E%3C/svg%3E"); }
-body.v2-active :is(.form-check-input, .k-tick)[type="radio"]:checked { background-image: radial-gradient(circle, #f7f4ea 0 4px, transparent 4.6px); background-size: 100%; }
-:root[data-k-theme="dark"] body.v2-active :is(.form-check-input, .k-tick)[type="checkbox"]:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='none' stroke='%230a2a1e' stroke-linecap='round' stroke-linejoin='round' stroke-width='2.6' d='m4.5 10.5 3.6 3.6 7.4-8'/%3E%3C/svg%3E"); }
-:root[data-k-theme="dark"] body.v2-active :is(.form-check-input, .k-tick)[type="radio"]:checked { background-image: radial-gradient(circle, #0a2a1e 0 4px, transparent 4.6px); }
+body.v2-active :is(.form-check-input, .k-tick)[type="checkbox"]:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='none' stroke='%23f5f5fb' stroke-linecap='round' stroke-linejoin='round' stroke-width='2.6' d='m4.5 10.5 3.6 3.6 7.4-8'/%3E%3C/svg%3E"); }
+body.v2-active :is(.form-check-input, .k-tick)[type="radio"]:checked { background-image: radial-gradient(circle, #f5f5fb 0 4px, transparent 4.6px); background-size: 100%; }
+:root[data-k-theme="dark"] body.v2-active :is(.form-check-input, .k-tick)[type="checkbox"]:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='none' stroke='%23281e44' stroke-linecap='round' stroke-linejoin='round' stroke-width='2.6' d='m4.5 10.5 3.6 3.6 7.4-8'/%3E%3C/svg%3E"); }
+:root[data-k-theme="dark"] body.v2-active :is(.form-check-input, .k-tick)[type="radio"]:checked { background-image: radial-gradient(circle, #281e44 0 4px, transparent 4.6px); }
 body.v2-active :is(.form-check-input, .k-tick):not(.switcher_input):focus-visible { outline: 2px solid var(--p-focus); outline-offset: 3px; }
 body.v2-active :is(.form-check-input, .k-tick):not(.switcher_input):disabled { opacity: .5; }
 
@@ -155,7 +155,7 @@ body.v2-active :is(.form-check-input, .k-tick):not(.switcher_input):disabled { o
 // ---- one sheet in chapters
 .k-sheet { position: relative; display: grid; min-width: 0; padding: 4px clamp(16px, 2.4vw, 28px); }
 // The sheet of a form is paper, not glass: a niche in it is seen from the first line to the last.
-:root:not([data-k-theme="dark"]) .k-pane.k-sheet:not(.k-night) { background: linear-gradient(180deg, #fefffd, #f8fbf6); }
+:root:not([data-k-theme="dark"]) .k-pane.k-sheet:not(.k-night) { background: linear-gradient(180deg, #fffffe, #f6f4fc); }
 .k-part { position: relative; min-width: 0; padding-block: 24px 10px; scroll-margin-top: calc(var(--p-under-bar) + 8px); }
 .k-part + .k-part { border-top: 1px solid var(--p-line-strong); }
 .k-part__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 16px; min-height: 44px; margin-bottom: 8px; }

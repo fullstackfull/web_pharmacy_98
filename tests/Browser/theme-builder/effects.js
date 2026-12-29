@@ -36,7 +36,7 @@ function valuesOf(key, field) {
         case 'source': return ['best_selling', 'new_arrival', 'top_rated'];
         case 'boolean': return [field.default ? '0' : '1'];
         case 'number': return [...new Set([field.min, field.max, field.default === null ? Math.round((field.min + field.max) / 2) : null].filter((value) => value !== null && value !== undefined && value !== field.default))];
-        case 'color': return ['#A32638'];
+        case 'color': return ['#AC1433'];
         case 'text': case 'textarea': return [key === 'cutoff' ? '23:30' : WORDS];
         case 'richtext': return ['<h3>Probe words 7</h3><script>window.__probe=1</script><p onclick="window.__probe=1">Text</p>'];
         case 'image': return [PICTURE];

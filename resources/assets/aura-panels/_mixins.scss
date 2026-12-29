@@ -28,28 +28,28 @@
 // What is written on paper keeps the ink of the day, in the night too.
 @mixin ink {
   color-scheme: light;
-  --p-text: #06291b;
-  --p-text-2: #2c4a3e;
-  --p-muted: #4b6055;
-  --p-line: rgb(6 53 34 / .13);
-  --p-line-strong: rgb(6 53 34 / .26);
-  --p-fill: rgb(6 53 34 / .06);
-  --p-fill-2: rgb(6 53 34 / .11);
+  --p-text: #271c46;
+  --p-text-2: #4c3977;
+  --p-muted: #5e5583;
+  --p-line: rgb(44 35 79 / .13);
+  --p-line-strong: rgb(44 35 79 / .26);
+  --p-fill: rgb(44 35 79 / .06);
+  --p-fill-2: rgb(44 35 79 / .11);
   --p-field: #fff;
-  --p-surface: #fffdf6;
-  --p-surface-2: #f6f1e2;
-  --p-pane-over: #fffdf6;
-  --p-shelf: #6f9081;
-  --p-lamp-button: #ecd0a6;
-  --p-lamp-button-ink: #06291b;
-  --p-link: #0b6348;
-  --p-bad: #8b2844;
-  --p-lamp: linear-gradient(150deg, #11704e, #08553a 48%, #053522);
-  --p-lamp-flat: #0a5a3e;
-  --p-lamp-ink: #f7f4ea;
-  --p-primary: #053522;
-  --p-on-primary: #f7f4ea;
-  --p-focus: #0f7a5a;
+  --p-surface: #fefffe;
+  --p-surface-2: #eee7fb;
+  --p-pane-over: #fefffe;
+  --p-shelf: #8d83ad;
+  --p-lamp-button: #a4dbf9;
+  --p-lamp-button-ink: #271c46;
+  --p-link: #6a33c6;
+  --p-bad: #8f1a35;
+  --p-lamp: linear-gradient(150deg, #753ae1, #5b27b1 48%, #302350);
+  --p-lamp-flat: #602bba;
+  --p-lamp-ink: #f5f5fb;
+  --p-primary: #7b3fe4;
+  --p-on-primary: #f5f5fb;
+  --p-focus: #7f48e4;
   color: var(--p-text);
 }
 

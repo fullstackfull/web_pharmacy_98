@@ -60,7 +60,7 @@
                 @csrf @method('patch')
                 <div class="k-pane k-night k-mine__stage" aria-hidden="true">
                     <div class="k-mydoor">
-                        <span class="k-mydoor__room"><img src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-green.svg') }}" alt=""></span>
+                        <span class="k-mydoor__room"><img src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-logo-on-light.svg') }}" alt=""></span>
                         <span class="k-mydoor__leaf"><i></i></span>
                     </div>
                 </div>

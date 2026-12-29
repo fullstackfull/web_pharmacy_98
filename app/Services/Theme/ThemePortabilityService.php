@@ -27,7 +27,7 @@ use Illuminate\Support\Str;
  */
 class ThemePortabilityService
 {
-    public const THEME_NAME = 'AURA Signature Glass';
+    public const THEME_NAME = AuraIdentity::NAME . ' Signature Glass';
 
     /** The words of the brand on the first screen of a design that has only begun, so that it can be published as it stands. */
     private const FIRST_SLIDE = [

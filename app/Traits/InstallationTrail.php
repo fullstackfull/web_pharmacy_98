@@ -9,6 +9,7 @@ use App\Models\NotificationMessage;
 use App\Models\ShippingType;
 use App\Services\Seo\StorefrontRobotsFile;
 use App\Models\Shop;
+use App\Services\Theme\AuraIdentity;
 use App\Utils\AtomicFile;
 use Exception;
 use Illuminate\Support\Facades\DB;
@@ -357,7 +358,7 @@ trait InstallationTrail
         }
 
         $updates = [
-            'APP_NAME' => 'AURA' . time(),
+            'APP_NAME' => '"' . AuraIdentity::NAME . time() . '"',
             'APP_ENV' => 'live',
             'APP_KEY' => 'base64:' . $key,
             'APP_DEBUG' => 'false',

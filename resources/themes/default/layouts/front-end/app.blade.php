@@ -113,11 +113,11 @@
 <span id="authentication-status" data-auth="{{ auth('customer')->check() ? 'true' : 'false' }}"></span>
 
 <div class="loading-parent d--none" id="loading" role="status" aria-label="{{ translate('Loader') }}">
-    <div class="loading-parent-first-div"><div class="lk-rings"><span></span></div></div>
+    <div class="loading-parent-first-div"><div class="lk-ring"><span></span></div></div>
 </div>
 
 <div id="global-loader" class="global-loader d-none">
-    <div class="lk-rings"><span></span></div>
+    <div class="lk-ring"><span></span></div>
 </div>
 
 {!! $__screen['above'] !!}

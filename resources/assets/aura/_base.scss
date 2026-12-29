@@ -1,11 +1,15 @@
+@import "identity";
+
+// The Arabic letters at the measure the look was drawn in, and where they lie in a line of it.
+@mixin measured { size-adjust: $arabic-size; ascent-override: $arabic-ascent; descent-override: $arabic-descent; line-gap-override: $arabic-gap; }
 @each $weight in (400, 500, 700) {
-  @font-face { font-family: "Tajawal"; font-style: normal; font-weight: $weight; font-display: swap; src: url("../fonts/tajawal-arabic-#{$weight}-normal.woff2") format("woff2"); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FEFC; }
-  @font-face { font-family: "Tajawal"; font-style: normal; font-weight: $weight; font-display: swap; src: url("../fonts/tajawal-latin-#{$weight}-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: $arabic; font-style: normal; font-weight: $weight; font-display: swap; @include measured; src: url("../fonts/#{$arabic-file}-arabic-#{$weight}-normal.woff2") format("woff2"); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FEFC; }
+  @font-face { font-family: $arabic; font-style: normal; font-weight: $weight; font-display: swap; @include measured; src: url("../fonts/#{$arabic-file}-latin-#{$weight}-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 }
-@font-face { font-family: "Montserrat"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("../fonts/montserrat-latin-wght-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: $latin; font-style: normal; font-weight: 100 900; font-display: swap; src: url("../fonts/#{$latin-file}-latin-wght-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
 // Until the letters arrive the device's own Latin letter stands in for them at their width, so that a line breaks where it will break and nothing jumps.
-@each $family, $width in ("Tajawal": 90%, "Montserrat": 109%) {
+@each $family, $width in ($arabic: $arabic-stand-in, $latin: $latin-stand-in) {
   @font-face { font-family: "#{$family} stand-in"; src: local("Arial"), local("Roboto"), local("Helvetica Neue"), local("Liberation Sans"); size-adjust: $width; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+20AC, U+2122; }
 }
 
@@ -18,11 +22,11 @@ html:has(body.lk)::before { content: ""; position: fixed; z-index: -1; inset: 0 
 
 // The colours that are made from the palette. A section with a palette of its own makes them again.
 @mixin made-colours {
-  --lk-shadow-1: 0 1px 2px rgb(5 53 34 / calc(var(--lk-depth) * .12)), 0 6px 18px -10px rgb(5 53 34 / calc(var(--lk-depth) * .34));
-  --lk-shadow-2: 0 2px 6px rgb(5 53 34 / calc(var(--lk-depth) * .12)), 0 24px 48px -26px rgb(5 53 34 / calc(var(--lk-depth) * .8));
+  --lk-shadow-1: 0 1px 2px rgb(48 35 80 / calc(var(--lk-depth) * .12)), 0 6px 18px -10px rgb(48 35 80 / calc(var(--lk-depth) * .34));
+  --lk-shadow-2: 0 2px 6px rgb(48 35 80 / calc(var(--lk-depth) * .12)), 0 24px 48px -26px rgb(48 35 80 / calc(var(--lk-depth) * .8));
   --lk-on-tint: color-mix(in srgb, var(--lk-primary) 9%, var(--lk-surface));
   --lk-hairline: var(--lk-line-width) solid var(--lk-border);
-  --lk-sage: #C7D3C2;
+  --lk-sage: #CFCDE6;
   --lk-press: calc(var(--lk-time) * .38);
   --lk-swift: calc(var(--lk-time) * .55);
 

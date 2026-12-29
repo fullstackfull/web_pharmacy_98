@@ -8,8 +8,9 @@
     </span>
 @else
     @php($brandFolder = 'public/assets/aura/brand/')
+    @php($logoWidth = (int) round(48 * \App\Services\Theme\AuraIdentity::LOGO_SHAPE))
     <span class="lk-logo">
-        <img class="lk-logo__light" src="{{ dynamicAsset(path: $brandFolder . 'aura-logo-green.svg') }}" alt="{{ $web_config['company_name'] }}" width="150" height="48" decoding="async">
-        <img class="lk-logo__dark" src="{{ dynamicAsset(path: $brandFolder . 'aura-logo-ivory.svg') }}" alt="{{ $web_config['company_name'] }}" width="150" height="48" decoding="async">
+        <img class="lk-logo__light" src="{{ dynamicAsset(path: $brandFolder . 'aura-logo-on-light.svg') }}" alt="{{ $web_config['company_name'] }}" width="{{ $logoWidth }}" height="48" decoding="async">
+        <img class="lk-logo__dark" src="{{ dynamicAsset(path: $brandFolder . 'aura-logo-on-dark.svg') }}" alt="{{ $web_config['company_name'] }}" width="{{ $logoWidth }}" height="48" decoding="async">
     </span>
 @endif

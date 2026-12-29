@@ -8,14 +8,14 @@
     <meta charset="utf-8">
     <title>{{ translate('product_barcode') }}</title>
     <style>
-        body { font-family: tajawal, sans-serif; font-size: 10pt; color: #0B2E22; }
+        body { font-family: {{ \App\Services\Theme\AuraIdentity::ARABIC_ID }}, sans-serif; font-size: 10pt; color: #2F2351; }
         table { width: 100%; border-collapse: separate; border-spacing: 2.5mm; }
         tr { page-break-inside: avoid; }
-        td { width: 33.33%; padding: 3.5mm 2.5mm; border: 0.25mm dashed #B9A06B; text-align: center; vertical-align: top; }
+        td { width: 33.33%; padding: 3.5mm 2.5mm; border: 0.25mm dashed #26AAF1; text-align: center; vertical-align: top; }
         .blank { border: 0; }
-        .shop { color: #4F6B60; font-size: 8.5pt; }
+        .shop { color: #6B5D94; font-size: 8.5pt; }
         .name { font-weight: bold; }
-        .price { color: #053522; font-size: 11.5pt; font-weight: bold; }
+        .price { color: #302350; font-size: 11.5pt; font-weight: bold; }
         .code { font-size: 9pt; }
     </style>
 </head>

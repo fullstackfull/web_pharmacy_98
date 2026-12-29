@@ -41,7 +41,7 @@ final class TheSiteShowsTheUploadedLogosWhenTheOwnerSaysSoTest extends TestCase
 
     public function test_the_logo_of_the_look_is_worn_until_the_owner_says_otherwise(): void
     {
-        $this->assertStringContainsString('aura-logo-green.svg', $this->logo());
+        $this->assertStringContainsString('aura-logo-on-light.svg', $this->logo());
         $this->assertStringNotContainsString(self::HEAD, $this->logo());
         $this->assertStringNotContainsString('is-for-a-phone', $this->headOfThePage());
     }
@@ -52,10 +52,10 @@ final class TheSiteShowsTheUploadedLogosWhenTheOwnerSaysSoTest extends TestCase
 
         $this->assertMatchesRegularExpression('#lk-logo__light" src="[^"]*' . preg_quote(self::HEAD, '#') . '#', $this->logo());
         $this->assertMatchesRegularExpression('#lk-logo__dark" src="[^"]*' . preg_quote(self::FOOT, '#') . '#', $this->logo());
-        $this->assertStringNotContainsString('aura-logo-green.svg', $this->logo());
+        $this->assertStringNotContainsString('aura-logo-on-light.svg', $this->logo());
         $this->assertStringContainsString('is-for-a-phone', $this->headOfThePage());
         $this->assertStringContainsString(self::PHONE, $this->headOfThePage());
-        $this->assertStringNotContainsString('lk-top__rings', $this->headOfThePage());
+        $this->assertStringNotContainsString('lk-top__sign', $this->headOfThePage());
     }
 
     public function test_a_file_that_is_gone_leaves_the_drawn_logo_in_its_place(): void
@@ -63,7 +63,7 @@ final class TheSiteShowsTheUploadedLogosWhenTheOwnerSaysSoTest extends TestCase
         $this->operatingRule(key: UploadedLogos::SETTING, value: 1);
         Storage::disk('public')->delete('company/' . self::HEAD);
 
-        $this->assertStringContainsString('aura-logo-green.svg', $this->logo());
+        $this->assertStringContainsString('aura-logo-on-light.svg', $this->logo());
     }
 
     public function test_a_shop_without_a_logo_for_the_foot_or_the_phone_shows_the_one_it_has(): void
@@ -80,7 +80,7 @@ final class TheSiteShowsTheUploadedLogosWhenTheOwnerSaysSoTest extends TestCase
         Storage::disk('public')->put('company/the-kuwaiti-logo.webp', 'a picture');
         $this->operatingRule(key: StorefrontBrand::SETTING_PREFIX . 'KW', value: ['company_web_logo' => json_encode(['image_name' => 'the-kuwaiti-logo.webp', 'storage' => 'public'])]);
 
-        $this->assertStringContainsString('aura-logo-green.svg', $this->logo());
+        $this->assertStringContainsString('aura-logo-on-light.svg', $this->logo());
         $kuwait = new StorefrontContext(country: 'KW', currency: 'KWD', storefrontsEnabled: true);
         $kuwait->serve(fn () => $this->assertStringContainsString('the-kuwaiti-logo.webp', $this->logo()));
     }
@@ -94,7 +94,7 @@ final class TheSiteShowsTheUploadedLogosWhenTheOwnerSaysSoTest extends TestCase
     #[DataProvider('waysToSaveThePage')]
     public function test_the_page_of_the_marks_saves_what_the_switch_says(array $sent, string $kept): void
     {
-        $request = WebsiteSetupRequest::create('/admin/business-settings/website-setup', 'POST', ['primary' => '#053522', 'secondary' => '#c9a77e', 'panel-sidebar' => '#053522', 'primary_light' => '#c7d3c2'] + $sent);
+        $request = WebsiteSetupRequest::create('/admin/business-settings/website-setup', 'POST', ['primary' => '#7b3fe4', 'secondary' => '#26abf2', 'panel-sidebar' => '#7b3fe4', 'primary_light' => '#cfcde6'] + $sent);
 
         $this->app->make(WebsiteSetupController::class)->updateWebsiteSetup($request);
 

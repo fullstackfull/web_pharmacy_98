@@ -4,12 +4,12 @@
 @props(['scene', 'ground' => 'niche', 'image' => null, 'number' => null, 'under' => null])
 <table {{ LetterLook::table() }}>
     <tr>
-        <td align="center" valign="bottom" height="212" bgcolor="#052a1c" class="lk-mail-stage" style="{{ LetterLook::style(part: 'stage') }}background-image:url('{{ LetterBrand::ground(name: $ground) }}');">
+        <td align="center" valign="bottom" height="212" bgcolor="#281d47" class="lk-mail-stage" style="{{ LetterLook::style(part: 'stage') }}background-image:url('{{ LetterBrand::ground(name: $ground) }}');">
             <img id="view-mail-icon" src="{{ $image ?: LetterBrand::scene(name: $scene) }}" height="146" alt="" style="display:block;width:auto;height:146px;max-width:260px;margin:0 auto;object-fit:contain;border:0;">
         </td>
     </tr>
     <tr>
-        <td align="center" bgcolor="#052a1c" {{ LetterLook::of(part: 'said') }}>
+        <td align="center" bgcolor="#281d47" {{ LetterLook::of(part: 'said') }}>
             <h1 dir="auto" {{ LetterLook::of(part: 'title', also: 'view-mail-title') }}>{{ $slot }}</h1>
             @if ($number)
                 <p {{ LetterLook::of(part: 'number') }}>{{ $number }}</p>

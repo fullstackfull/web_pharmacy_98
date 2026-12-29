@@ -1,9 +1,10 @@
 {{-- Only what a mail program that reads the head can add: the night, the narrow phone and the shop's own letters. Everything else stands on the parts themselves (LetterLook). --}}
+@use('App\Services\Theme\AuraIdentity')
 <style>
-    @font-face { font-family: 'Tajawal'; font-weight: 400; src: url('{{ dynamicAsset(path: 'public/assets/aura/fonts/tajawal-arabic-400-normal.woff2') }}') format('woff2'); unicode-range: U+0600-06FF, U+FE70-FEFF; }
-    @font-face { font-family: 'Tajawal'; font-weight: 700; src: url('{{ dynamicAsset(path: 'public/assets/aura/fonts/tajawal-arabic-700-normal.woff2') }}') format('woff2'); unicode-range: U+0600-06FF, U+FE70-FEFF; }
-    @font-face { font-family: 'Tajawal'; font-weight: 400; src: url('{{ dynamicAsset(path: 'public/assets/aura/fonts/tajawal-latin-400-normal.woff2') }}') format('woff2'); unicode-range: U+0000-00FF, U+2000-206F; }
-    @font-face { font-family: 'Tajawal'; font-weight: 700; src: url('{{ dynamicAsset(path: 'public/assets/aura/fonts/tajawal-latin-700-normal.woff2') }}') format('woff2'); unicode-range: U+0000-00FF, U+2000-206F; }
+    @font-face { font-family: '{{ AuraIdentity::ARABIC }}'; font-weight: 400; {{ AuraIdentity::ARABIC_MEASURE }} src: url('{{ dynamicAsset(path: 'public/assets/aura/fonts/' . AuraIdentity::ARABIC_FILE . '-arabic-400-normal.woff2') }}') format('woff2'); unicode-range: U+0600-06FF, U+FE70-FEFF; }
+    @font-face { font-family: '{{ AuraIdentity::ARABIC }}'; font-weight: 700; {{ AuraIdentity::ARABIC_MEASURE }} src: url('{{ dynamicAsset(path: 'public/assets/aura/fonts/' . AuraIdentity::ARABIC_FILE . '-arabic-700-normal.woff2') }}') format('woff2'); unicode-range: U+0600-06FF, U+FE70-FEFF; }
+    @font-face { font-family: '{{ AuraIdentity::ARABIC }}'; font-weight: 400; {{ AuraIdentity::ARABIC_MEASURE }} src: url('{{ dynamicAsset(path: 'public/assets/aura/fonts/' . AuraIdentity::ARABIC_FILE . '-latin-400-normal.woff2') }}') format('woff2'); unicode-range: U+0000-00FF, U+2000-206F; }
+    @font-face { font-family: '{{ AuraIdentity::ARABIC }}'; font-weight: 700; {{ AuraIdentity::ARABIC_MEASURE }} src: url('{{ dynamicAsset(path: 'public/assets/aura/fonts/' . AuraIdentity::ARABIC_FILE . '-latin-700-normal.woff2') }}') format('woff2'); unicode-range: U+0000-00FF, U+2000-206F; }
 </style>
 <style>
     @media (max-width: 480px) {
@@ -19,14 +20,14 @@
         .lk-mail-sum { font-size: 23px !important; }
     }
     @media (prefers-color-scheme: dark) {
-        .lk-mail-page { background-color: #04150e !important; }
-        .lk-mail-sheet, .lk-mail-notch { background-color: #0b2a1d !important; }
-        .lk-mail-body, .lk-mail-text, .lk-mail-words, .lk-mail-words *, .lk-mail-heading, .lk-mail-goods, .lk-mail-goods-price, .lk-mail-line-says, .lk-mail-sum-name, .lk-mail-sum, .lk-mail-label { color: #f2eedf !important; }
-        .lk-mail-quiet, .lk-mail-detail, .lk-mail-line-name, .lk-mail-way { color: #a9bfb2 !important; }
-        .lk-mail-link, .lk-mail-words a { color: #e9cd98 !important; }
-        .lk-mail-paper { background-color: #123a2a !important; }
+        .lk-mail-page { background-color: #14072d !important; }
+        .lk-mail-sheet, .lk-mail-notch { background-color: #271f44 !important; }
+        .lk-mail-body, .lk-mail-text, .lk-mail-words, .lk-mail-words *, .lk-mail-heading, .lk-mail-goods, .lk-mail-goods-price, .lk-mail-line-says, .lk-mail-sum-name, .lk-mail-sum, .lk-mail-label { color: #edeafb !important; }
+        .lk-mail-quiet, .lk-mail-detail, .lk-mail-line-name, .lk-mail-way { color: #bdb6d2 !important; }
+        .lk-mail-link, .lk-mail-words a { color: #a3d9f9 !important; }
+        .lk-mail-paper { background-color: #3d246c !important; }
         .lk-mail-torn { background-image: url('{{ dynamicAsset(path: 'public/assets/aura/mail/edge-night.png') }}') !important; }
-        .lk-mail-ruled { border-color: #3c6552 !important; }
-        .lk-mail-note { border-color: #1f4a37 !important; }
+        .lk-mail-ruled { border-color: #644ea3 !important; }
+        .lk-mail-note { border-color: #4d2f89 !important; }
     }
 </style>

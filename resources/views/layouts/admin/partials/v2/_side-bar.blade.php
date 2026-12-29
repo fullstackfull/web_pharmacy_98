@@ -25,7 +25,14 @@
 <aside class="v2-ctxpanel" id="v2-ctxpanel">
     <div class="v2-menu-top">
         <a class="v2-brand-logo" href="{{ route('admin.dashboard.index') }}" title="{{ translate('dashboard') }}">
-            <img src="{{ getStorageImages(path: getWebConfig(name: 'company_web_logo'), type: 'backend-logo') }}" alt="{{ translate('logo') }}">
+            @php
+                $nightLogo = getWebConfig(name: 'company_footer_logo');
+                $hasNightLogo = (int) ($nightLogo['status'] ?? 0) === 200;
+            @endphp
+            <img @class(['k-by-day' => $hasNightLogo]) src="{{ getStorageImages(path: getWebConfig(name: 'company_web_logo'), type: 'backend-logo') }}" alt="{{ translate('logo') }}">
+            @if ($hasNightLogo)
+                <img class="k-by-night" src="{{ getStorageImages(path: $nightLogo, type: 'backend-logo') }}" alt="{{ translate('logo') }}">
+            @endif
         </a>
         <label class="v2-menu-filter">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

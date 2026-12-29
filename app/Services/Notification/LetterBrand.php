@@ -3,6 +3,7 @@
 namespace App\Services\Notification;
 
 use App\Models\EmailTemplate;
+use App\Services\Theme\AuraIdentity;
 
 /**
  * The marks a letter carries. Mail programs do not draw SVG, and a letter without its shop's name at the head is taken for a stranger's, so where the shop's own logo is an SVG or has
@@ -10,6 +11,9 @@ use App\Models\EmailTemplate;
  */
 final class LetterBrand
 {
+    /** As tall as at the head of the site where that is more, so that the logo never stands under its least width. */
+    public const LOGO_HEIGHT = AuraIdentity::HEAD_HEIGHT > 38 ? AuraIdentity::HEAD_HEIGHT : 38;
+
     private const FOLDER = 'public/assets/aura/mail/';
 
     private const ORDER_LETTERS = ['order-place', 'order-received'];
@@ -19,7 +23,7 @@ final class LetterBrand
     /** @param array{path?: string|null, status?: int|string|null}|null $chosen the logo set for this letter, when one is */
     public static function logo(?array $chosen = null): string
     {
-        return self::firstDrawable(pictures: [$chosen, getWebConfig(name: 'company_web_logo')]) ?? self::picture(name: 'logo-green');
+        return self::firstDrawable(pictures: [$chosen, getWebConfig(name: 'company_web_logo')]) ?? self::picture(name: 'logo-on-light');
     }
 
     /** @param list<mixed> $pictures as the settings hold them, the preferred one first */

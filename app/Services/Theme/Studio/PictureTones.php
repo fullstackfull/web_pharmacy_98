@@ -22,9 +22,9 @@ final class PictureTones
     /** What the words on a ground may differ by at least; a little above what is asked for, because part of them is drawn thinner. */
     private const READ = 5.5;
 
-    private const IVORY = '#FFFDF7';
+    private const IVORY = '#FFFEFF';
 
-    private const DEEP = '#04231A';
+    private const DEEP = '#23173D';
 
     /** The picture is looked at this many points wide and high, and an edge is this many of them deep. */
     private const POINTS = 24;
@@ -90,7 +90,7 @@ final class PictureTones
         $isDark = $this->contrast->inkOn(ground: $ink) === ExperienceContrast::LIGHT_INK;
         $isAlike = $tone !== null && ($this->contrast->inkOn(ground: $tone) === ExperienceContrast::DARK_INK) === $isDark;
 
-        return ($isAlike ? "--lk-foot{$as}:" . $this->readUnder(ink: $ink, tone: $tone) . ';' : ($isDark ? "--lk-foot{$as}:#F6F0E4;" : '')) . "--lk-said{$as}:{$ink};";
+        return ($isAlike ? "--lk-foot{$as}:" . $this->readUnder(ink: $ink, tone: $tone) . ';' : ($isDark ? "--lk-foot{$as}:#F1E8F9;" : '')) . "--lk-said{$as}:{$ink};";
     }
 
     private function readUnder(string $ink, string $tone): string

@@ -8,6 +8,7 @@ use App\Http\Controllers\InstallController;
 use App\Services\Localization\LanguageOfAFolder;
 use App\Services\Storefront\HomeCountry;
 use App\Services\Storefront\StorefrontPermissionService;
+use App\Services\Theme\AuraIdentity;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -106,7 +107,7 @@ final class PlatformWorld
     public function settings(): void
     {
         $settings = [
-            'mail_config' => ['status' => 1, 'name' => 'AURA test world', 'host' => config('test_world.mail.host'), 'driver' => 'SMTP', 'port' => config('test_world.mail.port'), 'username' => 'world', 'email_id' => 'shop@world.test', 'encryption' => null, 'password' => 'none'],
+            'mail_config' => ['status' => 1, 'name' => AuraIdentity::NAME . ' test world', 'host' => config('test_world.mail.host'), 'driver' => 'SMTP', 'port' => config('test_world.mail.port'), 'username' => 'world', 'email_id' => 'shop@world.test', 'encryption' => null, 'password' => 'none'],
             'digital_payment' => ['status' => 1], 'offline_payment' => ['status' => 1], 'cash_on_delivery' => ['status' => 1],
             'digital_product' => 1, 'loyalty_point_for_each_order' => 1, 'loyalty_point_each_order_status' => 1, 'sales_commission' => 10, 'new_product_approval' => 0, 'product_wise_shipping_cost_approval' => 0, 'seller_pos' => 1,
             'add_funds_to_wallet' => 1, 'minimum_add_fund_amount' => 1, 'maximum_add_fund_amount' => 100000, 'wallet_add_refund' => 1, 'guest_checkout' => 1, 'refund_day_limit' => 14, 'blog_feature_active_status' => 0, 'theme_builder_status' => 1,
@@ -170,7 +171,7 @@ final class PlatformWorld
         foreach (self::STAFF_ROLES as $name => $modules) {
             $this->rows->add('admin_roles', ['name' => $name, 'module_access' => json_encode($modules), 'status' => 1] + $this->stamps());
         }
-        $this->rows->add('shops', self::shop(sellerId: 0, authorType: 'admin', name: 'AURA', slug: 'aura', address: 'Invented building 1, Example Street', contact: '', picture: Pictures::nameOf(scene: 'premium', number: 0)) + $this->stamps());
+        $this->rows->add('shops', self::shop(sellerId: 0, authorType: 'admin', name: AuraIdentity::NAME, slug: 'aura', address: 'Invented building 1, Example Street', contact: '', picture: Pictures::nameOf(scene: 'premium', number: 0)) + $this->stamps());
     }
 
     /** @return array<string, mixed> */
@@ -258,7 +259,7 @@ final class PlatformWorld
         }
 
         DB::table('addon_settings')->updateOrInsert(['key_name' => 'twilio', 'settings_type' => 'sms_config'], [
-            'id' => (string) Str::uuid(), 'live_values' => $sms = json_encode(['gateway' => 'twilio', 'mode' => 'live', 'status' => 1, 'sid' => 'TEST', 'messaging_service_sid' => 'TEST', 'token' => 'TEST', 'from' => 'AURA', 'otp_template' => 'Your test code is #OTP#']),
+            'id' => (string) Str::uuid(), 'live_values' => $sms = json_encode(['gateway' => 'twilio', 'mode' => 'live', 'status' => 1, 'sid' => 'TEST', 'messaging_service_sid' => 'TEST', 'token' => 'TEST', 'from' => AuraIdentity::SHORT_NAME, 'otp_template' => 'Your test code is #OTP#']),
             'test_values' => $sms, 'mode' => 'live', 'is_active' => 1, 'additional_data' => null,
         ] + $this->stamps());
     }

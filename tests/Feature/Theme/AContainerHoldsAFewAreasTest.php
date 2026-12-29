@@ -57,7 +57,7 @@ class AContainerHoldsAFewAreasTest extends TestCase
 
         $this->assertStringContainsString('--lk-shares:minmax(0,2fr) minmax(0,1fr)', $page);
         [$first, $second] = array_slice(explode('<div class="lk-area ', $page), 1);
-        $this->assertStringContainsString('--lk-panel:#053522;--lk-ink:#FFFFFF', $first);
+        $this->assertStringContainsString('--lk-panel:#7B3FE4;--lk-ink:#FFFFFF', $first);
         $this->assertStringContainsString('--lk-inside:24px', $first);
         $this->assertMatchesRegularExpression('/<h3>Skin care<\/h3>.+<ul class="lk-area__list">.+Morning.+Evening.+<\/ul>.+<div class="lk-buttons">.+Begin.+Ask us/s', $first);
         $this->assertSame([1, 1], [substr_count($first, '<ul'), substr_count($first, 'class="lk-buttons"')], 'lines that follow one another are one list, buttons one row');
@@ -81,7 +81,7 @@ class AContainerHoldsAFewAreasTest extends TestCase
 
     public function test_a_container_with_nothing_in_its_areas_opens_no_empty_band(): void
     {
-        $this->place('area', ['background' => '#053522']);
+        $this->place('area', ['background' => '#7B3FE4']);
         $this->place('area');
         $this->place('text');
 
@@ -153,7 +153,7 @@ class AContainerHoldsAFewAreasTest extends TestCase
         $this->assertSame(['content_columns', 1], [$sent['type'], $sent['settings']['columns']]);
         $this->assertSame('Two ways to begin', $sent['settings']['title']);
         [$first, $second] = array_column($sent['blocks'], 'settings');
-        $this->assertSame(['Skin care', "Three steps\n• Morning: Wash\n• Evening", 'Begin', '#053522'], [$first['title'], $first['body'], $first['button_text'], $first['background']]);
+        $this->assertSame(['Skin care', "Three steps\n• Morning: Wash\n• Evening", 'Begin', '#7B3FE4'], [$first['title'], $first['body'], $first['button_text'], $first['background']]);
         $this->assertStringEndsWith('/products', $first['link']);
         $this->assertStringEndsWith('/storage/one.webp', $second['image']);
     }
@@ -167,7 +167,7 @@ class AContainerHoldsAFewAreasTest extends TestCase
 
             $this->assertSame('container', $sent['type']);
             $this->assertSame($this->order(), array_column($sent['blocks'], 'type'));
-            $this->assertEquals([2, '#053522', 24], array_values(array_intersect_key($sent['blocks'][0]['settings'], array_flip(['share', 'background', 'padding']))));
+            $this->assertEquals([2, '#7B3FE4', 24], array_values(array_intersect_key($sent['blocks'][0]['settings'], array_flip(['share', 'background', 'padding']))));
         }
     }
 
@@ -195,7 +195,7 @@ class AContainerHoldsAFewAreasTest extends TestCase
     /** @return array{0: ThemeBlock, 1: ThemeBlock} */
     private function fillTwoAreas(): array
     {
-        $first = $this->place('area', ['share' => 2, 'background' => '#053522', 'padding' => 24]);
+        $first = $this->place('area', ['share' => 2, 'background' => '#7B3FE4', 'padding' => 24]);
         $this->place('text', ['title' => 'Skin care', 'content' => 'Three steps']);
         $this->place('usp', ['title' => 'Morning', 'subtitle' => 'Wash']);
         $this->place('usp', ['title' => 'Evening']);

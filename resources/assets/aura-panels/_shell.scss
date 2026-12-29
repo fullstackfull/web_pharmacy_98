@@ -69,7 +69,7 @@ body.v2-active::before {
   width: 100%;
   height: 60px;
 }
-.v2-rail-mark img { width: 46px; height: auto; }
+.v2-rail-mark img { width: auto; height: auto; max-width: 58px; max-height: 44px; }
 .v2-rail-mark .k-by-night, :root[data-k-theme="dark"] .v2-rail-mark .k-by-day { display: none; }
 :root[data-k-theme="dark"] .v2-rail-mark .k-by-night { display: block; }
 .app-v2 > .v2-rail .v2-rail-items { gap: 2px; padding: 6px 0; scrollbar-width: none; justify-content: flex-start; }
@@ -130,11 +130,13 @@ body.v2-active::before {
 }
 .app-v2 > .v2-ctxpanel > .v2-ctx-scroll { padding: 12px 10px 16px; scrollbar-width: thin; scrollbar-color: var(--p-line-strong) transparent; }
 .app-v2 > .v2-ctxpanel > .v2-menu-top { flex: none; padding: 14px 14px 10px; display: grid; gap: 14px; }
-.v2-menu-top .v2-brand-logo { display: flex; align-items: center; height: 34px; }
-.v2-menu-top .v2-brand-logo img { height: 34px; width: auto; max-width: 170px; object-fit: contain; }
-// The logo of the shop is a picture of its own: by day its paper disappears into the page, by night it stands on a small plate of the brand's ivory.
+.v2-menu-top .v2-brand-logo { display: flex; align-items: center; min-height: 34px; }
+.v2-menu-top .v2-brand-logo img { height: max(34px, round($logo-at-least / $logo-shape)); width: auto; max-width: 200px; object-fit: contain; }
+// The logo of the shop is a picture of its own: by day its paper disappears into the page, by night the one of the foot, uploaded for a dark ground, takes its place, and a shop without one has it on a small plate of paper.
 .v2-menu-top .v2-brand-logo img { mix-blend-mode: multiply; }
-:root[data-k-theme="dark"] .v2-menu-top .v2-brand-logo img { mix-blend-mode: normal; box-sizing: border-box; height: 38px; padding: 5px 10px; border-radius: 12px; background: #f7f4ea; }
+.v2-menu-top .k-by-night, :root[data-k-theme="dark"] .v2-menu-top .k-by-day { display: none; }
+:root[data-k-theme="dark"] .v2-menu-top .v2-brand-logo .k-by-night { display: block; mix-blend-mode: normal; }
+:root[data-k-theme="dark"] .v2-menu-top .v2-brand-logo img:only-child { mix-blend-mode: normal; box-sizing: border-box; height: max(38px, round($logo-at-least / $logo-shape) + 10px); padding: 5px 10px; border-radius: 12px; background: #f5f5fb; }
 // At the head of a shop's places stand its picture, its name and a lamp that says whether customers find it open.
 .v2-menu-top .v2-shop-of-the-menu { --k-lamp: var(--p-ok); display: grid; min-width: 0; padding: 2px 2px 0; &.is-closed { --k-lamp: var(--p-muted); } &.is-holiday { --k-lamp: var(--p-sand); }
   .v2-brand-logo { height: auto; gap: 12px; min-width: 0; color: var(--p-text); text-decoration: none; b { display: -webkit-box; min-width: 0; margin-bottom: 21px; overflow: hidden; font-size: 15px; font-weight: 800; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; } }
@@ -269,11 +271,11 @@ body.v2-active::before {
 // Whoever walks through a form with the keys sees the field they are in: it stops above the bar that floats at the foot.
 .app-v2 > .v2-main:has(.k-save.has-changes) { --k-save-takes: 96px; scroll-padding-bottom: calc(var(--k-save-takes) + var(--p-notice, 0px) + var(--p-thumbs, 0px)); @media (max-width: 767px) { --k-save-takes: 136px; } }
 .app-v2 > .v2-main > .content { padding: 4px 4px 0; max-width: 1760px; margin-inline: auto; }
-.v2-tooltip, .v2-tooltip::before { background: #053522; }
-.v2-tooltip { font-family: var(--p-font); color: #f7f4ea; }
+.v2-tooltip, .v2-tooltip::before { background: #302350; }
+.v2-tooltip { font-family: var(--p-font); color: #f5f5fb; }
 
 .v2-palette { background: var(--p-surface); border-radius: var(--p-r-lg); color: var(--p-text); }
-.v2-palette-scrim { background: rgb(3 27 20 / .45); }
+.v2-palette-scrim { background: rgb(28 15 54 / .45); }
 
 @media (max-width: 1279px) and (min-width: 992px) { .app-v2 { --v2-ctx-w: 216px; } }
 
@@ -286,7 +288,7 @@ body.v2-active::before {
   .app-v2 > .v2-ctxpanel, [dir="rtl"] .app-v2 > .v2-ctxpanel, .app-v2 > .v2-rail, [dir="rtl"] .app-v2 > .v2-rail { top: 0; margin-block: 0; margin-inline: 0; border-radius: 0; transition: transform .28s var(--p-ease), visibility .28s; }
   .app-v2 > .v2-ctxpanel, [dir="rtl"] .app-v2 > .v2-ctxpanel { background: var(--p-glass-solid); border: 0; border-start-end-radius: var(--p-r-lg); border-end-end-radius: var(--p-r-lg); }
   .app-v2:not(.v2-is-open-mobile) > .v2-ctxpanel { visibility: hidden; }
-  .app-v2.v2-is-open-mobile::before { inset: 0; z-index: 1050; background: rgb(3 27 20 / .5); }
+  .app-v2.v2-is-open-mobile::before { inset: 0; z-index: 1050; background: rgb(28 15 54 / .5); }
   .app-v2 > .v2-header .v2-brand-logo-mini { display: inline-flex !important; order: 2; }
   .app-v2 > .v2-header .v2-header-brand { width: auto !important; gap: 4px; }
   .app-v2 > .v2-header .v2-sidebar-toggle { width: 44px; height: 44px; }
@@ -443,12 +445,12 @@ body.v2-active .app-v2 > .v2-header .v2-lang-name { line-height: 1.6; }
 .k-tongue { border-radius: 50%; object-fit: cover; }
 
 // ---- the way to the first sale
-.v2-setup-backdrop { background: #031b14; }
+.v2-setup-backdrop { background: #1c0f36; }
 body.v2-active .v2-setup-popover.k-outset { width: 392px; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); padding: 24px; overflow-y: auto; scrollbar-width: thin; border: 0; border-radius: var(--p-r-stage); background: var(--p-pane-over); box-shadow: var(--p-float); color: var(--p-text); font-family: var(--p-font); }
 body.v2-active .k-outset .k-outset__close { position: absolute; top: 16px; inset-inline-end: 16px; display: grid; place-items: center; background: var(--p-fill); }
 .k-outset__head { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: center; gap: 16px; padding-inline-end: 34px; h3 { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.45; color: var(--p-text); } p { margin: 2px 0 0; font-size: 13.5px; line-height: 1.6; color: var(--p-muted); }
   circle { fill: none; stroke: var(--p-fill-2, var(--p-line)); stroke-width: 7; &.is-done { stroke: var(--p-ok); stroke-linecap: round; rotate: -90deg; transform-origin: center; } } text { fill: var(--p-text); font: 700 16px var(--p-font); } }
-.k-outset a.k-outset__next { display: grid; justify-items: start; gap: 2px; margin-top: 20px; padding: 18px 20px 20px; border-radius: 22px; background: linear-gradient(165deg, #114a36, #06251a); color: #f7f4ea; > span { font-size: 13.5px; color: #c4d6c8; } > b { font-size: 19px; font-weight: 700; line-height: 1.5; } > i { margin-top: 12px; font-style: normal; background: #f7f4ea; color: #06291b; } &:hover > i { background: #d9b88b; } }
+.k-outset a.k-outset__next { display: grid; justify-items: start; gap: 2px; margin-top: 20px; padding: 18px 20px 20px; border-radius: 22px; background: linear-gradient(165deg, #502793, #241940); color: #f5f5fb; > span { font-size: 13.5px; color: #d5cee7; } > b { font-size: 19px; font-weight: 700; line-height: 1.5; } > i { margin-top: 12px; font-style: normal; background: #f5f5fb; color: #271c46; } &:hover > i { background: #79c6f5; } }
 .k-outset__way { display: grid; margin: 16px 0 0; padding: 0; list-style: none; > li { position: relative; margin: 0; &:not(:last-child)::before { content: ""; position: absolute; top: 31px; bottom: -11px; inset-inline-start: 18px; width: 2px; background: var(--p-line-strong); } &.is-done { &::before { background: var(--p-ok); } a { color: var(--p-muted); } i { border-color: transparent; background: var(--p-ok-soft); color: var(--p-ok); } } }
   a { display: flex; align-items: center; gap: 13px; min-height: 42px; padding: 0 8px; border-radius: 14px; font-size: 14.5px; font-weight: 600; color: var(--p-text); &:is(:hover, :focus-visible) { background: var(--p-accent-soft); } } i { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 2px solid var(--p-line-strong); border-radius: 50%; background: var(--p-surface); } }
 @media (prefers-reduced-motion: reduce) { .k-ask__runs::after { width: 100%; animation: none; } .k-fresh__goods > * { transition: none; } }

@@ -99,7 +99,7 @@ final class MarketPromotions
         $onSale = array_values(array_filter($this->stage->products, static fn (ProductOnSale $product): bool => $product->isOnSale));
         $deal = $this->stage->rows->add('flash_deals', [
             'title' => "Weekend deal {$this->stage->market->name}", 'status' => 1, 'start_date' => $this->stage->now->subDay()->toDateString(), 'end_date' => $this->stage->now->addDays(20)->toDateString(), 'slug' => 'weekend-deal-' . strtolower($this->stage->market->code), 'featured' => 0,
-            'banner' => Pictures::nameOf(scene: 'premium', number: 1), 'background_color' => '#123524', 'text_color' => '#ffffff', 'deal_type' => 'flash_deal',
+            'banner' => Pictures::nameOf(scene: 'premium', number: 1), 'background_color' => '#33255b', 'text_color' => '#ffffff', 'deal_type' => 'flash_deal',
         ] + MarketStage::at($this->stage->now->subDay()));
         $this->onlyHere(type: StorefrontVisibility::FLASH_DEAL, id: $deal);
 
@@ -118,7 +118,7 @@ final class MarketPromotions
         foreach (['Main Banner', 'Main Banner', 'Footer Banner', 'Main Section Banner'] as $place => $kind) {
             $banner = $this->stage->rows->add('banners', [
                 'photo' => Pictures::nameOf(scene: $scenes[($place + ord($this->stage->market->code[1])) % count($scenes)], number: $place), 'url' => '', 'banner_type' => $kind, 'theme' => 'default', 'published' => 1, 'resource_type' => 'category', 'resource_id' => $categories[$place % count($categories)],
-                'title' => "{$this->stage->market->name} " . strtolower($kind), 'sub_title' => 'Test world', 'button_text' => 'Shop', 'background_color' => '#f3ece2',
+                'title' => "{$this->stage->market->name} " . strtolower($kind), 'sub_title' => 'Test world', 'button_text' => 'Shop', 'background_color' => '#eeeafd',
             ] + MarketStage::at($this->stage->now->subDays(9)));
             $this->onlyHere(type: StorefrontVisibility::BANNER, id: $banner);
         }

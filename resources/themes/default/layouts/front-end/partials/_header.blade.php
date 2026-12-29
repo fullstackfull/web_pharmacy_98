@@ -36,8 +36,8 @@
                         @include('partials.experience.logo')
                         @include('partials.experience.logo', ['isForAPhone' => true])
                     @else
-                        @include('partials.experience.logo')
-                        <span class="lk-top__rings" aria-hidden="true"></span>
+                        @includeWhen(\App\Services\Theme\AuraIdentity::HEAD === 'logo', 'partials.experience.logo')
+                        <span class="lk-top__sign" aria-hidden="true"></span>
                     @endif
                 @else
                     <img src="{{ getStorageImages(path: $web_config['web_logo'], type: 'logo') }}" alt="{{ $web_config['company_name'] }}">

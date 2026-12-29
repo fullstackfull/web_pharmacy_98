@@ -1,7 +1,7 @@
 @import "../mixins";
 // The sections that are read: voices, questions, letters, articles, places, columns, tables. What a page of the shop wears for written text in general (.lk-text) is in _components.scss.
 @mixin columns($wide, $phone) { display: grid; grid-template-columns: repeat(var(--tb-cols, #{$wide}), minmax(0, 1fr)); gap: var(--tb-gap, var(--lk-gap)); @media (max-width: 767.98px) { grid-template-columns: repeat(var(--tb-cols-sm, #{$phone}), minmax(0, 1fr)); } }
-@mixin night { background: radial-gradient(60% 90% at 76% -14%, var(--lk-evening-lit), transparent 72%), linear-gradient(200deg, var(--lk-evening), var(--lk-evening-deep)); color: #FFFDF7; }
+@mixin night { background: radial-gradient(60% 90% at 76% -14%, var(--lk-evening-lit), transparent 72%), linear-gradient(200deg, var(--lk-evening), var(--lk-evening-deep)); color: #FFFEFF; }
 $quiet: var(--lk-second-ink, var(--lk-muted-text));
 
 body.lk .ml-sections {
@@ -101,7 +101,7 @@ body.lk .ml-sections {
 
   /* ---- facts side by side ---- */
   .lk-compare { overflow-x: auto; scrollbar-width: thin; table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; } :is(td, th) { width: 240px; padding: 16px 14px; border: 0 solid var(--lk-hair-strong) !important; border-bottom-width: 1px !important; color: var(--lk-text); font-size: calc(16px * var(--lk-scale, 1)); font-weight: 400; text-align: start; vertical-align: middle; } thead :is(td, th) { padding-top: 4px; vertical-align: top; } :is(tbody th, thead td) { position: sticky; inset-inline-start: 0; z-index: 1; width: 160px; padding-inline-start: 0; color: $quiet; } thead td { z-index: 2; } tbody tr:last-child :is(td, th) { border-bottom-width: 0 !important; } .ml-card { height: 100%; } .is-quiet { color: $quiet; }
-    &__there { display: inline-flex; align-items: center; gap: 9px; &::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #1F7A4F; } &.is-gone::before { background: none; box-shadow: inset 0 0 0 2px #A33A2C; } }
+    &__there { display: inline-flex; align-items: center; gap: 9px; &::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #7A47ED; } &.is-gone::before { background: none; box-shadow: inset 0 0 0 2px #A7129A; } }
     @media (max-width: 767.98px) { margin-inline-end: calc(var(--lk-gutter, 12px) * -1); table { width: max-content; } :is(td, th) { width: 210px; padding: 12px 10px; } :is(tbody th, thead td) { width: 92px; -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); font-size: calc(14px * var(--lk-scale, 1)); } } }
 
   /* ---- small parts ---- */
@@ -121,7 +121,7 @@ body.lk .ml-sections {
 body.lk .lk-floating {
   position: fixed; z-index: 1028; inset-block-end: calc(22px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 14px; width: max-content; max-width: min(720px, calc(100vw - 24px)); padding: 10px 14px; border-radius: 22px; color: var(--lk-text); animation: lk-floats-in var(--lk-time) var(--lk-ease);
   &[hidden] { display: none; }
-  &.is-glass { @include glass(22px); background: color-mix(in srgb, var(--lk-surface) 94%, transparent); } &.is-light { @include solid(22px); } &.is-solid { border: 0; background: var(--lk-evening-ink); color: #FFFDF7; box-shadow: var(--lk-shadow-2); .ml-btn { border-color: #FFFDF7; background: #FFFDF7; color: var(--lk-evening-ink); } .lk-floating__words small { color: #DCE5D9; } }
+  &.is-glass { @include glass(22px); background: color-mix(in srgb, var(--lk-surface) 94%, transparent); } &.is-light { @include solid(22px); } &.is-solid { border: 0; background: var(--lk-evening-ink); color: #FFFEFF; box-shadow: var(--lk-shadow-2); .ml-btn { border-color: #FFFEFF; background: #FFFEFF; color: var(--lk-evening-ink); } .lk-floating__words small { color: #E3E0F4; } }
   &.is-at-start { inset-inline-start: 22px; } &.is-at-end { inset-inline-end: 22px; } &.is-at-center { inset-inline: 0; margin-inline: auto; }
   .lk-floating__picture { flex: none; width: 52px; height: 52px; overflow: hidden; border-radius: 14px; img { width: 100%; height: 100%; object-fit: cover; } }
   .lk-floating__words { display: grid; gap: 2px; min-width: 0; b { font-size: calc(15px * var(--lk-scale, 1)); line-height: 1.4; } small { color: var(--lk-muted-text); font-size: calc(13.5px * var(--lk-scale, 1)); } }

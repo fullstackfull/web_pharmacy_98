@@ -82,8 +82,8 @@
         if (!editable || !host || app.dataset.page === "header" || app.dataset.page === "footer") return;
         const style = inside.createElement("style");
         style.textContent = ".ts-empty{display:flex;align-items:center;justify-content:center;gap:.5rem;width:min(100% - 32px,1200px);min-height:72px;margin:12px auto;padding:12px 20px;"
-            + "border:1.5px dashed #8a9a90;border-radius:18px;background:rgb(255 255 255 / .55);color:#33473d;font:500 14px/1.6 inherit;cursor:pointer;text-align:center}"
-            + ".ts-add{position:absolute;z-index:9;inset-inline-start:50%;bottom:-16px;width:32px;height:32px;margin-inline-start:-16px;border:2px solid #fff;border-radius:50%;background:#1E5B4C;"
+            + "border:1.5px dashed #9893ac;border-radius:18px;background:rgb(255 255 255 / .55);color:#473c68;font:500 14px/1.6 inherit;cursor:pointer;text-align:center}"
+            + ".ts-add{position:absolute;z-index:9;inset-inline-start:50%;bottom:-16px;width:32px;height:32px;margin-inline-start:-16px;border:2px solid #fff;border-radius:50%;background:#623AA3;"
             + "color:#fff;font:700 18px/1 system-ui;cursor:pointer;opacity:0;transition:opacity .15s}[data-tb-section]:hover>.ts-add,.ts-add:focus-visible{opacity:1}";
         inside.head.append(style);
         let last = null;
@@ -428,10 +428,10 @@
         const sample = make("div", "ts-glass");
         const glass = drawnBy().glass;
         const colors = drawnBy().light;
-        const pane = make("span", "", "AURA");
+        const pane = make("span", "", "Aa");
         const blur = `blur(${glass.enabled ? glass.blur : 0}px)`;
         pane.style.cssText = `background:color-mix(in srgb, ${colors.glass_tint} ${glass.enabled ? glass.opacity : 100}%, transparent);-webkit-backdrop-filter:${blur};backdrop-filter:${blur};border-radius:${glass.radius}px;`
-            + `border:1px solid rgb(255 255 255 / ${glass.border_opacity}%);color:${colors.text};box-shadow:inset 0 1.5px 0 rgb(255 255 255 / ${glass.border_opacity}%),0 14px 30px -14px rgb(5 53 34 / ${glass.shadow}%)`;
+            + `border:1px solid rgb(255 255 255 / ${glass.border_opacity}%);color:${colors.text};box-shadow:inset 0 1.5px 0 rgb(255 255 255 / ${glass.border_opacity}%),0 14px 30px -14px rgb(48 35 80 / ${glass.shadow}%)`;
         sample.append(pane);
         panel.append(sample);
         const least = Math.max(0, ...Object.values(look.clear_glass || {}));

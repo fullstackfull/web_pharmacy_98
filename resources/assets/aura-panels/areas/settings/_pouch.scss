@@ -1,16 +1,16 @@
 // ---- what a customer carries with him: an open wallet that stays beside the rules it is filled by
 .k-pouchpage { display: grid; grid-template-columns: minmax(250px, 4fr) minmax(0, 9fr); align-items: start; gap: 30px clamp(26px, 3.6vw, 54px); margin-bottom: 30px; }
 .k-pouch { position: sticky; top: calc(var(--p-under-bar) + 8px); padding-top: 12px; }
-.k-pouch__bag { @include ink; position: relative; max-width: 330px; margin-inline: auto; padding: 0 16px; isolation: isolate; filter: drop-shadow(0 30px 26px rgb(4 34 22 / .24));
+.k-pouch__bag { @include ink; position: relative; max-width: 330px; margin-inline: auto; padding: 0 16px; isolation: isolate; filter: drop-shadow(0 30px 26px rgb(33 21 64 / .24));
     > div { transition: transform var(--p-slow, .5s) var(--p-spring), opacity var(--p-base); }
     span { font-size: 13px; font-weight: 700; } b { font-size: 19px; font-weight: 800; } }
-.k-pouch__note, .k-pouch__card, .k-pouch__ticket { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; height: 128px; padding: 16px 18px; border-radius: 16px 16px 0 0; color: #06291b; &[class*="k-pouch"][data-is-customer-wallet=""], &[data-is-customer-loyalty-point=""], &[data-is-ref-earning-status=""] { transform: translateY(74px); opacity: .5; } }
-.k-pouch__note { background: repeating-radial-gradient(circle at 50% 130%, transparent 0 8px, rgb(12 74 50 / .09) 8px 9px), linear-gradient(180deg, #dbe9dc, #b9d3bf); }
-.k-pouch__card { position: relative; margin: -66px 0 0; background: linear-gradient(120deg, #f3ddb8, #e0bd86 60%, #f0d6ab); }
-.k-pouch__ticket { position: relative; margin: -66px 14px 0; background: radial-gradient(circle at 0 58px, transparent 8px, transparent 8.5px) no-repeat, #fffef9; box-shadow: inset 0 0 0 1px rgb(6 53 34 / .1); &::after { content: ""; position: absolute; inset-inline: 14px; top: 54px; border-top: 2px dashed rgb(6 53 34 / .24); } }
-.k-pouch__front { position: relative; display: grid; align-content: center; justify-items: center; gap: 12px; height: 196px; margin: -72px -16px 0; padding: 20px; border-radius: 10px 10px 30px 30px; background: radial-gradient(90% 80% at 50% 0, rgb(255 255 255 / .12), transparent 60%), linear-gradient(160deg, #0f6243, #063522 70%); color: #f3ddb8; text-align: center;
-    &::before { content: ""; position: absolute; inset: 9px; border: 1.5px dashed rgb(243 221 184 / .42); border-radius: 6px 6px 23px 23px; }
-    p { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.6; color: #fdf6e8; } }
+.k-pouch__note, .k-pouch__card, .k-pouch__ticket { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; height: 128px; padding: 16px 18px; border-radius: 16px 16px 0 0; color: #271c46; &[class*="k-pouch"][data-is-customer-wallet=""], &[data-is-customer-loyalty-point=""], &[data-is-ref-earning-status=""] { transform: translateY(74px); opacity: .5; } }
+.k-pouch__note { background: repeating-radial-gradient(circle at 50% 130%, transparent 0 8px, rgb(79 34 155 / .09) 8px 9px), linear-gradient(180deg, #e8e2fa, #d0c8ec); }
+.k-pouch__card { position: relative; margin: -66px 0 0; background: linear-gradient(120deg, #bde6fd, #79cbfe 60%, #aee0ff); }
+.k-pouch__ticket { position: relative; margin: -66px 14px 0; background: radial-gradient(circle at 0 58px, transparent 8px, transparent 8.5px) no-repeat, #fefeff; box-shadow: inset 0 0 0 1px rgb(44 35 79 / .1); &::after { content: ""; position: absolute; inset-inline: 14px; top: 54px; border-top: 2px dashed rgb(44 35 79 / .24); } }
+.k-pouch__front { position: relative; display: grid; align-content: center; justify-items: center; gap: 12px; height: 196px; margin: -72px -16px 0; padding: 20px; border-radius: 10px 10px 30px 30px; background: radial-gradient(90% 80% at 50% 0, rgb(255 255 255 / .12), transparent 60%), linear-gradient(160deg, #6830c7, #2c234f 70%); color: #bde6fd; text-align: center;
+    &::before { content: ""; position: absolute; inset: 9px; border: 1.5px dashed rgb(189 230 253 / .42); border-radius: 6px 6px 23px 23px; }
+    p { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.6; color: #f5f4fd; } }
 .k-ruling { padding: 0 0 30px; & + & { padding-top: 30px; border-top: 1px solid var(--p-line-strong); } }
 .k-ruling__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; h2 { margin: 0; font-size: 22px; font-weight: 800; color: var(--p-text); } p { margin: 4px 0 0; font-size: 14px; color: var(--p-text-2); } }
 .k-ruling__say { margin-top: 18px; padding: 8px 22px 20px; border-radius: 24px; background: var(--p-surface); box-shadow: 0 0 0 1px var(--p-line); }

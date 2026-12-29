@@ -70,7 +70,7 @@ function another(key, field, now) {
             return middle === Number(now) ? Math.min(high, middle + step) : middle;
         }
         case 'boolean': return !now;
-        case 'color': return '#a32638';
+        case 'color': return '#ac1433';
         case 'text': case 'textarea': return key === 'cutoff' ? '23:59' : key === 'links' ? 'Offers|/offers' : `Tried ${key.replace(/_/g, ' ')}`;
         case 'image': return PICTURE;
         case 'video': return '/public/assets/aura/placeholders/film.mp4';

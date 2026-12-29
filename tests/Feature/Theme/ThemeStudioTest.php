@@ -271,7 +271,7 @@ class ThemeStudioTest extends TestCase
 
     public function test_text_nobody_can_read_stops_publishing_and_the_studio_says_so_first(): void
     {
-        $this->saveLook('SA', ['light' => ['text' => '#F7F4EA']])->assertOk()->assertJsonPath('look.contrast.0.mode', 'light');
+        $this->saveLook('SA', ['light' => ['text' => '#F7F5FD']])->assertOk()->assertJsonPath('look.contrast.0.mode', 'light');
 
         $this->assertFalse(app(PublishValidator::class)->passes($this->drafts['SA']->fresh()));
 
@@ -309,7 +309,7 @@ class ThemeStudioTest extends TestCase
         $shape = static fn (array $tokens): array => array_map(static fn (array $group): array => array_map(get_debug_type(...), collect($group)->sortKeys()->all()), $tokens);
         $before = array_intersect_key(app(ThemeManager::class)->defaultSettings(), ['colors' => true, 'typography' => true, 'layout' => true]);
         $this->assertSame($shape($before), $shape(array_intersect_key($signature, $before)));
-        $this->assertSame('#053522', strtoupper($signature['colors']['primary']));
+        $this->assertSame('#7B3FE4', strtoupper($signature['colors']['primary']));
         $this->assertSame('elegant', $signature['experience']['motion']['level']);
         $this->assertArrayNotHasKey('columns_desktop', $signature['experience']['layout']);
     }

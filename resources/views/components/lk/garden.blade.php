@@ -9,7 +9,7 @@
     <defs>
         <radialGradient id="{{ $own }}g"><stop class="lk-garden__shine" offset="0" stop-opacity=".62" /><stop class="lk-garden__shine" offset=".34" stop-opacity=".2" /><stop class="lk-garden__shine" offset="1" stop-opacity="0" /></radialGradient>
         <linearGradient id="{{ $own }}w" gradientUnits="userSpaceOnUse" x1="{{ $shape === 'tall' ? 0 : $road['width'] }}" y1="{{ $shape === 'tall' ? 66 : 0 }}" x2="0" y2="{{ $shape === 'tall' ? $road['height'] : 0 }}"><stop class="lk-garden__way" offset="0" stop-opacity=".2" /><stop class="lk-garden__way" offset="1" stop-opacity=".46" /></linearGradient>
-        @if ($shape === 'low')<linearGradient id="{{ $own }}h"><stop offset=".3" stop-color="#010A07" stop-opacity=".24" /><stop offset="1" stop-color="#010A07" stop-opacity="0" /></linearGradient>@endif
+        @if ($shape === 'low')<linearGradient id="{{ $own }}h"><stop offset=".3" stop-color="#0C031D" stop-opacity=".24" /><stop offset="1" stop-color="#0C031D" stop-opacity="0" /></linearGradient>@endif
     </defs>
     @if ($road['moon'])
         <g transform="translate({{ implode(' ', $road['moon']) }})"><circle r="74" fill="url(#{{ $own }}g)" /><path class="lk-garden__light" d="M-9.5 11.6A15 15 0 1 0 5.4 -14 12.5 12.5 0 1 1 -9.5 11.6Z" transform="rotate(150)" /></g>

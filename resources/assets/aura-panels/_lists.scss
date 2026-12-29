@@ -63,7 +63,7 @@
   tr:is(:hover, .is-beside, [aria-selected="true"]) > td:first-child, thead.is-stuck th:first-child { border-start-start-radius: 16px; border-end-start-radius: 16px; }
   tr:is(:hover, .is-beside, [aria-selected="true"]) > td:last-child, thead.is-stuck th:last-child { border-start-end-radius: 16px; border-end-end-radius: 16px; }
   thead th { top: -6px; z-index: 4; height: 40px; transition: background-color var(--p-fast); }
-  thead.is-stuck th { background: var(--p-glass-solid); box-shadow: 0 14px 18px -18px rgb(10 50 33 / .5); }
+  thead.is-stuck th { background: var(--p-glass-solid); box-shadow: 0 14px 18px -18px rgb(47 34 79 / .5); }
   .k-table__under { display: block; font-size: 13px; font-weight: 500; line-height: 1.35; color: var(--p-muted); }
   .k-table__key { line-height: 1.35; font-size: 14.5px; }
   .k-cell--pick { width: 40px; input { display: block; } }

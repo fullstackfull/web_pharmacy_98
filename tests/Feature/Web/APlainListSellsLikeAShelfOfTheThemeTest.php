@@ -56,7 +56,7 @@ class APlainListSellsLikeAShelfOfTheThemeTest extends TestCase
     public function test_a_card_tells_how_many_shades_there_are_to_choose_from(): void
     {
         $shades = fn (string $colors, int $stock = 5): string => $this->card(product: $this->product(settings: ['product_type' => 'physical', 'current_stock' => $stock, 'colors' => $colors, 'choice_options' => '[]']));
-        $six = $shades('["#7A1F2B","#C98B6B","#E8C3B4","#A8283A","#53121B","#D9A3AD"]');
+        $six = $shades('["#7A1F2B","#C98B6B","#E8C3B4","#B0243F","#53121B","#E07BEA"]');
 
         $this->assertStringContainsString('<span class="lk-shades__count">' . translate('shades') . ': 6</span>', $six);
         $this->assertSame(4, substr_count($six, '<i style="background:#'));

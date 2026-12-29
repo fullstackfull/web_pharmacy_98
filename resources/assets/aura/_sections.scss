@@ -1,7 +1,7 @@
 // The page a merchant composed: the band every section stands in, its heading, its row and its columns. What only sections that sell wear stands in
 // areas/home.scss, what only those that tell wear in areas/story.scss; the page asks for each where a section of the kind stands on it.
 @mixin section-colours {
-  --ml-primary: var(--lk-primary); --ml-secondary: var(--lk-accent); --ml-on-grad: var(--lk-on-primary); --ml-grad: linear-gradient(120deg, var(--lk-primary), color-mix(in srgb, var(--lk-primary) 72%, #1E5B4C)); --ml-dark: linear-gradient(140deg, var(--lk-evening-ink), var(--lk-evening));
+  --ml-primary: var(--lk-primary); --ml-secondary: var(--lk-accent); --ml-on-grad: var(--lk-on-primary); --ml-grad: linear-gradient(120deg, var(--lk-primary), color-mix(in srgb, var(--lk-primary) 72%, #623AA3)); --ml-dark: linear-gradient(140deg, var(--lk-evening-ink), var(--lk-evening));
   --ml-ink: var(--lk-text); --ml-ink2: var(--lk-text); --ml-muted: var(--lk-muted-text); --ml-line: var(--lk-border); --ml-sand: var(--lk-surface-alt); --ml-paper: var(--lk-surface); --ml-gold: var(--lk-primary); --ml-gold-soft: var(--lk-accent); --ml-gold-dark: var(--lk-primary);
   --ml-serif: var(--lk-font); --ml-shadow: var(--lk-shadow-1); --ml-shadow-lg: var(--lk-shadow-2); --ml-glow: var(--lk-shadow-1); --ml-ease: var(--lk-ease); --ml-spring: var(--lk-ease);
 }
@@ -84,7 +84,7 @@ body.lk [data-lk-frame="box"] { background: none; > .container, > .container-flu
 body.lk [data-lk-border="line"] > div { border: max(1px, var(--lk-line-width)) solid var(--lk-border); }
 body.lk [data-lk-border="accent"] > div { border: 2px solid var(--lk-accent); }
 body.lk [data-lk-shadow="soft"] > div { box-shadow: var(--lk-shadow-1); }
-body.lk [data-lk-shadow="deep"] > div { box-shadow: 0 2px 6px rgb(5 53 34 / .1), 0 34px 60px -30px rgb(5 53 34 / .5); }
+body.lk [data-lk-shadow="deep"] > div { box-shadow: 0 2px 6px rgb(48 35 80 / .1), 0 34px 60px -30px rgb(48 35 80 / .5); }
 body.lk [data-lk-frame="box"][data-lk-pane="glass"] > div { @include glass(var(--lk-r-frame, var(--lk-r-glass))); }
 body.lk [data-lk-pane="glass"] :is(.ml-split__body, .ml-usp.is-boxed) { @include glass; }
 // What a section is made of is clear where its merchant asks for glass and closed where they ask for none. The attribute stands there twice because an area names its panes by where they stand.
@@ -117,8 +117,8 @@ body.lk .ml-chips { margin-bottom: 20px; }
 body.lk[data-lk-glass~="chips"] .ml-chip { @include glass(999px); }
 
 /* ---- the mark of a brand: drawn for paper, it stands on ivory by day and by night ---- */
-body.lk .ml-brand { display: grid; place-items: center; flex: none; width: 138px; height: 118px; padding: 10px; border-radius: 24px; background: linear-gradient(180deg, #FFFDF7, #F3EEE2); box-shadow: inset 0 1px 0 #FFF, 0 18px 26px -22px var(--lk-shade); transition: transform var(--lk-swift) var(--lk-ease); img { display: block; width: 100%; height: 98px; border-radius: 15px; object-fit: contain; } }
+body.lk .ml-brand { display: grid; place-items: center; flex: none; width: 138px; height: 118px; padding: 10px; border-radius: 24px; background: linear-gradient(180deg, #FFFEFF, #F1E8FB); box-shadow: inset 0 1px 0 #FFF, 0 18px 26px -22px var(--lk-shade); transition: transform var(--lk-swift) var(--lk-ease); img { display: block; width: 100%; height: 98px; border-radius: 15px; object-fit: contain; } }
 body.lk a.ml-brand:hover { transform: translateY(-3px); }
 
 // On a lit card the button is the dark thing, by day and by night.
-body.lk :is(.ml-flash--strip, .ml-dotd:not(.ml-dotd--banner), .ml-bundle__foot, .lk-count.is-strip) .ml-btn { --lk-primary: var(--lk-lamp-card-ink); --lk-on-primary: #FFFDF7; }
+body.lk :is(.ml-flash--strip, .ml-dotd:not(.ml-dotd--banner), .ml-bundle__foot, .lk-count.is-strip) .ml-btn { --lk-primary: var(--lk-lamp-card-ink); --lk-on-primary: #FFFEFF; }

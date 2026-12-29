@@ -69,7 +69,7 @@ body.lk .lk-signs { position: absolute; z-index: 3; top: 6px; inset-inline-start
 body.lk .ml-card__media:has(> .ml-off) .lk-signs { top: 40px; }
 body.lk .lk-signs-sheet {
   width: min(480px, 100% - 32px); max-height: min(86vh, 720px); margin: auto; padding: 20px 24px 28px; border: 0; border-radius: var(--lk-r-glass); background: var(--lk-surface); color: var(--lk-text); box-shadow: var(--lk-shadow-2); overflow: auto; overscroll-behavior: contain;
-  &::backdrop { background: rgb(4 35 26 / .5); }
+  &::backdrop { background: rgb(35 23 61 / .5); }
   form { display: flex; justify-content: flex-end; margin: 0; } h2 { margin: 0; font-size: inherit; } p { margin: 12px 0 0; line-height: 1.9; } article + article:not([hidden]) { margin-top: 24px; }
   .lk-sign { padding: 5px 14px; border-radius: 18px; font-size: calc(15px * var(--lk-scale, 1)); }
   .ml-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; margin-top: 18px; padding: 10px 26px; border-radius: var(--lk-r-button); background: var(--lk-primary); color: var(--lk-on-primary); font-weight: 700; }

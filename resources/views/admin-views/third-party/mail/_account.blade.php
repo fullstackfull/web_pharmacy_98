@@ -4,7 +4,7 @@
     <legend>{{ translate('what_the_customer_reads') }}</legend>
     <div class="k-fields">
         <x-k.field :label="translate('mailer_name')" :for="$of . '-name'" required>
-            <input type="text" id="{{ $of }}-name" dir="auto" placeholder="{{translate('ex')}}: AURA" class="form-control" name="name"
+            <input type="text" id="{{ $of }}-name" dir="auto" placeholder="{{translate('ex')}}: {{ \App\Services\Theme\AuraIdentity::NAME }}" class="form-control" name="name"
                    data-required-msg="{{translate('mailer_name_field_is_required')}}" value="{{ $isDemo ? '' : $account['name'] }}" required>
         </x-k.field>
         <x-k.field :label="translate('email_ID')" :for="$of . '-email'" required>

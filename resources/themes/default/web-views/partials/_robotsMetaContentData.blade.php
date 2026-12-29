@@ -54,8 +54,8 @@
         <meta name="twitter:image" content="{{ $web_config['default_meta_content']?->meta_image_full_url['path'] }}"/>
         <meta name="twitter:card" content="summary_large_image"/>
     @else
-        <meta property="og:image" content="{{$web_config['web_logo']['path'] ?? ''}}"/>
-        <meta name="twitter:image" content="{{$web_config['web_logo']['path'] ?? ''}}"/>
+        <meta property="og:image" content="{{ dynamicAsset(path: 'public/assets/aura/brand/share-1200x630.png') }}"/>
+        <meta name="twitter:image" content="{{ dynamicAsset(path: 'public/assets/aura/brand/share-1200x630.png') }}"/>
         <meta name="twitter:card" content="summary_large_image"/>
     @endif
 

@@ -27,8 +27,8 @@
 .is-counting .k-figure { font-variant-numeric: tabular-nums; }
 
 // ---- the stage: the night of the garden, on a light page as well
-.k-night.k-pane { background: radial-gradient(760px 460px at 78% -60px, rgb(240 205 150 / .2), transparent 74%), radial-gradient(900px 560px at 10% 118%, rgb(38 150 112 / .34), transparent 70%), linear-gradient(180deg, #0d3a29, #08291c 52%, #06221700), #07251a; }
-[dir="rtl"] .k-night.k-pane { background: radial-gradient(760px 460px at 22% -60px, rgb(240 205 150 / .2), transparent 74%), radial-gradient(900px 560px at 90% 118%, rgb(38 150 112 / .34), transparent 70%), linear-gradient(180deg, #0d3a29, #08291c 52%, #06221700), #07251a; }
+.k-night.k-pane { background: radial-gradient(760px 460px at 78% -60px, rgb(164 219 250 / .2), transparent 74%), radial-gradient(900px 560px at 10% 118%, rgb(149 110 232 / .34), transparent 70%), linear-gradient(180deg, #3d226d, #271d44 52%, #21163d00), #24193f; }
+[dir="rtl"] .k-night.k-pane { background: radial-gradient(760px 460px at 22% -60px, rgb(164 219 250 / .2), transparent 74%), radial-gradient(900px 560px at 90% 118%, rgb(149 110 232 / .34), transparent 70%), linear-gradient(180deg, #3d226d, #271d44 52%, #21163d00), #24193f; }
 :root[data-k-theme="dark"] .k-night.k-pane { background: var(--p-pane); }
 .k-stage { border-radius: var(--p-r-stage); }
 
@@ -63,8 +63,8 @@
 .is-cut { background: none !important; box-shadow: none; overflow: visible; }
 .is-cut::before, .is-cut::after { content: none; }
 .is-cut > .k-cut__ground { background: var(--p-pane); }
-.is-cut.k-night > .k-cut__ground { background: radial-gradient(760px 460px at 78% -60px, rgb(240 205 150 / .2), transparent 74%), radial-gradient(900px 560px at 10% 118%, rgb(38 150 112 / .34), transparent 70%), linear-gradient(180deg, #0d3a29, #08291c 52%, #06221700), #07251a; }
-[dir="rtl"] .is-cut.k-night > .k-cut__ground { background: radial-gradient(760px 460px at 22% -60px, rgb(240 205 150 / .2), transparent 74%), radial-gradient(900px 560px at 90% 118%, rgb(38 150 112 / .34), transparent 70%), linear-gradient(180deg, #0d3a29, #08291c 52%, #06221700), #07251a; }
+.is-cut.k-night > .k-cut__ground { background: radial-gradient(760px 460px at 78% -60px, rgb(164 219 250 / .2), transparent 74%), radial-gradient(900px 560px at 10% 118%, rgb(149 110 232 / .34), transparent 70%), linear-gradient(180deg, #3d226d, #271d44 52%, #21163d00), #24193f; }
+[dir="rtl"] .is-cut.k-night > .k-cut__ground { background: radial-gradient(760px 460px at 22% -60px, rgb(164 219 250 / .2), transparent 74%), radial-gradient(900px 560px at 90% 118%, rgb(149 110 232 / .34), transparent 70%), linear-gradient(180deg, #3d226d, #271d44 52%, #21163d00), #24193f; }
 :root[data-k-theme="dark"] .is-cut.k-night > .k-cut__ground { background: var(--p-pane); }
 .is-cut.k-lamp > .k-cut__ground { background: var(--p-lamp); }
 .is-cut.k-lamp > .k-cut__line path { stroke: transparent; }

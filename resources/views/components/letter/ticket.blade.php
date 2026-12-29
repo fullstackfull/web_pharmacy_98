@@ -3,7 +3,7 @@
 @php
     $rounded = ['right' => 'border-radius:12px 0 0 12px;', 'left' => 'border-radius:0 12px 12px 0;'];
 @endphp
-<table {{ LetterLook::table(part: 'ticket') }} bgcolor="#f0dcb3">
+<table {{ LetterLook::table(part: 'ticket') }} bgcolor="#bbe4fd">
     <tr>
         <td width="12" valign="middle" style="width:12px;padding:0;"><div class="lk-mail-notch" style="{{ LetterLook::style(part: 'notch') . $rounded[LetterLook::start()] }}">&nbsp;</div></td>
         <td style="padding:0;">

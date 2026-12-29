@@ -6,6 +6,7 @@ use App\Models\Theme;
 use App\Models\ThemeSavedPart;
 use App\Models\ThemeVersion;
 use App\Services\AuditLogger;
+use App\Services\Theme\AuraIdentity;
 use App\Services\Theme\Experience\ExperiencePresets;
 use App\Services\Theme\StorefrontThemeResolver;
 use App\Services\Theme\ThemePortabilityService;
@@ -38,7 +39,7 @@ final class StarterThemeLibrary
         foreach ($ready += ExperiencePresets::all() as $starter => $about) {
             $slugs = array_keys(StarterDefinitions::theme($starter)['pages']);
             $ready[$starter] = [
-                'name' => str($about['label'])->headline()->replace('Aura', 'AURA')->value(),
+                'name' => str($about['label'])->headline()->replace('Aura', AuraIdentity::NAME)->value(),
                 'label' => $about['label'],
                 'hint' => $about['hint'],
                 'pages' => array_combine($slugs, array_map(static fn (string $slug): array => StarterDefinitions::pageOf($starter, $slug)['title'], $slugs)),

@@ -5,8 +5,8 @@
 {{-- A section leads to the first of its pages and opens the list of them; ⌘1 to ⌘9 do the same from the keyboard. --}}
 <nav class="v2-rail" aria-label="{{ translate('sections') }}">
     <a class="v2-rail-mark" href="{{ route('seller.home') }}" aria-label="{{ translate('nav_home') }}">
-        <img class="k-by-day" src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-green.svg') }}" alt="" width="46" height="25">
-        <img class="k-by-night" src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-ivory.svg') }}" alt="" width="46" height="25">
+        <img class="k-by-day" src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-on-light.svg') }}" alt="" width="{{ (int) round(44 * \App\Services\Theme\AuraIdentity::SIGN_SHAPE) }}" height="44">
+        <img class="k-by-night" src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-on-dark.svg') }}" alt="" width="{{ (int) round(44 * \App\Services\Theme\AuraIdentity::SIGN_SHAPE) }}" height="44">
     </a>
     <div class="v2-rail-items">
         @foreach ($scNav as $group)

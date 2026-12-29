@@ -3,11 +3,11 @@
 @section('title', translate('track_Order') . ' #' . $orderDetails['id'])
 
 @push('css_or_js')
-    <meta property="og:image" content="{{$web_config['web_logo']['path'] ?? ''}}"/>
+    <meta property="og:image" content="{{ dynamicAsset(path: 'public/assets/aura/brand/share-1200x630.png') }}"/>
     <meta property="og:title" content="{{$web_config['company_name']}} "/>
     <meta property="og:url" content="{{url()->current()}}">
     <meta property="og:description" content="{{ $web_config['meta_description'] }}">
-    <meta property="twitter:image" content="{{$web_config['web_logo']['path'] ?? ''}}"/>
+    <meta property="twitter:image" content="{{ dynamicAsset(path: 'public/assets/aura/brand/share-1200x630.png') }}"/>
     <meta property="twitter:card" content="summary_large_image"/>
     <meta property="twitter:title" content="{{$web_config['company_name']}}"/>
     <meta property="twitter:url" content="{{url()->current()}}">

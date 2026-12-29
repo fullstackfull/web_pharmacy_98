@@ -4,7 +4,7 @@
     <div class="k-phone k-doorway" aria-hidden="true">
         <div class="k-phone__screen">
             <div class="k-doorway__page">
-                <img src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-green.svg') }}" alt="" width="54">
+                <img src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-on-light.svg') }}" alt="" width="{{ (int) round(40 * \App\Services\Theme\AuraIdentity::SIGN_SHAPE) }}" height="40">
                 <b class="k-doorway__name">{{ translate('sign_in') }}</b>
                 <div data-k-when="manual_login">
                     <i class="k-doorway__field">{{ translate('email_or_phone') }}</i>

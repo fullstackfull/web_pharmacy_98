@@ -78,7 +78,7 @@
         }).then(function (file) {
             if (!file) { return; }
             var way = document.createElement("a");
-            way.href = URL.createObjectURL(file); way.download = "AURA.zip"; way.click();
+            way.href = URL.createObjectURL(file); way.download = "pictures.zip"; way.click();
             setTimeout(function () { URL.revokeObjectURL(way.href); }, 4000);
         }).catch(failed).finally(function () { window.lk.waits(button, false); });
     });

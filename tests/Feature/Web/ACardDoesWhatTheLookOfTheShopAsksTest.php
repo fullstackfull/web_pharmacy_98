@@ -40,7 +40,7 @@ class ACardDoesWhatTheLookOfTheShopAsksTest extends TestCase
     public function test_a_few_shades_are_picked_on_the_card_and_each_brings_its_own_picture(): void
     {
         $product = $this->product([
-            'colors' => '["#7A1F2B","#C98B6B","red;position:fixed","#E8C3B4","#A8283A","#53121B"]',
+            'colors' => '["#7A1F2B","#C98B6B","red;position:fixed","#E8C3B4","#B0243F","#53121B"]',
             'color_image' => '[{"color":"7a1f2b","image_name":"red.jpg","storage":"public"},{"color":"C98B6B","image_name":"lost.jpg","storage":"public"},{"color":null,"image_name":"side.jpg","storage":"public"}]',
         ]);
 

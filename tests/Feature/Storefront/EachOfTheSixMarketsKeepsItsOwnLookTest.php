@@ -21,7 +21,7 @@ class EachOfTheSixMarketsKeepsItsOwnLookTest extends TestCase
 
     /** @var array<string, array{0: string, 1: int}> the colour and the height of the hero each market is published with */
     private const LOOKS = [
-        'SA' => ['#053522', 50], 'AE' => ['#0A3A5C', 52], 'KW' => ['#4A1230', 54], 'QA' => ['#5A1A1A', 56], 'BH' => ['#1F3A1A', 58], 'OM' => ['#3A2A0A', 60],
+        'SA' => ['#7B3FE4', 50], 'AE' => ['#0A3A5C', 52], 'KW' => ['#4A1230', 54], 'QA' => ['#5A1A1A', 56], 'BH' => ['#1F3A1A', 58], 'OM' => ['#3A2A0A', 60],
     ];
 
     /** @var array<string, Theme> */

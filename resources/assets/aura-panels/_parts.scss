@@ -68,14 +68,14 @@ body.v2-active :is(.btn-outline-primary, .btn-outline--primary, .btn-outline-inf
 body.v2-active .btn-outline-success:not(:hover) { color: var(--p-ok) !important; border-color: var(--p-line-strong) !important; background: transparent; }
 body.v2-active .btn-outline-danger:not(:hover) { color: var(--p-bad) !important; border-color: var(--p-line-strong) !important; background: transparent; }
 body.v2-active .btn-outline-warning:not(:hover) { color: var(--p-warn) !important; border-color: var(--p-line-strong) !important; background: transparent; }
-body.v2-active :is(.btn-outline-success, .btn-outline-danger, .btn-outline-warning):hover { color: #fffdf7 !important; }
-body.v2-active .btn-outline-success:hover { background: #1e5b4c !important; }
-body.v2-active .btn-outline-danger:hover { background: #a8283a !important; }
-body.v2-active .btn-outline-warning:hover { background: #8a5200 !important; }
-body.v2-active :is(.btn-danger, .btn--danger, .k-btn--danger) { background-color: #a8283a !important; border-color: #a8283a !important; color: #fffdf7 !important; }
-body.v2-active :is(.btn-success, .btn--success) { background-color: #1e5b4c !important; border-color: #1e5b4c !important; color: #fffdf7 !important; }
-body.v2-active :is(.btn-info, .btn--info) { background-color: #2a586f !important; border-color: #2a586f !important; color: #fffdf7 !important; }
-body.v2-active :is(.btn-warning, .btn--warning) { background-color: #8a5200 !important; border-color: #8a5200 !important; color: #fffdf7 !important; }
+body.v2-active :is(.btn-outline-success, .btn-outline-danger, .btn-outline-warning):hover { color: #fffeff !important; }
+body.v2-active .btn-outline-success:hover { background: #623aa3 !important; }
+body.v2-active .btn-outline-danger:hover { background: #b01835 !important; }
+body.v2-active .btn-outline-warning:hover { background: #0c639e !important; }
+body.v2-active :is(.btn-danger, .btn--danger, .k-btn--danger) { background-color: #b01835 !important; border-color: #b01835 !important; color: #fffeff !important; }
+body.v2-active :is(.btn-success, .btn--success) { background-color: #623aa3 !important; border-color: #623aa3 !important; color: #fffeff !important; }
+body.v2-active :is(.btn-info, .btn--info) { background-color: #2a586f !important; border-color: #2a586f !important; color: #fffeff !important; }
+body.v2-active :is(.btn-warning, .btn--warning) { background-color: #0c639e !important; border-color: #0c639e !important; color: #fffeff !important; }
 body.v2-active .btn-close { filter: none; opacity: .75; }
 :root[data-k-theme="dark"] body.v2-active .btn-close { filter: invert(1); }
 
@@ -159,7 +159,7 @@ body.v2-active .dropdown-menu .dropdown-item:is(:hover, :focus, .active) { backg
 #{$page} .page-item.disabled .page-link { color: var(--p-muted); opacity: .6; }
 
 // ---- what floats beside a thing
-body.v2-active .tooltip-inner { background: #053522; color: #f7f4ea; border-radius: 12px; font-size: 13px; padding: 7px 12px; }
+body.v2-active .tooltip-inner { background: #302350; color: #f5f5fb; border-radius: 12px; font-size: 13px; padding: 7px 12px; }
 body.v2-active .toast { border-radius: 14px; }
 body.v2-active .action-btn-wrapper { background: none !important; }
 body.v2-active .fixed-bottom:has(> .action-btn-wrapper), body.v2-active .action-btn-wrapper-container.fixed { left: auto; right: auto; inset-inline-end: 28px; bottom: 20px; width: max-content; }
@@ -227,8 +227,8 @@ body.v2-active .v2-main .badge-secondary { background-color: var(--p-surface-2);
   dd { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.25; color: var(--p-text); }
   &.is-narrow { grid-template-columns: repeat(2, minmax(110px, 1fr)); }
 }
-.k-ledger__action .btn:is(.btn-primary, .btn--primary) { background: #fffdf7 !important; border-color: #fffdf7 !important; color: #053522 !important; }
-.k-ledger__action .btn:is(.btn-primary, .btn--primary):hover { background: var(--p-accent, #c9a77e) !important; }
+.k-ledger__action .btn:is(.btn-primary, .btn--primary) { background: #fffeff !important; border-color: #fffeff !important; color: #302350 !important; }
+.k-ledger__action .btn:is(.btn-primary, .btn--primary):hover { background: var(--p-accent, #4db6f4) !important; }
 body.v2-active .v2-main :is(.bg-FFF9F0, .bg-F0FFF3) { background-color: var(--p-surface-2) !important; }
 body.v2-active .v2-main :is(.bg-FFF9F0, .bg-F0FFF3) h2 { color: var(--p-text) !important; }
 
@@ -279,7 +279,7 @@ body.v2-active .v2-main .business-analytics { border: 1px solid var(--p-line); b
 // A word that was put in is read in its own direction, and the cross that takes it out stands behind it.
 body.v2-active .bootstrap-tagsinput { display: flex; height: auto; flex-wrap: wrap; align-items: center; gap: 6px; .tag { display: inline-flex; flex-direction: row; align-items: center; gap: 2px; margin: 0; padding: 3px 11px; border-radius: 13px; background: var(--p-tint); color: var(--p-text); font-size: 14px; font-weight: 600; line-height: 1.5; direction: ltr; unicode-bidi: isolate; } > input { flex: 1; min-width: 120px; height: 28px !important; outline: 0 !important; &::placeholder { color: var(--p-muted); opacity: .8; } } }
 body.v2-active .v2-main .bootstrap-tagsinput { background-color: var(--p-field, var(--p-surface)); border-color: var(--p-line-strong); color: var(--p-text); input { color: inherit; } }
-body.v2-active .v2-main .profile-cover-img-wrapper { background: linear-gradient(120deg, #053522, #1e5b4c 62%, #c9a77e 140%) !important; }
+body.v2-active .v2-main .profile-cover-img-wrapper { background: linear-gradient(120deg, #302350, #623aa3 62%, #4db6f4 140%) !important; }
 body.v2-active .v2-main .avatar.profile-cover-avatar { background-color: var(--p-surface); border-color: var(--p-surface); }
 body.v2-active .v2-main .change-profile-image-icon { background-color: var(--p-surface); color: var(--p-text); }
 
@@ -301,7 +301,7 @@ body.v2-active .v2-main .card > .card-body.dynamic_dropdown_parent { border-radi
 .v2-main .review-details-popup { border-color: var(--p-line-strong); background: var(--p-surface); color: var(--p-text); }
 @media (max-width: 575px) { .v2-main .review-details-popup { inset-inline: auto 0; left: auto; transform: none; } .v2-main .review-hover:not(:hover) .review-details-popup { display: none; transform: none; } }
 @media (max-width: 767px) { .v2-main .mon-attention__item { flex-wrap: wrap; > * { min-width: 0; } } }
-.v2-main .bp-banner { color: #053522; }
+.v2-main .bp-banner { color: #302350; }
 .v2-main .lk-designs {
   &, tbody { display: block; }
   thead { display: none; }

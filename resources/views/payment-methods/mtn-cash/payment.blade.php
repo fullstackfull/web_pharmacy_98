@@ -16,7 +16,7 @@
         .amount { color: var(--strong); font-size: clamp(19px, 5.4vw, 24px); font-weight: 700; white-space: nowrap; }
         .form-group { margin-bottom: 14px; text-align: start; }
         .label { display: block; margin-bottom: 8px; color: var(--strong); font-size: 15px; font-weight: 700; }
-        input { width: 100%; height: 54px; padding: 0 16px; border: 1.5px solid var(--line); border-radius: 16px; background: var(--paper); color: var(--ink); font: 400 18px Montserrat, Tajawal, sans-serif; direction: ltr; text-align: left; }
+        input { width: 100%; height: 54px; padding: 0 16px; border: 1.5px solid var(--line); border-radius: 16px; background: var(--paper); color: var(--ink); font: 400 18px var(--letters); direction: ltr; text-align: left; }
         input::placeholder { color: var(--soft); opacity: .7; }
         #otp { font-size: 24px; letter-spacing: .4em; text-align: center; }
         .help { margin-top: 8px; }

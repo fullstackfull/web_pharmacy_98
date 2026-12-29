@@ -9,6 +9,7 @@ use App\Models\StockMovement;
 use App\Models\VendorLedgerEntry;
 use App\Services\Customer\WalletPosting;
 use App\Services\RefundStatusService;
+use App\Services\Theme\AuraIdentity;
 use Carbon\CarbonImmutable;
 
 /**
@@ -484,7 +485,7 @@ final class MarketSales
         $this->stage->rows->addWithoutId('payment_requests', [
             'id' => $id, 'payment_amount' => $this->stage->market->written($amount), 'currency_code' => $this->stage->market->currency, 'payment_method' => $method, 'is_paid' => (int) $isPaid, 'payer_id' => (string) $customer['id'], 'receiver_id' => '100', 'success_hook' => 'digital_payment_success', 'failure_hook' => 'digital_payment_fail',
             'additional_data' => json_encode(['customer_id' => $customer['id'], 'is_guest' => 0, 'payment_mode' => 'web']), 'payer_information' => json_encode(['name' => $customer['name'], 'email' => $customer['mail'], 'phone' => $customer['phone'], 'address' => '']),
-            'receiver_information' => json_encode(['name' => 'AURA', 'image' => '']), 'external_redirect_link' => null, 'attribute' => 'order', 'attribute_id' => (string) $at->timestamp, 'payment_platform' => 'web', 'transaction_id' => $reference, 'storefront_country' => $this->stage->market->code,
+            'receiver_information' => json_encode(['name' => AuraIdentity::NAME, 'image' => '']), 'external_redirect_link' => null, 'attribute' => 'order', 'attribute_id' => (string) $at->timestamp, 'payment_platform' => 'web', 'transaction_id' => $reference, 'storefront_country' => $this->stage->market->code,
         ] + MarketStage::at($at));
     }
 

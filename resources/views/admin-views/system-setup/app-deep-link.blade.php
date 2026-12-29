@@ -66,7 +66,7 @@
                                 @php [$first, $second] = explode(' ', $needs); @endphp
                                 <div class="k-tapped__way">
                                     <b>{{ $phone }}</b>
-                                    <span class="is-app" data-k-when="{{ $needs }}"><img src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-green.svg') }}" width="26" alt="">{{ translate('opens_in_the_app') }}</span>
+                                    <span class="is-app" data-k-when="{{ $needs }}"><img src="{{ dynamicAsset(path: 'public/assets/aura/brand/app-icon.png') }}" width="26" alt="">{{ translate('opens_in_the_app') }}</span>
                                     <span data-k-when="!{{ $first }}"><x-k.icon name="browser" :size="20" />{{ translate('opens_in_the_browser') }}</span>
                                     <span data-k-when="{{ $first }} !{{ $second }}"><x-k.icon name="browser" :size="20" />{{ translate('opens_in_the_browser') }}</span>
                                 </div>

@@ -2,6 +2,7 @@
 
 namespace App\Services\PlatformAdmin;
 
+use App\Services\Theme\AuraIdentity;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -102,7 +103,7 @@ final class PlatformOrderExport
     public function watermark(string $market, PlatformWindow $window, array $operator): array
     {
         return [
-            'AURA platform export',
+            AuraIdentity::NAME . ' platform export',
             'operator: ' . $operator['id'] . ' ' . PlatformAdminText::clipped(text: str_replace(["\r", "\n", ','], ' ', $operator['name']), limit: 64),
             'market: ' . $market,
             'window: ' . $window->from->toDateString() . ' to ' . $window->to->toDateString(),

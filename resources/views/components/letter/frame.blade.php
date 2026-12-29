@@ -2,17 +2,17 @@
 @use('App\Services\Notification\LetterBrand')
 @use('App\Services\Notification\LetterLook')
 @props(['logo' => null])
-<table {{ LetterLook::table(part: 'page', also: 'lk-mail') }} bgcolor="#e6ede3" dir="{{ LetterLook::direction() }}">
+<table {{ LetterLook::table(part: 'page', also: 'lk-mail') }} bgcolor="#ede9f9" dir="{{ LetterLook::direction() }}">
     <tr>
         <td align="center" {{ LetterLook::of(part: 'around') }}>
             <!--[if mso]><table role="presentation" width="600" align="center" cellpadding="0" cellspacing="0"><tr><td><![endif]-->
-            <table {{ LetterLook::table(part: 'sheet') }} align="center" bgcolor="#fffdf8">
+            <table {{ LetterLook::table(part: 'sheet') }} align="center" bgcolor="#fffefe">
                 <tr>
-                    <td align="center" valign="top" bgcolor="#052a1c" {{ LetterLook::of(part: 'lamp') }}>
+                    <td align="center" valign="top" bgcolor="#281d47" {{ LetterLook::of(part: 'lamp') }}>
                         <table role="presentation" align="center" border="0" cellpadding="0" cellspacing="0">
                             <tr>
-                                <td align="center" bgcolor="#f7f4ea" {{ LetterLook::of(part: 'mark') }}>
-                                    <img id="view-mail-logo" src="{{ $logo ?? LetterBrand::logo() }}" height="38" alt="{{ getWebConfig(name: 'company_name') }}" style="display:block;width:auto;height:38px;max-width:220px;border:0;">
+                                <td align="center" bgcolor="#f5f5fb" {{ LetterLook::of(part: 'mark') }}>
+                                    <img id="view-mail-logo" src="{{ $logo ?? LetterBrand::logo() }}" height="{{ LetterBrand::LOGO_HEIGHT }}" alt="{{ getWebConfig(name: 'company_name') }}" style="display:block;width:auto;height:{{ LetterBrand::LOGO_HEIGHT }}px;max-width:220px;border:0;">
                                 </td>
                             </tr>
                         </table>

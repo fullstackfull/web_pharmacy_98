@@ -40,7 +40,7 @@ html.lk-turning::view-transition-new(root) { animation: lk-open calc(var(--lk-ti
 @keyframes lk-open { from { clip-path: circle(0 at var(--lk-x, 50%) var(--lk-y, 0)); } to { clip-path: circle(150vmax at var(--lk-x, 50%) var(--lk-y, 0)); } }
 
 // A quiet fall of champagne light, once, after an order was placed
-.lk-spark { position: fixed; z-index: 1200; top: -12px; width: 7px; height: 7px; border-radius: 50%; background: #C9A77E; pointer-events: none; animation: lk-fall 2.4s cubic-bezier(.3, .1, .5, 1) forwards; }
+.lk-spark { position: fixed; z-index: 1200; top: -12px; width: 7px; height: 7px; border-radius: 50%; background: #4DB6F4; pointer-events: none; animation: lk-fall 2.4s cubic-bezier(.3, .1, .5, 1) forwards; }
 @keyframes lk-fall { to { transform: translate3d(var(--lk-drift), 70vh, 0); opacity: 0; } }
 
 // The device's own request comes before the theme and before the visitor's choice here

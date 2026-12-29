@@ -1,10 +1,12 @@
 <?php
 
+use App\Services\Theme\AuraIdentity;
+
 // Large scenes, full width, one after another.
 return [
     'home' => [
         ['hero_banner', ['hero_style' => 'immersive', 'height' => 720, 'height_mobile' => 600, 'width' => 'full', 'padding_top' => 0], [
-            ['slide', ['image' => ['picture' => 'wide-forest'], 'eyebrow' => ['ar' => 'سوريا كوزمتكس فورست', 'en' => 'AURA Forest'], 'title' => ['ar' => 'عمق الطبيعة في عنايتك', 'en' => 'The depth of nature in your care'], 'button_text' => ['ar' => 'ادخل عالمنا', 'en' => 'Step inside'], 'link' => ['to' => 'collection', 'of' => 'all'], 'align' => 'center', 'overlay' => 50]],
+            ['slide', ['image' => ['picture' => 'wide-forest'], 'eyebrow' => ['ar' => 'سوريا كوزمتكس المساء', 'en' => AuraIdentity::NAME . ' Evening'], 'title' => ['ar' => 'عمق الطبيعة في عنايتك', 'en' => 'The depth of nature in your care'], 'button_text' => ['ar' => 'ادخل عالمنا', 'en' => 'Step inside'], 'link' => ['to' => 'collection', 'of' => 'all'], 'align' => 'center', 'overlay' => 50]],
         ]],
         ['product_slider', ['title' => ['ar' => 'الأكثر مبيعًا', 'en' => 'Best sellers'], 'source' => 'best_selling', 'style' => 'carousel', 'limit' => 10]],
         ['banner_strip', ['overlay' => 64, 'image' => ['picture' => 'wide-sand'], 'eyebrow' => ['ar' => 'العطور', 'en' => 'Fragrance'], 'title' => ['ar' => 'أثر يبقى بعدك', 'en' => 'A trace that stays'], 'link' => ['to' => 'category', 'of' => 'fragrance'], 'button_text' => ['ar' => 'اكتشف العطور', 'en' => 'Discover fragrance'], 'width' => 'full', 'height' => 460]],

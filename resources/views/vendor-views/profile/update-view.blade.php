@@ -22,7 +22,7 @@
                 <div class="k-pane k-night k-mine__stage">
                     <div class="k-mycard">
                         <span class="k-mycard__face" aria-hidden="true"><x-k.icon name="user" :size="30" /><img data-k-mirror-picture="image" @if ($vendor->image) src="{{ getStorageImages(path: $vendor->image_full_url, type: 'backend-profile') }}" @else hidden @endif alt=""></span>
-                        <img class="k-mycard__mark" src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-green.svg') }}" alt="">
+                        <img class="k-mycard__mark" src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-on-light.svg') }}" alt="">
                         <p><b><bdi><span data-k-mirror="f_name">{{ $vendor->f_name }}</span> <span data-k-mirror="l_name">{{ $vendor->l_name }}</span></bdi></b><span dir="auto">{{ $vendor->shop?->name }}</span></p>
                         <p class="k-mycard__reach"><bdi dir="ltr" data-k-mirror="phone"></bdi><bdi dir="ltr" data-k-mirror="email"></bdi></p>
                     </div>
@@ -64,7 +64,7 @@
                 @csrf
                 <div class="k-pane k-night k-mine__stage" aria-hidden="true">
                     <div class="k-mydoor">
-                        <span class="k-mydoor__room"><img src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-green.svg') }}" alt=""></span>
+                        <span class="k-mydoor__room"><img src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-logo-on-light.svg') }}" alt=""></span>
                         <span class="k-mydoor__leaf"><i></i></span>
                     </div>
                 </div>

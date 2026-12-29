@@ -95,13 +95,13 @@ class TheComponentsOfABeautyShopTest extends TestCase
     {
         $registry = app(SectionRegistry::class);
         $cards = array_map(fn (array $own): array => ['type' => 'column', 'settings' => $registry->normalizeBlockSettings('column', ['title' => 'Season', ...$own])], [
-            ['background' => '#F3D9DC'], ['background' => '#053522'], ['background' => '#fff'], ['background' => 'pink'], ['background' => 'red;position:fixed'], [],
+            ['background' => '#F3D9DC'], ['background' => '#7B3FE4'], ['background' => '#fff'], ['background' => 'pink'], ['background' => 'red;position:fixed'], [],
         ]);
 
         $row = $this->drawn('content_columns', ['title' => 'Campaigns', 'arrangement' => 'rail'], $cards);
 
         preg_match_all('/--lk-panel:([^;]+);--lk-ink:([^"]+)"/', $row, $colours, PREG_SET_ORDER);
-        $this->assertSame([['#F3D9DC', '#14221B'], ['#053522', '#FFFFFF'], ['#fff', '#14221B'], ['pink', '#14221B']], array_map(static fn (array $found): array => [$found[1], $found[2]], $colours));
+        $this->assertSame([['#F3D9DC', '#201C31'], ['#7B3FE4', '#FFFFFF'], ['#fff', '#201C31'], ['pink', '#201C31']], array_map(static fn (array $found): array => [$found[1], $found[2]], $colours));
         $this->assertSame(6, substr_count($row, 'class="lk-column '));
         $this->assertStringNotContainsString('position:fixed', $row);
         $this->assertMatchesRegularExpression('/data-ml-rail="(ml-cards-[^"]+)".+class="lk-columns lk-items is-plain is-rail[^>]+id="\1" tabindex="0"/s', $row, 'the arrows move this row, and the keyboard reaches it');

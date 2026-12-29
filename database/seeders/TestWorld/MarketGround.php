@@ -14,6 +14,7 @@ use App\Services\Storefront\StorefrontLegalReview;
 use App\Services\Storefront\StorefrontResolver;
 use App\Services\Storefront\StorefrontTaxApproval;
 use App\Services\Storefront\StorefrontTaxWriter;
+use App\Services\Theme\AuraIdentity;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -57,7 +58,7 @@ final class MarketGround
         $by = PlatformWorld::mailOf('legal');
 
         if ($this->companyOf($market) === null) {
-            $this->company->write(country: $market->code, values: ['legal_name' => "Invented Beauty Trading {$market->name}", 'trade_name' => 'AURA Test', 'invoice_series_key' => "T{$market->code}", 'address' => $market->address(1)['address'], 'invoices_numbered_from' => $now->subYears(2)->toDateString()], isActive: true, by: $by);
+            $this->company->write(country: $market->code, values: ['legal_name' => "Invented Beauty Trading {$market->name}", 'trade_name' => AuraIdentity::NAME . ' Test', 'invoice_series_key' => "T{$market->code}", 'address' => $market->address(1)['address'], 'invoices_numbered_from' => $now->subYears(2)->toDateString()], isActive: true, by: $by);
         }
         if ($market->code !== StorefrontResolver::fromConfig()->defaultCountry()) {
             $this->taxAndTexts(market: $market, now: $now, by: $by);

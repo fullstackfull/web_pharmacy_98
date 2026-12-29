@@ -11,7 +11,7 @@
 @endphp
 <table {{ LetterLook::table() }}>
     <tr>
-        <td align="center" bgcolor="#052a1c" {{ LetterLook::of(part: 'foot') }}>
+        <td align="center" bgcolor="#281d47" {{ LetterLook::of(part: 'foot') }}>
             <div {{ LetterLook::of(part: 'foot-name') }}>{{ getWebConfig(name: 'company_name') }}</div>
             <div id="selected-pages" {{ LetterLook::of(part: 'foot-ways') }}>
                 @foreach($pages as $key => [$class, $address, $name])

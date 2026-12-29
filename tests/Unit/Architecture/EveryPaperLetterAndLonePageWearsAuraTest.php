@@ -4,6 +4,7 @@ namespace Tests\Unit\Architecture;
 
 use App\Services\Documents\Paper;
 use App\Services\Notification\LetterLook;
+use App\Services\Theme\AuraIdentity;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use ReflectionClassConstant;
@@ -140,7 +141,7 @@ class EveryPaperLetterAndLonePageWearsAuraTest extends TestCase
         $sheet->WriteHTML('<p dir="rtl">الفاتورة AURA</p>');
         preg_match_all('/\/BaseFont \/\w+\+([\w-]+)/', $sheet->Output('', 'S'), $typefaces);
 
-        $this->assertSame(['Tajawal-Regular'], array_values(array_unique($typefaces[1])));
+        $this->assertSame([AuraIdentity::ARABIC_STATIC . '-Regular'], array_values(array_unique($typefaces[1])));
     }
 
     /** The rule that keeps the rows clear of the foot has to name the foot as well, or mPDF prints it on the first page alone. */

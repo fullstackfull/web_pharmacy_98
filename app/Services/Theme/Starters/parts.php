@@ -1,5 +1,7 @@
 <?php
 
+use App\Services\Theme\AuraIdentity;
+
 // Sections that several ready-made themes begin with, each in clothes of its own there, and that the library of the studio offers one by one.
 return [
     'announcement' => [
@@ -24,7 +26,7 @@ return [
     'story' => [
         'title' => ['ar' => 'لافتة قصصية', 'en' => 'Editorial banner'],
         'section' => ['split_banner', ['height' => 460], [
-            ['split', ['image' => ['picture' => 'wide-ivory'], 'eyebrow' => ['ar' => 'من سوريا كوزمتكس', 'en' => 'From AURA'], 'title' => ['ar' => 'خذ وقتك مع ما تحب', 'en' => 'Take your time with what you love'], 'body' => ['ar' => 'نجمع لك العناية والمكياج والعطور في مكان واحد، لتختار بهدوء ما يناسبك.', 'en' => 'Care, make-up and fragrance in one place, so you can choose what suits you calmly.'], 'button_text' => ['ar' => 'اقرأ قصتنا', 'en' => 'Read our story'], 'link' => ['to' => 'page', 'of' => 'our-story']]],
+            ['split', ['image' => ['picture' => 'wide-ivory'], 'eyebrow' => ['ar' => 'من سوريا كوزمتكس', 'en' => 'From ' . AuraIdentity::NAME], 'title' => ['ar' => 'خذ وقتك مع ما تحب', 'en' => 'Take your time with what you love'], 'body' => ['ar' => 'نجمع لك العناية والمكياج والعطور في مكان واحد، لتختار بهدوء ما يناسبك.', 'en' => 'Care, make-up and fragrance in one place, so you can choose what suits you calmly.'], 'button_text' => ['ar' => 'اقرأ قصتنا', 'en' => 'Read our story'], 'link' => ['to' => 'page', 'of' => 'our-story']]],
         ]],
     ],
     'routine' => [

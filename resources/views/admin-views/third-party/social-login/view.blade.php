@@ -37,7 +37,7 @@
                 <a class="k-btn k-btn--secondary k-btn--sm" href="{{ route('admin.system-setup.login-settings.customer-login-setup') }}"><x-k.icon name="sliders" :size="16" />{{ translate('choose_the_buttons_of_the_door') }}</a>
             </div>
             <figure class="k-entrance__arch" aria-label="{{ translate('what_customers_see') }}">
-                <span class="k-entrance__logo">AURA</span>
+                <span class="k-entrance__logo">{{ \App\Services\Theme\AuraIdentity::NAME }}</span>
                 <b>{{ translate('Login') }}</b>
                 <i class="k-entrance__bar"></i><i class="k-entrance__bar"></i><i class="k-entrance__bar is-button"></i>
                 @if ($keysOf)

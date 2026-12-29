@@ -7,7 +7,7 @@
     <meta charset="UTF-8">
     <title>{{ translate('print_labels') }}</title>
     <style>
-        body { font-family: tajawal, sans-serif; font-size: 11pt; color: #000; }
+        body { font-family: {{ \App\Services\Theme\AuraIdentity::ARABIC_ID }}, sans-serif; font-size: 11pt; color: #000; }
         table { width: 100%; border-collapse: collapse; }
         td { padding: 1mm 0; vertical-align: top; }
         .rule { border-top: 0.4mm solid #000; padding-top: 2.5mm; }
@@ -27,7 +27,7 @@
         <pagebreak />
     @endif
     @if ($logo = PaperLogo::path())
-        <div class="center"><img src="{{ $logo }}" height="34" alt=""></div>
+        <div class="center"><img src="{{ $logo }}" height="{{ PaperLogo::HEIGHT }}" alt=""></div>
     @endif
     <table>
         <tr>

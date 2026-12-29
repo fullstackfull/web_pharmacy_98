@@ -21,7 +21,7 @@
 
         <section @class(['k-pane k-night k-stage k-books', 'is-apart' => $next !== false]) aria-labelledby="k-books-name">
             <div class="k-books__pair">
-                <span><b>{{ translate('odoo_leg_ledger') }}</b><small>AURA</small></span>
+                <span><b>{{ translate('odoo_leg_ledger') }}</b><small>{{ \App\Services\Theme\AuraIdentity::NAME }}</small></span>
                 <x-k.scene :name="$next === false ? 'rings' : 'rings_apart'" :height="140" />
                 <span><b>{{ translate('odoo_leg_odoo') }}</b><small dir="ltr">{{ $serverVersion ?: 'Odoo' }}</small></span>
             </div>

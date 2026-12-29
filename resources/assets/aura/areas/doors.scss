@@ -52,7 +52,7 @@ body.lk .lk-gate { --light: calc(.34 + .66 * var(--open, 0)); --night-ink: color
   body.lk .lk-door { --u: 2.35px; --night: 610px; --room: max(32px, calc(50vw - var(--lk-container) / 2)); min-height: calc(var(--lk-top, 0px) + var(--night)); margin-bottom: clamp(48px, 5vw, 80px); padding: calc(var(--lk-top, 0px) + 44px) var(--room) 56px; }
   // The night is as long as the sheet in it, and the garden stays in sight beside a long one.
   body.lk .lk-door__night { height: auto; bottom: 0; border-radius: 0 0 var(--lk-r-glass) var(--lk-r-glass); overflow: clip; }
-  body.lk .lk-door__sheet { width: var(--sheet); padding: 38px 44px 40px; border-radius: var(--lk-r-glass); box-shadow: inset 0 1px 0 var(--lk-sand-bright), 0 40px 80px -40px rgb(3 17 11 / .7); }
+  body.lk .lk-door__sheet { width: var(--sheet); padding: 38px 44px 40px; border-radius: var(--lk-r-glass); box-shadow: inset 0 1px 0 var(--lk-sand-bright), 0 40px 80px -40px rgb(21 8 46 / .7); }
   body.lk .lk-door__garden { inset: auto; position: sticky; top: 0; height: min(100vh, calc(var(--lk-top, 0px) + var(--night))); margin-inline-start: calc(var(--room) + var(--sheet));
     &::after { content: ""; position: absolute; top: 100%; left: -100vw; width: 200vw; height: 200vh; background: color-mix(in srgb, var(--lk-lamp-ink) 45%, black); opacity: .905; } }
   body.lk .lk-door.is-wide { --u: 2px; } body.lk .lk-door[data-lk-open] .lk-door__sheet { margin-top: 120px; }

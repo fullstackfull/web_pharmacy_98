@@ -58,7 +58,7 @@
             </x-k.part>
             <x-slot:side>
                 <x-k.look>
-                    <x-k.ticket code="AURA15">
+                    <x-k.ticket code="SAVE15">
                         <x-slot:head><strong class="k-ticket__off">15%</strong><span class="k-ticket__name" dir="auto" data-k-mirror="k-demo-title">{{ translate('night_serum') }}</span><span class="k-ticket__for">SAR <span data-k-mirror="k-demo-least">200</span></span></x-slot:head>
                     </x-k.ticket>
                 </x-k.look>

@@ -3,11 +3,15 @@
 namespace App\Services\Documents;
 
 use App\Services\Notification\LetterBrand;
+use App\Services\Theme\AuraIdentity;
 
 /** The logo at the head of a printed document, as the invoice settings of the panel choose it. */
 final class PaperLogo
 {
-    private const OFFICIAL = 'public/assets/aura/mail/logo-green.png';
+    /** As tall as at the head of the site where that is more, so that it never stands under its least width. */
+    public const HEIGHT = AuraIdentity::HEAD_HEIGHT > 46 ? AuraIdentity::HEAD_HEIGHT : 46;
+
+    private const OFFICIAL = 'public/assets/aura/mail/logo-on-light.png';
 
     /** Null where the settings say that documents carry no logo. */
     public static function path(): ?string

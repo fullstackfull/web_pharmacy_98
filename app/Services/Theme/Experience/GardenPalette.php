@@ -16,36 +16,36 @@ final class GardenPalette
 
     private const ROLES = [
         self::DAY => [
-            'on_accent' => '#0A2A1E', 'background' => '#E5EDE3', 'surface' => '#FBFDF9', 'surface_alt' => '#DCE6DA', 'text' => '#06291B', 'muted_text' => '#415C50',
-            'border' => '#D0DCD0', 'highlight' => '#E3C294', 'success' => '#0B6348', 'warning' => '#764506', 'error' => '#8B2844', 'glass_tint' => '#FDFEFC',
+            'on_accent' => '#281E44', 'background' => '#EDE8F9', 'surface' => '#F8F4FE', 'surface_alt' => '#E4E1F5', 'text' => '#271C46', 'muted_text' => '#5B4E86',
+            'border' => '#DFD3F8', 'highlight' => '#8BCFF8', 'success' => '#13624A', 'warning' => '#764506', 'error' => '#8F1A35', 'glass_tint' => '#FEFEFE',
         ],
         self::NIGHT => [
-            'primary' => '#ECD0A6', 'on_primary' => '#0A2A1E', 'on_accent' => '#0A2A1E', 'background' => '#04140E', 'surface' => '#0B271C', 'surface_alt' => '#183F2F',
-            'muted_text' => '#9DB4A5', 'border' => '#213D31', 'highlight' => '#E3C294', 'success' => '#63DCAF', 'warning' => '#ECD0A6', 'error' => '#F4AEBB',
-            'glass_tint' => '#103426',
+            'primary' => '#A4DBF9', 'on_primary' => '#281E44', 'on_accent' => '#281E44', 'background' => '#15082F', 'surface' => '#251C40', 'surface_alt' => '#432677',
+            'muted_text' => '#B2AACA', 'border' => '#3F2C68', 'highlight' => '#8BCFF8', 'success' => '#2FE0AF', 'warning' => '#F3CE96', 'error' => '#F3AEBA',
+            'glass_tint' => '#2C2351',
         ],
     ];
 
-    private const SAND_LAMP = 'linear-gradient(150deg,#F8E8CC,#E3C294 46%,#C9A77E)';
+    private const SAND_LAMP = 'linear-gradient(150deg,#D3EEFE,#8BCFF8 46%,#4DB6F4)';
 
     private const LIGHTS = [
         self::DAY => [
-            'ground' => 'linear-gradient(180deg,#EFF3E9,#E4ECE2 46%,#D9E6DB)', 'light-above' => 'rgba(252,228,186,.9)', 'light-below' => 'rgba(170,207,185,.72)',
-            'pane' => 'linear-gradient(180deg,rgba(255,255,255,.94),rgba(249,252,247,.82) 46%,rgba(242,248,241,.78))', 'pane-over' => '#FDFEFC',
-            'lit-edge' => '#FFFFFF', 'side-edge' => 'rgba(255,255,255,.9)', 'hair' => 'rgba(6,53,34,.11)', 'hair-strong' => 'rgba(6,53,34,.22)',
-            'fill' => 'rgba(6,53,34,.055)', 'fill-strong' => 'rgba(6,53,34,.1)', 'shade' => 'rgba(18,70,48,.42)', 'second-ink' => '#2C4A3E',
-            'sand' => '#A8702F', 'sand-bright' => '#8F5D20', 'sand-text' => '#764506', 'before' => '#A28453', 'rest' => '#6F8B7A',
-            'good' => '#0F7A5A', 'good-fill' => '#D9ECDF', 'back' => '#B03F5C', 'back-fill' => '#F5E0E4', 'warning-fill' => '#F7E6CB',
-            'lamp' => 'linear-gradient(150deg,#11704E,#08553A 48%,#053522)', 'lamp-glow' => 'rgba(8,98,69,.34)', 'lamp-card' => self::SAND_LAMP,
+            'ground' => 'linear-gradient(180deg,#F8F5FD,#EBE8F8 46%,#E5E0F5)', 'light-above' => 'rgba(204,236,255,.9)', 'light-below' => 'rgba(205,192,236,.72)',
+            'pane' => 'linear-gradient(180deg,rgba(255,255,255,.94),rgba(246,246,252,.82) 46%,rgba(246,244,253,.78))', 'pane-over' => '#FEFEFE',
+            'lit-edge' => '#FFFFFF', 'side-edge' => 'rgba(255,255,255,.9)', 'hair' => 'rgba(44,35,79,.11)', 'hair-strong' => 'rgba(44,35,79,.22)',
+            'fill' => 'rgba(44,35,79,.055)', 'fill-strong' => 'rgba(44,35,79,.1)', 'shade' => 'rgba(74,36,143,.42)', 'second-ink' => '#4C3977',
+            'sand' => '#1A82C3', 'sand-bright' => '#1E6CA7', 'sand-text' => '#105387', 'before' => '#4B8EC5', 'rest' => '#877FA9',
+            'good' => '#1B795D', 'good-fill' => '#DCF2EA', 'back' => '#BE3A52', 'back-fill' => '#FBE1E4', 'warning-fill' => '#FAE9CC',
+            'lamp' => 'linear-gradient(150deg,#753AE1,#5B27B1 48%,#302350)', 'lamp-glow' => 'rgba(104,48,200,.34)', 'lamp-card' => self::SAND_LAMP,
         ],
         self::NIGHT => [
-            'ground' => 'linear-gradient(180deg,#051911,#03110B 46%,#061C14)', 'light-above' => 'rgba(201,167,126,.14)', 'light-below' => 'rgba(31,122,85,.22)',
-            'pane' => 'linear-gradient(180deg,rgba(34,88,66,.36),rgba(14,49,35,.46) 46%,rgba(9,36,25,.56))', 'pane-over' => '#0C2B1F',
-            'lit-edge' => 'rgba(250,226,186,.7)', 'side-edge' => 'rgba(200,226,210,.17)', 'hair' => 'rgba(199,221,207,.12)', 'hair-strong' => 'rgba(199,221,207,.24)',
-            'fill' => 'rgba(199,226,210,.07)', 'fill-strong' => 'rgba(199,226,210,.14)', 'shade' => 'rgba(0,0,0,.85)', 'second-ink' => '#CBD8CD',
-            'sand' => '#DFBD8D', 'sand-bright' => '#F7E6C9', 'sand-text' => '#ECD0A6', 'before' => '#9A8058', 'rest' => '#5F8572',
-            'good' => '#3CC796', 'good-fill' => '#11422F', 'back' => '#EE9AAB', 'back-fill' => '#43262D', 'warning-fill' => '#3B3A21',
-            'lamp' => self::SAND_LAMP, 'lamp-glow' => 'rgba(227,194,148,.34)', 'lamp-card' => self::SAND_LAMP,
+            'ground' => 'linear-gradient(180deg,#15092E,#15082E 46%,#1C1235)', 'light-above' => 'rgba(77,182,244,.14)', 'light-below' => 'rgba(123,75,229,.22)',
+            'pane' => 'linear-gradient(180deg,rgba(92,56,163,.36),rgba(45,36,79,.46) 46%,rgba(34,25,62,.56))', 'pane-over' => '#292044',
+            'lit-edge' => 'rgba(200,234,254,.7)', 'side-edge' => 'rgba(224,210,248,.17)', 'hair' => 'rgba(223,211,246,.12)', 'hair-strong' => 'rgba(223,211,246,.24)',
+            'fill' => 'rgba(225,211,248,.07)', 'fill-strong' => 'rgba(225,211,248,.14)', 'shade' => 'rgba(0,0,0,.85)', 'second-ink' => '#DFD3F7',
+            'sand' => '#81CBF8', 'sand-bright' => '#D0ECFC', 'sand-text' => '#A4DBF9', 'before' => '#5688B5', 'rest' => '#8274AF',
+            'good' => '#1CC89A', 'good-fill' => '#154133', 'back' => '#FD92A6', 'back-fill' => '#5C1021', 'warning-fill' => '#33326C',
+            'lamp' => self::SAND_LAMP, 'lamp-glow' => 'rgba(139,207,248,.34)', 'lamp-card' => self::SAND_LAMP,
         ],
     ];
 
@@ -54,7 +54,7 @@ final class GardenPalette
 
     /** The deep green the shop's stages, films and evening panes are built of, in every light; the sand is what is written and lit on it. */
     private const EVENING = [
-        'evening-lit' => '#1A5B45', 'evening-soft' => '#0A4430', 'evening' => '#0A3527', 'evening-ink' => '#053522', 'evening-deep' => '#041A13', 'evening-sand' => '#EBCB9C',
+        'evening-lit' => '#6136AC', 'evening-soft' => '#4B1F8C', 'evening' => '#2C2352', 'evening-ink' => '#302350', 'evening-deep' => '#13092D', 'evening-sand' => '#A3D9FA',
     ];
 
     private readonly ExperienceContrast $contrast;
@@ -142,7 +142,7 @@ final class GardenPalette
         // An offer is marked in the light of the shop until the look gives the offers a colour of their own.
         return $chosen + self::LIGHTS[$this->light] + [
             'lamp-ink' => $worn['on_primary'], 'lamp-card-ink' => $worn['on_accent'],
-            'offer' => 'var(--lk-lamp)', 'offer-ink' => $worn['on_primary'], 'highlight-ink' => '#0B2E22',
+            'offer' => 'var(--lk-lamp)', 'offer-ink' => $worn['on_primary'], 'highlight-ink' => '#2F2351',
         ];
     }
 
@@ -164,7 +164,7 @@ final class GardenPalette
             ];
         }
         if (!$this->isUsual('accent')) {
-            $chosen['evening-sand'] = $this->readable($worn['accent'], on: [($chosen + self::EVENING)['evening-lit']], ink: '#FFFDF7', least: ExperienceContrast::TEXT);
+            $chosen['evening-sand'] = $this->readable($worn['accent'], on: [($chosen + self::EVENING)['evening-lit']], ink: '#FFFEFF', least: ExperienceContrast::TEXT);
         }
 
         return $chosen + self::EVENING;

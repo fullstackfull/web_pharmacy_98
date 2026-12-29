@@ -16,7 +16,7 @@ class AProductsPageTellsItsChoicesAsTheLookAsksTest extends TestCase
     use BuildsThemeWorld;
     use OpensRealWebsitePages;
 
-    private const SHADES = ['#7A1F2B', '#C98B6B', '#E8C3B4', '#A8283A', '#53121B', '#111111', '#222222', '#333333', '#444444'];
+    private const SHADES = ['#7A1F2B', '#C98B6B', '#E8C3B4', '#B0243F', '#53121B', '#111111', '#222222', '#333333', '#444444'];
 
     protected function setUp(): void
     {

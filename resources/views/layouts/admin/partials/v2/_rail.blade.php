@@ -16,8 +16,8 @@
 
 <aside class="v2-rail">
     <a class="v2-rail-mark" href="{{ route('admin.dashboard.index') }}" aria-label="{{ translate('dashboard') }}">
-        <img class="k-by-day" src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-green.svg') }}" alt="" width="46" height="25">
-        <img class="k-by-night" src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-ivory.svg') }}" alt="" width="46" height="25">
+        <img class="k-by-day" src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-on-light.svg') }}" alt="" width="{{ (int) round(44 * \App\Services\Theme\AuraIdentity::SIGN_SHAPE) }}" height="44">
+        <img class="k-by-night" src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-on-dark.svg') }}" alt="" width="{{ (int) round(44 * \App\Services\Theme\AuraIdentity::SIGN_SHAPE) }}" height="44">
     </a>
     <div class="v2-rail-items">
         @if ($v2HasHome)

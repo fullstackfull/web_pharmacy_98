@@ -17,7 +17,7 @@
         </td>
         <td align="{{ $isRightToLeft ? 'left' : 'right' }}">
             @if ($logo = PaperLogo::path())
-                <img height="42" src="{{ $logo }}" alt="">
+                <img height="{{ PaperLogo::HEIGHT }}" src="{{ $logo }}" alt="">
             @else
                 <span class="paper-mark">{{ getWebConfig(name: 'company_name') }}</span>
             @endif

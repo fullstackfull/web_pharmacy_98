@@ -13,7 +13,7 @@
     <meta name="robots" content="nofollow, noindex">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>@yield('title')</title>
-    <link rel="shortcut icon" href="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-green.svg') }}">
+    <link rel="shortcut icon" href="{{ dynamicAsset(path: 'public/assets/aura/brand/favicon-32.png') }}">
     <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/backend/libs/intl-tel-input/css/intlTelInput.css') }}">
     {!! ToastMagic::styles() !!}
     <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/aura-panels/css/entry.css') }}">
@@ -22,7 +22,7 @@
 <body class="k-entry k-opening">
 <main class="k-entry__frame">
     <section class="k-entry__brand k-opening__side">
-        <img class="k-entry__mark" src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-ivory.svg') }}" alt="">
+        <img class="k-entry__mark" src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-logo-on-dark.svg') }}" alt="">
         <span class="k-opening__door" aria-hidden="true" style="--door:url('{{ dynamicAsset(path: 'public/assets/aura/scenes/' . $door['file']) }}');--frames:{{ $door['frames'] }};--open:{{ $isOpen }};--before:{{ max(0, $isOpen - 3) }}"></span>
         @if ($step === null)
             <p class="k-entry__line">@yield('title')</p>
@@ -37,9 +37,9 @@
     </section>
     <section class="k-entry__door">
         <div class="k-entry__form k-opening__desk">
-            <span class="k-entry__logo"><img src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-logo-green.svg') }}" alt="AURA"></span>
+            <span class="k-entry__logo"><img src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-logo-on-light.svg') }}" alt="{{ \App\Services\Theme\AuraIdentity::NAME }}"><img class="k-entry__night" src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-logo-on-dark.svg') }}" alt="{{ \App\Services\Theme\AuraIdentity::NAME }}"></span>
             @yield('content')
-            <p class="k-entry__foot">© {{ date('Y') }} AURA</p>
+            <p class="k-entry__foot">© {{ date('Y') }} {{ \App\Services\Theme\AuraIdentity::NAME }}</p>
         </div>
     </section>
 </main>
