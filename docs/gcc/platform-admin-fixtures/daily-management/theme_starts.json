@@ -6,7 +6,7 @@
             "starters": [
                 {
                     "key": "beauty_house",
-                    "name": "AURA Beauty House",
+                    "name": "SY Cosmetics Beauty House",
                     "about": "A whole beauty shop: its home page, departments and campaigns, with every page of the shop arranged",
                     "picture": "http://localhost/assets/aura/starters/beauty_house.webp",
                     "pages": [
@@ -29,7 +29,7 @@
                         "Our story",
                         "Help"
                     ],
-                    "sections": 120,
+                    "sections": 119,
                     "left_out": [
                         "Skin care",
                         "Hair care",
@@ -40,8 +40,8 @@
                 },
                 {
                     "key": "signature_glass",
-                    "name": "AURA Signature Glass",
-                    "about": "Clear, lit glass over warm ivory and deep green",
+                    "name": "SY Cosmetics Signature Glass",
+                    "about": "Clear, lit glass over the light and the deep colours of the shop",
                     "picture": "http://localhost/assets/aura/starters/signature_glass.webp",
                     "pages": [
                         "Home",
@@ -62,8 +62,8 @@
                 },
                 {
                     "key": "pure_ivory",
-                    "name": "AURA Pure Ivory",
-                    "about": "Quiet ivory surfaces, wide margins and almost no glass",
+                    "name": "SY Cosmetics Pure Ivory",
+                    "about": "Quiet light surfaces, wide margins and almost no glass",
                     "picture": "http://localhost/assets/aura/starters/pure_ivory.webp",
                     "pages": [
                         "Home",
@@ -78,8 +78,8 @@
                 },
                 {
                     "key": "forest",
-                    "name": "AURA Forest",
-                    "about": "Deep green scenes with ivory type",
+                    "name": "SY Cosmetics Forest",
+                    "about": "Deep scenes with light type",
                     "picture": "http://localhost/assets/aura/starters/forest.webp",
                     "pages": [
                         "Home",
@@ -96,8 +96,8 @@
                 },
                 {
                     "key": "soft_beauty",
-                    "name": "AURA Soft Beauty",
-                    "about": "Sage and dusty rose with rounder shapes",
+                    "name": "SY Cosmetics Soft Beauty",
+                    "about": "Soft tints with rounder shapes",
                     "picture": "http://localhost/assets/aura/starters/soft_beauty.webp",
                     "pages": [
                         "Home",
@@ -115,8 +115,8 @@
                 },
                 {
                     "key": "celebration",
-                    "name": "AURA Celebration",
-                    "about": "Champagne light for Ramadan, Eid, national days and shopping seasons",
+                    "name": "SY Cosmetics Celebration",
+                    "about": "A festive light for Ramadan, Eid, national days and shopping seasons",
                     "picture": "http://localhost/assets/aura/starters/celebration.webp",
                     "pages": [
                         "Home",
@@ -132,7 +132,7 @@
                 },
                 {
                     "key": "classic",
-                    "name": "AURA Classic",
+                    "name": "SY Cosmetics Classic",
                     "about": "The earlier storefront: white pages, squarer corners and no glass",
                     "picture": "http://localhost/assets/aura/starters/classic.webp",
                     "pages": [
