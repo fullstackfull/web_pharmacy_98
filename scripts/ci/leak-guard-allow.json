@@ -19,6 +19,24 @@
             "reason": "An example address that a field of a form shows while it is empty. The reader's list quotes it so that a person reads the Arabic beside it. Nobody's mailbox."
         },
         {
+            "rule": "saudi-mobile-number",
+            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
+            "line": 28734,
+            "reason": "The example number a text shows to somebody who left out the country code, quoted in the list of Arabic texts as it stood in the commit that brought it. It was made up, and is nobody's."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
+            "line": 30022,
+            "reason": "The example number a text shows to somebody who left out the country code, quoted in the list of Arabic texts as it stood in the commit that brought it. It was made up, and is nobody's."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
+            "line": 31559,
+            "reason": "The example number a text shows to somebody who left out the country code, quoted in the list of Arabic texts as it stood in the commit that brought it. It was made up, and is nobody's."
+        },
+        {
             "rule": "gcc-mobile-number",
             "path": "docs/gcc/C-15-THREE-DECIMAL-MONEY.md",
             "line": 131,
