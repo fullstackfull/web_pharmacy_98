@@ -155,6 +155,7 @@ final class TheTillScreenSurvivesAnUnpublishedTaxModuleTest extends ApiAddressTe
      */
     private function giveProductOneTo(string $panel): void
     {
+        $this->signInAtTheTillOf(tillClass: $panel, sellerId: self::SELLER_ID);
         $theAdmins = in_array($panel, [AdminTill::class, AdminOrderWriter::class], true);
 
         DB::table('products')->where('id', 1)->update(

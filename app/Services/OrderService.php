@@ -37,7 +37,8 @@ class OrderService
             ? $figure
             : (float) withinTheMarketOf(market: $market, callback: static fn (): float|int => currencyConverter(amount: $figure));
 
-        // Delivery POS orders follow the normal delivery lifecycle.
+        // A sale for delivery starts pending and follows the statuses of every other order; one over the counter is delivered as it is written,
+        // and GoodsHandedOver books with it what the move to delivered would have booked.
         $isDelivery = $fulfillment === 'delivery';
         $isCashOnDelivery = $isDelivery && $paymentType === 'cash';
 
@@ -50,9 +51,9 @@ class OrderService
         $shippingResponsibility = null;
 
         /*
-         * Get the selected POS customer directly from users table.
+         * Whom a sale for delivery goes to. One over the counter is sent nowhere, so it carries no address.
          */
-        $customer = $userId != 0
+        $customer = $isDelivery && $userId != 0
             ? User::find($userId)
             : null;
 
@@ -136,7 +137,9 @@ class OrderService
                 ? 'unpaid'
                 : 'paid',
 
-            'order_status' =>'pending',
+            'order_status' => $isDelivery
+                ? 'pending'
+                : 'delivered',
 
             /*
              * Seller / admin

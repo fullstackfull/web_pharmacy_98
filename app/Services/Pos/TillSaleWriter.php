@@ -77,6 +77,7 @@ final class TillSaleWriter
         private readonly OrderDetailsService                        $orderDetailsService,
         private readonly OrderService                               $orderService,
         private readonly InventoryService                           $inventoryService,
+        private readonly GoodsHandedOver                            $goodsHandedOver,
     )
     {
     }
@@ -411,6 +412,9 @@ final class TillSaleWriter
                     app(WhatAPaymentCovered::class)->ofTheOrders(orderIds: [$orderId], paidBy: WhatAPaymentCovered::WALLET, paymentId: $walletDebit->getKey());
                     app(AWalletSaleAtAShopsTill::class)->record(orderId: $orderId, debit: $walletDebit);
                 }
+                if ($fulfillment === 'instant') {
+                    $this->goodsHandedOver->book(orderId: $orderId, by: $panel);
+                }
 
                 return $orderId;
             });
@@ -432,6 +436,9 @@ final class TillSaleWriter
             }
 
             // Past the commit: everything from here has a side effect the database cannot undo.
+            if ($fulfillment === 'instant') {
+                $this->goodsHandedOver->thankWhoBroughtTheCustomer(orderId: $orderId, customerId: $userId);
+            }
             if ($checkProductTypeDigital) {
                 $order = $this->orderRepo->getFirstWhere(params: ['id' => $orderId], relations: ['details.productAllStatus']);
                 $customerEmail = $order?->customer?->email;

@@ -80,12 +80,8 @@ class AWalletSaleAtAShopsTillIsOwedToTheShopTest extends ApiAddressTestCase
     ): void {
         $order = $this->{$till}($country, $productId, $price, 'instant', $off);
 
-        if ($till === self::PANEL) {
-            // A panel's till leaves its sale to be marked delivered, so until then the money is held.
-            $this->assertTheRowSays($order, 'hold', $paid);
-            $this->assertSame([0.0, $paid], [$this->earned(), $this->held()]);
-            $this->deliverTheOrder($order);
-        }
+        // Either till closes the sale whose goods it has handed over, so nobody has to mark it delivered before the shop is paid.
+        $this->assertSame('delivered', $order->order_status);
         $this->assertSame([$paid, 0.0], [$this->taken(), $this->held()]);
         $this->assertSame($paid, $this->earned());
         $this->assertTheRowSays($order, 'disburse', $paid);
@@ -282,8 +278,9 @@ class AWalletSaleAtAShopsTillIsOwedToTheShopTest extends ApiAddressTestCase
 
         DB::table('users')->where('id', $this->customer->id)->update(['wallet_balance' => 10000]);
         $books = [];
+        $overTheCounter = [];
         foreach (self::sales() as $name => [$till, $country, $productId, $price, $off]) {
-            $this->{$till}($country, $productId, $price, 'instant', $off);
+            $overTheCounter[$this->{$till}($country, $productId, $price, 'instant', $off)->id] = $till;
             $order = $this->{$till}($country, $productId, $price, 'delivery', $off);
             $books["{$name}, sold"] = $this->everyRowOfTheBooks();
             $this->deliverTheOrder($order);
@@ -292,7 +289,45 @@ class AWalletSaleAtAShopsTillIsOwedToTheShopTest extends ApiAddressTestCase
             $books["{$name}, cancelled"] = $this->everyRowOfTheBooks();
         }
 
-        $this->assertTheBooksAreAsTheyWereRecorded('the-books-of-a-wallet-sale-at-a-till-as-shipped', $books);
+        $this->assertTheBooksAreAsTheyWereRecorded(
+            'the-books-of-a-wallet-sale-at-a-till-as-shipped',
+            array_map(fn (array $written): array => $this->asBeforeASaleWasClosedAtTheTill($written, $overTheCounter), $books),
+        );
+    }
+
+    /**
+     * The books were recorded when a panel's till left its sale over the counter pending, with the address of the customer on it, and no till noted the
+     * first day of its returns. Those are the only differences: each is asserted here and then taken back, and every other field is held to the record.
+     *
+     * @param array<string, list<array<string, string>>> $books
+     * @param array<int, string> $overTheCounter the till of each sale over the counter, by its order
+     */
+    private function asBeforeASaleWasClosedAtTheTill(array $books, array $overTheCounter): array
+    {
+        $addresses = array_intersect_key(
+            collect($books['orders'])->firstWhere('shipping_address_data', '!=', null) ?? [],
+            ['shipping_address_data' => true, 'billing_address_data' => true],
+        );
+        foreach ($books['orders'] as $row => $order) {
+            $till = $overTheCounter[(int) $order['id']] ?? null;
+            if ($till === null) {
+                continue;
+            }
+            $this->assertSame('delivered', $order['order_status']);
+            $this->assertArrayNotHasKey('shipping_address_data', $order, 'goods handed over are sent nowhere');
+            if ($till === self::PANEL) {
+                $books['orders'][$row] = ['order_status' => 'pending', ...$addresses] + $order;
+                ksort($books['orders'][$row]);
+            }
+        }
+        foreach ($books['order_details'] as $row => $line) {
+            if (isset($overTheCounter[(int) $line['order_id']])) {
+                $this->assertSame('2026-12-10 09:00:00', $line['refund_started_at']);
+                unset($books['order_details'][$row]['refund_started_at']);
+            }
+        }
+
+        return $books;
     }
 
     // ---- the journey -----------------------------------------------------------------------------------------------------------------
