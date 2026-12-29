@@ -15,26 +15,8 @@
         {
             "rule": "email-address",
             "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
-            "line": 4882,
-            "reason": "The word shown in an empty e-mail field, an example written long ago; the reader's list quotes it so that a person reads its Arabic."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
-            "line": 28734,
-            "reason": "The reader's list repeats the example of a number that a refusal shows, nobody's own."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
-            "line": 30022,
-            "reason": "The reader's list repeats the example of a number that a refusal shows, nobody's own."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
-            "line": 31559,
-            "reason": "The reader's list repeats the example of a number that a refusal shows, nobody's own."
+            "line": 6714,
+            "reason": "An example address that a field of a form shows while it is empty. The reader's list quotes it so that a person reads the Arabic beside it. Nobody's mailbox."
         },
         {
             "rule": "gcc-mobile-number",
