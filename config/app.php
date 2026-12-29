@@ -13,7 +13,8 @@ return [
     |
     */
 
-    'name' => env('APP_NAME', '6vally'),
+    // The installer and every update write the name with the time behind it, which gives the cookies and the cache a new name. Readers see the name alone.
+    'name' => preg_replace(['/\d{10}$/', '/^6vall?ey$|^6vally$/i'], ['', 'AURA'], (string) env('APP_NAME', 'AURA')),
 
     /*
     |--------------------------------------------------------------------------
@@ -27,19 +28,6 @@ return [
     */
 
     'env' => env('APP_ENV', 'production'),
-
-    /*
-    |--------------------------------------------------------------------------
-    | Application Mode
-    |--------------------------------------------------------------------------
-    |
-    | 'live' means this is a real shop: outside it the application accepts fixed
-    | OTP codes for testing. It has to be readable after config:cache, which stops
-    | the .env file being loaded — code calling env('APP_MODE') directly answers
-    | null on exactly the installations where the distinction matters most.
-    |
-    */
-
     'mode' => env('APP_MODE', 'live'),
 
     /*
