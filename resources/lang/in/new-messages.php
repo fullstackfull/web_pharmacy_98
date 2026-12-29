@@ -766,7 +766,7 @@ return [
 	'section_glass' => 'Section glass',
 	'primary' => 'मुख्य',
 	'secondary' => 'द्वितीयक',
-	'accent' => 'Accent',
+	'accent' => 'एक्सेंट',
 	'surface' => 'Surface',
 	'muted_text' => 'Muted text',
 	'border' => 'Border',

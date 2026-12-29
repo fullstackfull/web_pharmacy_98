@@ -8343,7 +8343,7 @@ return [
 	'section_glass' => 'Section glass',
 	'primary' => 'Principal',
 	'secondary' => 'Secundario',
-	'accent' => 'Accent',
+	'accent' => 'Acento',
 	'surface' => 'Surface',
 	'muted_text' => 'Muted text',
 	'border' => 'Border',
