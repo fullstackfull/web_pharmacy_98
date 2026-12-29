@@ -365,6 +365,13 @@
 
 .tb-thumb[data-shape="takeover"]::before { inset: 0; background: linear-gradient(120deg,#cfcde6,#4db6f4); }
 .tb-thumb[data-shape="takeover"]::after { inset-inline-start: 10px; bottom: 8px; width: 46%; height: 26px; border-radius: 6px; background: rgb(255 254 255 / .85); }
+.tb-thumb[data-shape="countdown"]::before { inset: 34% 16px; border-radius: 7px; background: repeating-linear-gradient(90deg, #4b218f 0 21%, transparent 21% 26.3%); }
+.tb-thumb[data-shape="countdown"]::after { left: 30%; right: 30%; top: 14px; height: 5px; border-radius: 3px; background: var(--s-draw); }
+.tb-thumb[data-shape="steps"]::before { inset: 30% 16px; background: radial-gradient(circle at center, #4b218f 0 11px, transparent 12px) 0 0 / 33.33% 100%; }
+.tb-thumb[data-shape="steps"]::after { inset: auto 24px 16px; height: 5px; background: repeating-linear-gradient(90deg, var(--s-draw) 0 24%, transparent 24% 38%); }
+.tb-thumb[data-shape="tabs"]::before { inset: 14px 16px auto; height: 9px; border-radius: 3px; background: linear-gradient(90deg, #4b218f 0 28%, transparent 28% 34%, var(--s-draw) 34% 62%, transparent 62% 68%, var(--s-draw) 68%); }
+.tb-thumb[data-shape="tabs"]::after { inset: 32px 16px 14px; border-radius: 7px; background: var(--s-draw); }
+.tb-thumb[data-shape="chips"]::before { inset: 40% 16px; border-radius: 99px; background: repeating-linear-gradient(90deg, var(--s-draw) 0 29%, transparent 29% 35.5%); }
 .tb-thumb[data-shape="floating"]::before { inset: 6px 8px; border-radius: 3px; background: var(--s-draw); opacity: .35; }
 .tb-thumb[data-shape="floating"]::after { inset: auto 16% 8px; height: 14px; border-radius: 99px; background: #302350; }
 .tb-thumb[data-shape="directory"]::before { inset: 8px; border-radius: 3px; background: repeating-linear-gradient(0deg, var(--s-draw) 0 3px, transparent 3px 11px); }

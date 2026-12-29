@@ -204,7 +204,7 @@ class SellerScorecardService
 
     private function refundStats(int|string $sellerId): array
     {
-        if (!Schema::hasTable('order_details')) {
+        if (!Schema::hasTable('order_details') || !Schema::hasTable('orders')) {
             return ['items_total' => 0, 'items_refunded' => 0];
         }
 
