@@ -34,7 +34,7 @@ class OrderStockGuardTest extends TestCase
         Schema::dropIfExists('products');
         Schema::create('products', function (Blueprint $t) {
             $t->id();
-            $t->string('name')->nullable();
+            $t->string('name');
             $t->string('product_type')->default('physical');
             $t->integer('current_stock')->default(0);
             $t->text('variation')->nullable();
@@ -155,6 +155,7 @@ class OrderStockGuardTest extends TestCase
         Schema::dropIfExists('order_details');
         Schema::create('order_details', function (Blueprint $t) {
             $t->id();
+            $t->unsignedBigInteger('order_id')->nullable();
             $t->unsignedBigInteger('product_id');
             $t->integer('qty')->default(0);
             $t->string('variant')->nullable();
@@ -166,15 +167,15 @@ class OrderStockGuardTest extends TestCase
         Schema::dropIfExists('storages');
         Schema::create('storages', function (Blueprint $t) {
             $t->id();
-            $t->unsignedBigInteger('data_id')->nullable();
-            $t->string('data_type')->nullable();
+            $t->string('data_id');
+            $t->string('data_type');
             $t->string('key')->nullable();
-            $t->text('value')->nullable();
+            $t->string('value');
             $t->timestamps();
         });
 
         $product = Product::create(['name' => 'Serum', 'product_type' => 'physical', 'current_stock' => 10, 'variation' => '[]']);
-        $detail = OrderDetail::create(['product_id' => $product->id, 'qty' => 3, 'variant' => null, 'is_stock_decreased' => 1]);
+        $detail = OrderDetail::create(['order_id' => 1, 'product_id' => $product->id, 'qty' => 3, 'variant' => null, 'is_stock_decreased' => 1]);
 
         // The same status change fires twice.
         OrderManager::getStockUpdateOnOrderStatusChange((object) ['details' => OrderDetail::all()], 'returned');

@@ -41,7 +41,7 @@ class MobileAppSectionTest extends TestCase
         DB::purge(self::CONNECTION);
         DB::connection(self::CONNECTION)->getPdo();
 
-        foreach (glob(database_path('migrations/*_create_monitoring_*_tables.php')) as $migration) {
+        foreach (glob(database_path('installation-tables/*_create_monitoring_*_tables.php')) as $migration) {
             (require $migration)->up();
         }
     }

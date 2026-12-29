@@ -124,7 +124,7 @@ class ExperienceHealthTest extends TestCase
     public function test_an_unavailable_pin_is_a_warning(): void
     {
         $dead = Product::query()->create([
-            'name' => 'Dead', 'added_by' => 'admin', 'product_type' => 'physical',
+            'name' => 'Dead', 'details' => '', 'added_by' => 'admin', 'product_type' => 'physical',
             'status' => 0, 'request_status' => 1, 'current_stock' => 0, 'unit_price' => 5,
         ]);
         ProductCollection::create([

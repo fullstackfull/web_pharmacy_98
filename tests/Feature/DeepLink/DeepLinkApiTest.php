@@ -31,10 +31,10 @@ class DeepLinkApiTest extends TestCase
         DB::purge(self::CONNECTION);
         DB::connection(self::CONNECTION)->getPdo();
 
-        foreach (glob(database_path('migrations/*_create_analytics_tables.php')) as $migration) {
+        foreach (glob(database_path('installation-tables/*_create_analytics_tables.php')) as $migration) {
             (require $migration)->up();
         }
-        foreach (glob(database_path('migrations/*_add_surface_to_analytics_campaign_clicks.php')) as $migration) {
+        foreach (glob(database_path('installation-tables/*_add_surface_to_analytics_campaign_clicks.php')) as $migration) {
             (require $migration)->up();
         }
     }

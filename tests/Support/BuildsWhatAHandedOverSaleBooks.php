@@ -56,9 +56,12 @@ trait BuildsWhatAHandedOverSaleBooks
             Schema::create('admin_wallets', function (Blueprint $table): void {
                 $table->id();
                 $table->unsignedBigInteger('admin_id')->nullable();
-                foreach (['inhouse_earning', 'withdrawn', 'commission_earned', 'delivery_charge_earned', 'pending_amount', 'total_tax_collected'] as $sum) {
-                    $table->decimal($sum, 40, 20)->default(0);
-                }
+                $table->decimal('inhouse_earning', 40, 20)->default(0);
+                $table->decimal('withdrawn', 40, 20)->default(0);
+                $table->decimal('commission_earned', 40, 20)->default(0);
+                $table->decimal('delivery_charge_earned', 40, 20)->default(0);
+                $table->decimal('pending_amount', 40, 20)->default(0);
+                $table->decimal('total_tax_collected', 40, 20)->default(0);
                 $table->timestamps();
             });
         }

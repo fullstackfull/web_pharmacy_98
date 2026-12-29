@@ -29,7 +29,7 @@ class InventoryAdjustmentTest extends TestCase
         }
 
         Schema::create('products', function (Blueprint $t) {
-            $t->id(); $t->unsignedBigInteger('user_id')->nullable(); $t->integer('current_stock')->default(0); $t->timestamps();
+            $t->id(); $t->string('added_by', 255); $t->unsignedBigInteger('user_id')->nullable(); $t->integer('current_stock')->default(0); $t->timestamps();
         });
         Schema::create('stock_movements', function (Blueprint $t) {
             $t->id(); $t->unsignedBigInteger('product_id'); $t->unsignedBigInteger('seller_id')->nullable();
@@ -43,7 +43,7 @@ class InventoryAdjustmentTest extends TestCase
 
     private function product(int $stock = 100, ?int $sellerId = null): int
     {
-        return DB::table('products')->insertGetId(['current_stock' => $stock, 'user_id' => $sellerId]);
+        return DB::table('products')->insertGetId(['added_by' => $sellerId === null ? 'admin' : 'seller', 'current_stock' => $stock, 'user_id' => $sellerId]);
     }
 
     public function test_an_increase_raises_stock_and_logs_a_movement(): void

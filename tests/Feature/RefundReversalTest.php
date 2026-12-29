@@ -78,8 +78,8 @@ class RefundReversalTest extends TestCase
             $t->unique('order_details_id');
         });
 
-        $this->ledger = new VendorLedger();
-        $this->reversal = new RefundReversalService($this->ledger);
+        $this->ledger = app(VendorLedger::class);
+        $this->reversal = app(RefundReversalService::class);
     }
 
     /** A sold line: 400 gross, 52 commission, already on the ledger. */

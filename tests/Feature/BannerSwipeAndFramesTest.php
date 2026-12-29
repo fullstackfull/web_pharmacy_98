@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Services\Theme\SectionRegistry;
+use Tests\Support\BuildsTheSettingsTable;
 use Tests\TestCase;
 
 /**
@@ -14,6 +15,14 @@ use Tests\TestCase;
  */
 class BannerSwipeAndFramesTest extends TestCase
 {
+    use BuildsTheSettingsTable;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->buildTheSettingsTable();
+    }
+
     /** The blocks a merchant can hang more than one picture on. */
     private const FRAMED_BLOCKS = ['banner', 'slide', 'mosaic_tile'];
 

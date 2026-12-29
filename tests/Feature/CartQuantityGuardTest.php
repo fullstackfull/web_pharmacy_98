@@ -51,8 +51,8 @@ class CartQuantityGuardTest extends TestCase
                 $t->string('translationable_type');
                 $t->unsignedBigInteger('translationable_id');
                 $t->string('locale', 20);
-                $t->string('key');
-                $t->text('value')->nullable();
+                $t->string('key')->nullable();
+                $t->longText('value');
             });
         }
         // A successful update recalculates shipping, which reads these.
@@ -60,17 +60,17 @@ class CartQuantityGuardTest extends TestCase
             Schema::create('shipping_types', function (Blueprint $t) {
                 $t->id();
                 $t->unsignedBigInteger('seller_id')->nullable();
-                $t->string('shipping_type')->default('order_wise');
+                $t->string('shipping_type')->default('order_wise')->nullable();
                 $t->timestamps();
             });
         }
         if (!Schema::hasTable('category_shipping_costs')) {
             Schema::create('category_shipping_costs', function (Blueprint $t) {
                 $t->id();
-                $t->unsignedBigInteger('category_id')->nullable();
+                $t->unsignedInteger('category_id')->nullable();
                 $t->unsignedBigInteger('seller_id')->nullable();
-                $t->decimal('cost', 24, 2)->default(0);
-                $t->boolean('multiply_qty')->default(0);
+                $t->decimal('cost', 24, 2)->default(0)->nullable();
+                $t->boolean('multiply_qty')->default(0)->nullable();
                 $t->timestamps();
             });
         }
@@ -90,8 +90,8 @@ class CartQuantityGuardTest extends TestCase
 
         Schema::create('products', function (Blueprint $t) {
             $t->id();
-            $t->string('name')->nullable();
-            $t->string('slug')->nullable();
+            $t->string('name');
+            $t->string('slug');
             $t->string('product_type')->default('physical');
             $t->integer('current_stock')->default(0);
             $t->integer('minimum_order_qty')->default(1);
@@ -101,13 +101,13 @@ class CartQuantityGuardTest extends TestCase
         });
         Schema::create('carts', function (Blueprint $t) {
             $t->id();
-            $t->string('customer_id')->nullable();
+            $t->bigInteger('customer_id')->nullable();
             $t->string('cart_group_id')->nullable();
-            $t->unsignedBigInteger('product_id');
-            $t->string('variant')->nullable();
+            $t->unsignedBigInteger('product_id')->nullable();
+            $t->text('variant')->nullable();
             $t->integer('quantity')->default(1);
             $t->decimal('price', 24, 2)->default(0);
-            $t->decimal('shipping_cost', 24, 2)->default(0);
+            $t->decimal('shipping_cost', 24, 2)->default(0)->nullable();
             $t->boolean('is_guest')->default(1);
             $t->boolean('is_checked')->default(1);
             $t->timestamps();
@@ -119,7 +119,7 @@ class CartQuantityGuardTest extends TestCase
     private function cartWith(array $productAttributes = [], int $quantity = 2): Cart
     {
         $product = Product::create(array_merge([
-            'name' => 'Serum', 'product_type' => 'physical',
+            'name' => 'Serum', 'slug' => 'serum', 'product_type' => 'physical',
             'current_stock' => 10, 'minimum_order_qty' => 1,
             'unit_price' => 550, 'variation' => '[]',
         ], $productAttributes));
@@ -207,7 +207,7 @@ class CartQuantityGuardTest extends TestCase
     public function test_variant_stock_is_still_respected(): void
     {
         $product = Product::create([
-            'name' => 'Shirt', 'product_type' => 'physical', 'current_stock' => 10,
+            'name' => 'Shirt', 'slug' => 'shirt', 'product_type' => 'physical', 'current_stock' => 10,
             'minimum_order_qty' => 1, 'unit_price' => 100,
             'variation' => json_encode([
                 ['type' => 'Small', 'price' => 100, 'sku' => 'S', 'qty' => 8],

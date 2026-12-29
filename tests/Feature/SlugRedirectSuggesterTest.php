@@ -15,7 +15,7 @@ class SlugRedirectSuggesterTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->svc = new SlugRedirectSuggester();
+        $this->svc = app(SlugRedirectSuggester::class);
 
         Schema::dropIfExists('redirects');
         Schema::create('redirects', function (Blueprint $t) {

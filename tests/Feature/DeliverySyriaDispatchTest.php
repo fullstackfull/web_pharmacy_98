@@ -40,11 +40,11 @@ class DeliverySyriaDispatchTest extends TestCase
         Schema::dropIfExists('orders');
         Schema::create('orders', function (Blueprint $t) {
             $t->unsignedBigInteger('id')->primary();
-            $t->string('order_status')->nullable();
+            $t->string('order_status');
             $t->string('payment_status')->nullable();
             $t->decimal('order_amount', 24, 2)->default(0);
             $t->text('shipping_address_data')->nullable();
-            $t->string('order_note')->nullable();
+            $t->text('order_note')->nullable();
             $t->string('delivery_type')->nullable();
             $t->string('delivery_service_name')->nullable();
             $t->string('third_party_delivery_tracking_id')->nullable();

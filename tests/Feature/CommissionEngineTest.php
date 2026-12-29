@@ -56,13 +56,14 @@ class CommissionEngineTest extends TestCase
             $t->id();
             $t->decimal('sales_commission_percentage', 8, 2)->nullable();
             $t->string('status')->default('approved');
+            $t->timestamp('deleted_at')->nullable();
             $t->timestamps();
         });
         Schema::create('business_settings', function (Blueprint $t) {
             $t->id(); $t->string('type')->nullable(); $t->text('value')->nullable(); $t->timestamps();
         });
 
-        $this->engine = new CommissionEngine();
+        $this->engine = app(CommissionEngine::class);
         cache()->flush();
     }
 

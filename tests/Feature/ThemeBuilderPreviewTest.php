@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Admin\Settings\ThemeBuilderController;
 use App\Http\Middleware\NoIndexThemePreview;
 use App\Models\Theme;
 use App\Models\ThemeSection;
@@ -15,6 +16,7 @@ use App\Services\Theme\ThemeManager;
 use App\Services\Theme\ThemePreviewToken;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
@@ -82,6 +84,9 @@ class ThemeBuilderPreviewTest extends TestCase
             $table->unsignedInteger('sort_order')->default(0); $table->boolean('is_visible')->default(true);
             $table->json('settings')->nullable(); $table->timestamps();
         });
+
+        Schema::dropIfExists('theme_assets');
+        (require database_path('installation-tables/2026_08_09_000001_create_theme_assets_table.php'))->up();
 
         $this->theme = Theme::create(['name' => 'Storefront', 'slug' => 'storefront', 'is_active' => true]);
 
@@ -299,7 +304,7 @@ class ThemeBuilderPreviewTest extends TestCase
             public function __construct(int $roleId, array $access)
             {
                 $this->admin_role_id = $roleId;
-                $this->role = (object) ['module_access' => json_encode($access)];
+                $this->role = (object) ['module_access' => json_encode($access), 'status' => 1];
             }
 
             public function getAuthIdentifierName() { return 'id'; }
@@ -329,6 +334,7 @@ class ThemeBuilderPreviewTest extends TestCase
         $builder = app(ThemeBuilderService::class);
 
         $data = [
+            ...app(ThemeBuilderController::class)->index(new Request())->getData(),
             'bannerGaps' => [],
             'version' => $this->draft,
             'theme' => $this->theme,

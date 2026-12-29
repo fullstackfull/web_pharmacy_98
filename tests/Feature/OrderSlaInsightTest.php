@@ -8,6 +8,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\BuildsTheCurrenciesTable;
 use Tests\TestCase;
 
 /**
@@ -23,9 +24,12 @@ use Tests\TestCase;
  */
 class OrderSlaInsightTest extends TestCase
 {
+    use BuildsTheCurrenciesTable;
+
     protected function setUp(): void
     {
         parent::setUp();
+        $this->buildTheCurrenciesTable();
 
         foreach (['orders', 'business_settings'] as $table) {
             Schema::dropIfExists($table);
@@ -41,10 +45,12 @@ class OrderSlaInsightTest extends TestCase
             $table->id();
             $table->string('seller_is', 20)->nullable();
             $table->unsignedBigInteger('seller_id')->nullable();
-            $table->string('order_status', 30)->nullable();
+            $table->string('order_status', 30);
             $table->decimal('order_amount', 24, 3)->default(0);
+            $table->char('storefront_country', 2)->nullable();
             $table->timestamps();
         });
+        $this->theShopCountsInDollars();
     }
 
     private function order(string $status, Carbon $placedAt, float $amount = 100): int

@@ -6,6 +6,8 @@ use App\Http\Controllers\RestAPI\v3\seller\POSController;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\BuildsTheSettingsTable;
+use Tests\Support\BuildsTheTranslationsTable;
 use Tests\TestCase;
 
 /**
@@ -19,9 +21,13 @@ use Tests\TestCase;
  */
 class PosStockConcurrencyTest extends TestCase
 {
+    use BuildsTheSettingsTable;
+    use BuildsTheTranslationsTable;
+
     protected function setUp(): void
     {
         parent::setUp();
+        $this->buildTheSettingsTable();
 
         Schema::dropIfExists('products');
         Schema::create('products', function (Blueprint $t) {
@@ -33,9 +39,19 @@ class PosStockConcurrencyTest extends TestCase
             $t->unsignedBigInteger('seller_id')->nullable();
             $t->timestamps();
         });
+        Schema::dropIfExists('reviews');
+        Schema::create('reviews', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('product_id');
+            $t->unsignedBigInteger('delivery_man_id')->nullable();
+            $t->integer('rating')->default(0);
+            $t->integer('status')->default(1);
+            $t->timestamps();
+        });
         // stock_movements intentionally absent — InventoryService::record guards on it, so the POS path
         // must still work without a movement table.
         Schema::dropIfExists('stock_movements');
+        $this->buildTheTranslationsTable();
     }
 
     private function stock(): int

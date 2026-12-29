@@ -2,15 +2,24 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\Admin\Commerce\CampaignController;
+use App\Http\Controllers\Admin\Commerce\CollectionController;
+use App\Http\Controllers\Admin\Commerce\ExperimentController;
+use App\Http\Controllers\Admin\Commerce\SegmentController;
+use App\Http\Controllers\Admin\Settings\AppBuilderController;
+use App\Http\Controllers\Admin\Settings\ThemeBuilderController;
+use App\Http\Controllers\Admin\Settings\ThemeManagementController;
 use App\Models\Theme;
 use App\Models\ThemeSection;
 use App\Models\ThemeVersion;
 use App\Services\Theme\PublishValidator;
 use App\Services\Theme\SectionRegistry;
+use App\Services\Theme\Starters\StarterThemeLibrary;
 use App\Services\Theme\ThemeBuilderService;
 use App\Services\Theme\ThemeCompatibilityReport;
 use App\Services\Theme\ThemeManager;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
@@ -76,6 +85,9 @@ class AdminThemeViewsRenderTest extends TestCase
             $table->unsignedInteger('sort_order')->default(0); $table->boolean('is_visible')->default(true);
             $table->json('settings')->nullable(); $table->timestamps();
         });
+
+        Schema::dropIfExists('theme_assets');
+        (require database_path('installation-tables/2026_08_09_000001_create_theme_assets_table.php'))->up();
 
         $this->theme = Theme::create(['name' => 'Storefront', 'slug' => 'storefront', 'is_active' => true]);
         $this->draft = ThemeVersion::create([
@@ -205,6 +217,17 @@ class AdminThemeViewsRenderTest extends TestCase
 
     // -----------------------------------------------------------------------------------------
 
+    /**
+     * What the controller of a screen hands to its view, under which each case lays what it is about.
+     *
+     * @param class-string $controller
+     * @return array<string, mixed>
+     */
+    private function whatTheScreenIsGiven(string $controller, string $screen = 'index'): array
+    {
+        return app($controller)->{$screen}(new Request())->getData();
+    }
+
     /** @return array<string, mixed> */
     private function builderData(): array
     {
@@ -212,6 +235,7 @@ class AdminThemeViewsRenderTest extends TestCase
         $builder = app(ThemeBuilderService::class);
 
         return [
+            ...$this->whatTheScreenIsGiven(ThemeBuilderController::class),
             'bannerGaps' => [],
             'version' => $this->draft,
             'theme' => $this->theme,
@@ -241,6 +265,7 @@ class AdminThemeViewsRenderTest extends TestCase
         $themes = Theme::with('versions')->get();
 
         return [
+            ...$this->whatTheScreenIsGiven(ThemeManagementController::class),
             'themes' => new LengthAwarePaginator($themes, $themes->count(), 20),
             'compatibility' => [$this->theme->id => app(ThemeCompatibilityReport::class)->for($this->draft)],
             'readiness' => [$this->theme->id => app(PublishValidator::class)->inspect($this->draft)],
@@ -293,14 +318,14 @@ class AdminThemeViewsRenderTest extends TestCase
     public function test_the_app_builder_templates_screen_renders_every_preset(): void
     {
         $html = $this->renderBody('admin-views.app-builder.templates', [
+            ...$this->whatTheScreenIsGiven(AppBuilderController::class, screen: 'templates'),
             'channel' => 'customer_app',
             'theme' => $this->theme,
-            'presets' => app(\App\Services\Theme\ThemePortabilityService::class)->presets(),
             'exportable' => $this->draft,
             'editable' => true,
         ]);
 
-        foreach (app(\App\Services\Theme\ThemePortabilityService::class)->presets() as $key => $preset) {
+        foreach (app(StarterThemeLibrary::class)->all() as $key => $preset) {
             $this->assertStringContainsString('value="' . $key . '"', $html, $key . ' can be applied');
         }
         $this->assertStringContainsString('admin/theme/import', $html, 'importing uses the existing action');
@@ -309,12 +334,14 @@ class AdminThemeViewsRenderTest extends TestCase
     public function test_the_collections_screen_renders_with_a_merchandised_collection(): void
     {
         Schema::dropIfExists('product_collections');
+        Schema::dropIfExists('product_metrics');
         Schema::create('product_collections', function (Blueprint $table) {
             $table->id(); $table->string('name', 120); $table->string('slug', 60)->unique();
             $table->boolean('status')->default(true); $table->json('rules')->nullable();
             $table->string('sort_by', 40)->default('sales_30d');
             $table->json('merchandising')->nullable(); $table->timestamps();
         });
+        (require database_path('installation-tables/2026_09_03_000001_create_commerce_collections_tables.php'))->up();
         $collection = \App\Models\ProductCollection::create([
             'name' => 'Winter picks', 'slug' => 'winter-picks', 'status' => true,
             'rules' => [['field' => 'price', 'operator' => 'less_than', 'value' => 50]],
@@ -324,6 +351,7 @@ class AdminThemeViewsRenderTest extends TestCase
         ]);
 
         $html = $this->renderBody('admin-views.commerce.collections', [
+            ...$this->whatTheScreenIsGiven(CollectionController::class),
             'ready' => true, 'enabled' => true,
             'collections' => collect([$collection]),
             'fields' => \App\Services\Commerce\CollectionRuleRegistry::FIELDS,
@@ -347,6 +375,7 @@ class AdminThemeViewsRenderTest extends TestCase
         ]);
 
         $html = $this->renderBody('admin-views.commerce.campaigns', [
+            ...$this->whatTheScreenIsGiven(CampaignController::class),
             'ready' => true, 'enabled' => true,
             'campaigns' => collect([$campaign]),
             'reach' => app(\App\Services\Theme\SectionReach::class),
@@ -366,6 +395,7 @@ class AdminThemeViewsRenderTest extends TestCase
         ]);
 
         $html = $this->renderBody('admin-views.commerce.segments', [
+            ...$this->whatTheScreenIsGiven(SegmentController::class),
             'ready' => true, 'enabled' => true,
             'segments' => \App\Models\CustomerSegment::query()->get(),
             'fields' => \App\Services\Commerce\SegmentRules::FIELDS,
@@ -385,6 +415,7 @@ class AdminThemeViewsRenderTest extends TestCase
         ]);
 
         $html = $this->renderBody('admin-views.commerce.experiments', [
+            ...$this->whatTheScreenIsGiven(ExperimentController::class),
             'ready' => true, 'enabled' => true,
             'experiments' => \App\Models\ExperienceExperiment::query()->get(),
             'reach' => app(\App\Services\Commerce\ExperimentReach::class),
@@ -419,6 +450,7 @@ class AdminThemeViewsRenderTest extends TestCase
     public function test_the_experience_health_screen_renders_findings_and_previews(): void
     {
         $html = $this->renderBody('admin-views.app-builder.health', [
+            ...$this->whatTheScreenIsGiven(AppBuilderController::class, screen: 'health'),
             'channel' => 'customer_app',
             'findings' => [
                 ['key' => 'x', 'severity' => 'critical',

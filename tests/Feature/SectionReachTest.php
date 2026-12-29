@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\BuildsTheSettingsTable;
 use Tests\TestCase;
 
 /**
@@ -31,11 +32,14 @@ use Tests\TestCase;
  */
 class SectionReachTest extends TestCase
 {
+    use BuildsTheSettingsTable;
+
     private const CONNECTION = 'section_reach_test';
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->buildTheSettingsTable();
         Cache::flush();
 
         config()->set('database.connections.' . self::CONNECTION, [
@@ -49,7 +53,7 @@ class SectionReachTest extends TestCase
         DB::purge(self::CONNECTION);
         DB::connection(self::CONNECTION)->getPdo();
 
-        foreach (glob(database_path('migrations/*_create_analytics_tables.php')) as $migration) {
+        foreach (glob(database_path('installation-tables/*_create_analytics_tables.php')) as $migration) {
             (require $migration)->up();
         }
     }

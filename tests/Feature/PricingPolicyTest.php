@@ -47,16 +47,17 @@ class PricingPolicyTest extends TestCase
             $table->string('f_name')->nullable();
             $table->string('l_name')->nullable();
             $table->string('status', 20)->default('approved');
+            $table->timestamp('deleted_at')->nullable();
             $table->timestamps();
         });
         Schema::create('products', function (Blueprint $table) {
             $table->id();
             $table->string('added_by', 20)->default('seller');
             $table->unsignedBigInteger('user_id')->nullable();
-            $table->string('name')->nullable();
+            $table->string('name');
             $table->decimal('unit_price', 24, 3)->default(0);
             $table->decimal('purchase_price', 24, 3)->default(0);
-            $table->decimal('discount', 24, 3)->default(0);
+            $table->string('discount')->default(0);
             $table->string('discount_type', 20)->default('flat');
             $table->timestamps();
         });
@@ -68,15 +69,15 @@ class PricingPolicyTest extends TestCase
             $table->string('action', 60);
             $table->string('subject_type', 60)->nullable();
             $table->string('subject_id', 60)->nullable();
-            $table->text('before')->nullable();
-            $table->text('after')->nullable();
-            $table->text('context')->nullable();
+            $table->json('before')->nullable();
+            $table->json('after')->nullable();
+            $table->json('context')->nullable();
             $table->string('ip_address', 60)->nullable();
             $table->text('user_agent')->nullable();
             $table->timestamps();
         });
 
-        (require base_path('database/migrations/2026_09_15_000001_create_seller_pricing_policies_table.php'))->up();
+        (require base_path('database/installation-tables/2026_09_15_000001_create_seller_pricing_policies_table.php'))->up();
 
         Seller::insert([['id' => self::SELLER, 'f_name' => 'Owner', 'l_name' => 'One', 'status' => 'approved']]);
     }

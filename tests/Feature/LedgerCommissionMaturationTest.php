@@ -7,6 +7,7 @@ use App\Services\Marketplace\SettlementEngine;
 use App\Services\Marketplace\VendorLedger;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\BuildsTheSellersTable;
 use Tests\TestCase;
 
 /**
@@ -25,12 +26,15 @@ use Tests\TestCase;
  */
 class LedgerCommissionMaturationTest extends TestCase
 {
+    use BuildsTheSellersTable;
+
     private VendorLedger $ledger;
     private SettlementEngine $engine;
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->buildTheSellersTable();
 
         // Drop orders/order_details so releaseMatured()'s delivered-order gate is skipped and maturation
         // is driven purely by status + available_at (the asymmetry under test).
@@ -77,8 +81,8 @@ class LedgerCommissionMaturationTest extends TestCase
             $t->timestamps();
         });
 
-        $this->ledger = new VendorLedger();
-        $this->engine = new SettlementEngine();
+        $this->ledger = app(VendorLedger::class);
+        $this->engine = app(SettlementEngine::class);
     }
 
     /** Book an order line the way recordOrderItemCommission does AFTER the fix: both entries share available_at. */

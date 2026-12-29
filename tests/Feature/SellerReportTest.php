@@ -29,6 +29,7 @@ class SellerReportTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->freezeTime();
 
         foreach (['order_details', 'orders', 'products', 'translations', 'reviews', 'categories', 'sellers', 'order_edit_histories', 'business_settings'] as $table) {
             Schema::dropIfExists($table);
@@ -44,11 +45,11 @@ class SellerReportTest extends TestCase
         });
         Schema::create('translations', function (Blueprint $table) {
             $table->id();
-            $table->string('translationable_type')->nullable();
-            $table->unsignedBigInteger('translationable_id')->nullable();
-            $table->string('locale', 10)->nullable();
+            $table->string('translationable_type');
+            $table->unsignedBigInteger('translationable_id');
+            $table->string('locale', 10);
             $table->string('key')->nullable();
-            $table->text('value')->nullable();
+            $table->longText('value');
             $table->timestamps();
         });
         Schema::create('reviews', function (Blueprint $table) {
@@ -56,6 +57,7 @@ class SellerReportTest extends TestCase
             $table->unsignedBigInteger('product_id')->nullable();
             $table->integer('rating')->default(0);
             $table->boolean('status')->default(1);
+            $table->unsignedBigInteger('delivery_man_id')->nullable();
             $table->timestamps();
         });
         Schema::create('categories', function (Blueprint $table) {
@@ -68,20 +70,21 @@ class SellerReportTest extends TestCase
             $table->id();
             $table->string('f_name')->nullable();
             $table->integer('stock_limit')->default(0);
+            $table->timestamp('deleted_at')->nullable();
             $table->timestamps();
         });
 
         Schema::create('products', function (Blueprint $table) {
             $table->id();
-            $table->string('name')->nullable();
+            $table->string('name');
             $table->string('added_by', 20)->nullable();
             $table->unsignedBigInteger('user_id')->nullable();
             $table->string('product_type', 20)->default('physical');
-            $table->integer('request_status')->default(0);
+            $table->boolean('request_status')->default(0);
             $table->integer('current_stock')->default(0);
             $table->decimal('unit_price', 24, 3)->default(0);
             $table->string('thumbnail')->nullable();
-            $table->json('category_ids')->nullable();
+            $table->string('category_ids');
             $table->timestamps();
         });
 
@@ -89,8 +92,8 @@ class SellerReportTest extends TestCase
             $table->id();
             $table->string('seller_is', 20)->nullable();
             $table->unsignedBigInteger('seller_id')->nullable();
-            $table->string('order_status', 30)->nullable();
-            $table->string('payment_method', 40)->nullable();
+            $table->string('order_status', 30);
+            $table->string('payment_method', 40);
             $table->decimal('order_amount', 24, 3)->default(0);
             $table->decimal('init_order_amount', 24, 3)->default(0);
             $table->timestamps();
@@ -141,6 +144,7 @@ class SellerReportTest extends TestCase
     {
         return DB::table('products')->insertGetId(array_merge([
             'name' => 'A product',
+            'category_ids' => '[]',
             'added_by' => 'seller',
             'user_id' => 1,
             'product_type' => 'physical',

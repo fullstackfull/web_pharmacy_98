@@ -21,7 +21,7 @@ class ResponseShapeRecordingTest extends TestCase
     {
         parent::setUp();
 
-        foreach (glob(database_path('migrations/*_create_api_response_shapes_table.php')) as $migration) {
+        foreach (glob(database_path('installation-tables/*_create_api_response_shapes_table.php')) as $migration) {
             (require $migration)->up();
         }
 

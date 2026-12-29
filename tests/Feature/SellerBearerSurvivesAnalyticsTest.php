@@ -48,7 +48,8 @@ class SellerBearerSurvivesAnalyticsTest extends TestCase
             $table->string('f_name')->nullable();
             $table->string('email')->nullable();
             $table->string('status', 20)->default('approved');
-            $table->string('auth_token')->nullable();
+            $table->text('auth_token')->nullable();
+            $table->timestamp('deleted_at')->nullable();
             $table->timestamps();
         });
 

@@ -9,6 +9,7 @@ use App\Services\Marketplace\PurchaseOrderService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\BuildsTheSettingsTable;
 use Tests\TestCase;
 
 /**
@@ -21,11 +22,14 @@ use Tests\TestCase;
  */
 class PurchaseOrderTest extends TestCase
 {
+    use BuildsTheSettingsTable;
+
     private PurchaseOrderService $svc;
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->buildTheSettingsTable();
 
         foreach (['purchase_order_items', 'purchase_orders', 'suppliers', 'products'] as $t) {
             Schema::dropIfExists($t);

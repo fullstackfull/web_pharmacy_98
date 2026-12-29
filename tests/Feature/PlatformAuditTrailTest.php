@@ -9,6 +9,7 @@ use App\Models\Setting;
 use App\Services\Monitoring\Support\Redactor;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -112,7 +113,7 @@ class PlatformAuditTrailTest extends TestCase
         // The whole reason AuditedBuilder exists. This is how roughly a hundred settings writes in
         // the codebase are issued; an observer sees none of them.
         BusinessSetting::create(['type' => 'company_name', 'value' => 'Old Name']);
-        AuditLog::query()->delete();
+        DB::table('audit_logs')->delete();
 
         BusinessSetting::where('type', 'company_name')->update(['value' => 'Syria Cosmetics']);
 
@@ -136,7 +137,7 @@ class PlatformAuditTrailTest extends TestCase
     public function test_deleting_a_setting_is_recorded(): void
     {
         BusinessSetting::create(['type' => 'download_app_apple_stroe', 'value' => 'https://example.test']);
-        AuditLog::query()->delete();
+        DB::table('audit_logs')->delete();
 
         BusinessSetting::where('type', 'download_app_apple_stroe')->delete();
 
@@ -148,7 +149,7 @@ class PlatformAuditTrailTest extends TestCase
         for ($i = 0; $i < 30; $i++) {
             BusinessSetting::create(['type' => 'gateway_' . $i, 'value' => 'off']);
         }
-        AuditLog::query()->delete();
+        DB::table('audit_logs')->delete();
 
         BusinessSetting::where('value', 'off')->update(['value' => 'on']);
 
@@ -165,7 +166,7 @@ class PlatformAuditTrailTest extends TestCase
             'settings_type' => 'payment_config', 'mode' => 'live', 'is_active' => 1,
             'live_values' => ['secret_key' => 'sk_live_ORIGINAL', 'published_key' => 'pk_live_1'],
         ]);
-        AuditLog::query()->delete();
+        DB::table('audit_logs')->delete();
 
         Setting::where('key_name', 'stripe')
             ->update(['live_values' => json_encode(['secret_key' => 'sk_live_ROTATED', 'published_key' => 'pk_live_2'])]);
@@ -185,7 +186,7 @@ class PlatformAuditTrailTest extends TestCase
         // The column is called `value`, so key-name matching alone would never see inside it. This
         // is the shape every mail and SMS credential in the platform is stored in.
         BusinessSetting::create(['type' => 'mail_config', 'value' => json_encode(['host' => 'smtp.test', 'password' => 'OPENSESAME'])]);
-        AuditLog::query()->delete();
+        DB::table('audit_logs')->delete();
 
         BusinessSetting::where('type', 'mail_config')
             ->update(['value' => json_encode(['host' => 'smtp.test', 'password' => 'NEWSECRET'])]);
@@ -200,7 +201,7 @@ class PlatformAuditTrailTest extends TestCase
     public function test_a_very_long_value_is_cut_rather_than_copied_whole(): void
     {
         BusinessSetting::create(['type' => 'colors', 'value' => str_repeat('a', 40)]);
-        AuditLog::query()->delete();
+        DB::table('audit_logs')->delete();
 
         BusinessSetting::where('type', 'colors')->update(['value' => str_repeat('b', 5000)]);
 

@@ -7,6 +7,7 @@ use App\Services\Marketplace\SettlementEngine;
 use App\Services\Marketplace\VendorLedger;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\BuildsTheSellersTable;
 use Tests\TestCase;
 
 /**
@@ -21,6 +22,8 @@ use Tests\TestCase;
  */
 class SettlementPayoutExclusionTest extends TestCase
 {
+    use BuildsTheSellersTable;
+
     private VendorLedger $ledger;
     private SettlementEngine $engine;
 
@@ -28,6 +31,7 @@ class SettlementPayoutExclusionTest extends TestCase
     {
         parent::setUp();
 
+        $this->buildTheSellersTable();
         Schema::dropIfExists('vendor_ledger_entries');
         Schema::dropIfExists('vendor_settlements');
         Schema::create('vendor_ledger_entries', function (Blueprint $t) {
@@ -72,8 +76,8 @@ class SettlementPayoutExclusionTest extends TestCase
             $t->timestamps();
         });
 
-        $this->ledger = new VendorLedger();
-        $this->engine = new SettlementEngine();
+        $this->ledger = app(VendorLedger::class);
+        $this->engine = app(SettlementEngine::class);
     }
 
     private function availableEarning(int $sellerId = 5): void

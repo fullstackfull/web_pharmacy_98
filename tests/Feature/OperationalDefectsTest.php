@@ -43,11 +43,11 @@ class OperationalDefectsTest extends TestCase
         });
         Schema::create('translations', function (Blueprint $table) {
             $table->id();
-            $table->string('translationable_type')->nullable();
-            $table->unsignedBigInteger('translationable_id')->nullable();
-            $table->string('locale')->nullable();
+            $table->string('translationable_type');
+            $table->unsignedBigInteger('translationable_id');
+            $table->string('locale');
             $table->string('key')->nullable();
-            $table->text('value')->nullable();
+            $table->longText('value');
             $table->timestamps();
         });
         Schema::create('sellers', function (Blueprint $table) {
@@ -57,15 +57,16 @@ class OperationalDefectsTest extends TestCase
             $table->string('status', 20)->default('approved');
             $table->string('cm_firebase_token')->nullable();
             $table->string('cm_firebase_token_web')->nullable();
+            $table->timestamp('deleted_at')->nullable();
             $table->timestamps();
         });
         Schema::create('products', function (Blueprint $table) {
             $table->id();
             $table->string('added_by', 20)->default('seller');
             $table->unsignedBigInteger('user_id')->nullable();
-            $table->string('name')->nullable();
+            $table->string('name');
             $table->decimal('unit_price', 24, 3)->default(0);
-            $table->decimal('discount', 24, 3)->default(0);
+            $table->string('discount')->default(0);
             $table->string('discount_type', 20)->default('flat');
             $table->integer('current_stock')->default(0);
             $table->timestamps();
@@ -84,6 +85,7 @@ class OperationalDefectsTest extends TestCase
             $table->unsignedBigInteger('seller_id')->nullable();
             $table->decimal('commission_amount', 24, 3)->default(0);
             $table->decimal('seller_net_amount', 24, 3)->default(0);
+            $table->unsignedBigInteger('commission_rule_id')->nullable();
             $table->timestamps();
         });
         Schema::create('product_price_changes', function (Blueprint $table) {
@@ -153,8 +155,8 @@ class OperationalDefectsTest extends TestCase
     {
         DB::table('orders')->insert(['id' => 90, 'seller_id' => 1, 'order_amount' => 1000, 'admin_commission' => 250]);
         DB::table('order_item_commissions')->insert([
-            ['order_id' => 90, 'order_details_id' => 1, 'seller_id' => 1, 'commission_amount' => 60, 'seller_net_amount' => 440, 'created_at' => now(), 'updated_at' => now()],
-            ['order_id' => 90, 'order_details_id' => 2, 'seller_id' => 1, 'commission_amount' => 25, 'seller_net_amount' => 475, 'created_at' => now(), 'updated_at' => now()],
+            ['order_id' => 90, 'order_details_id' => 1, 'seller_id' => 1, 'commission_rule_id' => 3, 'commission_amount' => 60, 'seller_net_amount' => 440, 'created_at' => now(), 'updated_at' => now()],
+            ['order_id' => 90, 'order_details_id' => 2, 'seller_id' => 1, 'commission_rule_id' => 3, 'commission_amount' => 25, 'seller_net_amount' => 475, 'created_at' => now(), 'updated_at' => now()],
         ]);
 
         OrderManager::syncOrderCommissionFromLines(90);
@@ -337,7 +339,7 @@ class OperationalDefectsTest extends TestCase
     {
         return array_map(
             fn (string $path) => basename($path, '.php'),
-            glob(database_path('migrations/*.php')) ?: [],
+            [...glob(database_path('migrations/*.php')), ...glob(database_path('installation-tables/*.php'))],
         );
     }
 

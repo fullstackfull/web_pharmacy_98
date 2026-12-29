@@ -31,7 +31,7 @@ class StockDecrementTest extends TestCase
         Schema::dropIfExists('products');
         Schema::create('products', function (Blueprint $t) {
             $t->id();
-            $t->string('name')->nullable();
+            $t->string('name');
             $t->string('product_type')->default('physical');
             $t->integer('current_stock')->default(0);
             $t->integer('minimum_order_qty')->default(1);

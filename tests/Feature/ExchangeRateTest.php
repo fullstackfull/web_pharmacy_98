@@ -30,7 +30,7 @@ class ExchangeRateTest extends TestCase
         }
         Schema::create('currencies', function (Blueprint $t) {
             $t->id(); $t->string('name')->nullable(); $t->string('symbol')->nullable(); $t->string('code')->nullable();
-            $t->decimal('exchange_rate', 18, 6)->default(1); $t->boolean('status')->default(true); $t->timestamps();
+            $t->string('exchange_rate')->default(1); $t->boolean('status')->default(true); $t->timestamps();
         });
         Schema::create('exchange_rate_logs', function (Blueprint $t) {
             $t->id(); $t->unsignedBigInteger('currency_id'); $t->string('code')->nullable();

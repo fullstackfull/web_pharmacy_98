@@ -69,7 +69,7 @@ class POSFulfillmentTest extends TestCase
                 $table->string('zip')->nullable();
                 $table->string('phone')->nullable();
                 $table->string('country')->nullable();
-                $table->boolean('is_billing')->default(0);
+                $table->boolean('is_billing')->default(0)->nullable();
                 $table->boolean('is_guest')->default(0);
                 $table->timestamps();
             });

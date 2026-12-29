@@ -15,7 +15,7 @@ class VendorDashboardStatsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->svc = new VendorDashboardStatsService();
+        $this->svc = app(VendorDashboardStatsService::class);
 
         Schema::dropIfExists('orders');
         Schema::dropIfExists('products');
@@ -23,6 +23,7 @@ class VendorDashboardStatsTest extends TestCase
         Schema::create('orders', function (Blueprint $t) {
             $t->id();
             $t->unsignedBigInteger('seller_id')->nullable();
+            $t->string('seller_is')->nullable();
             $t->decimal('order_amount', 20, 6)->default(0);
             $t->timestamps();
         });
@@ -38,7 +39,7 @@ class VendorDashboardStatsTest extends TestCase
     private function order(int $sellerId, float $amount, string $createdAt): void
     {
         DB::table('orders')->insert([
-            'seller_id' => $sellerId, 'order_amount' => $amount,
+            'seller_id' => $sellerId, 'seller_is' => 'seller', 'order_amount' => $amount,
             'created_at' => $createdAt, 'updated_at' => $createdAt,
         ]);
     }

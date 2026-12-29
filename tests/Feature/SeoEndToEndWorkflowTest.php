@@ -179,7 +179,7 @@ class SeoEndToEndWorkflowTest extends TestCase
 
     public function test_slug_change_creates_a_redirect_that_resolves(): void
     {
-        (new SlugRedirectSuggester())->suggest('product', 'panadol-old', 'panadol-new');
+        app(SlugRedirectSuggester::class)->suggest('product', 'panadol-old', 'panadol-new');
 
         $rules = Redirect::where('is_active', true)->get()->toArray();
         $match = (new RedirectResolverService())->resolve('/product/panadol-old', $rules);

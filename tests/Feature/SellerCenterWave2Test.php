@@ -12,6 +12,7 @@ use App\Services\SellerCenter\Revenue;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 use Tests\Support\BuildsIssueSchema;
+use Tests\Support\BuildsTheTranslationsTable;
 use Tests\TestCase;
 
 /**
@@ -28,6 +29,7 @@ use Tests\TestCase;
 class SellerCenterWave2Test extends TestCase
 {
     use BuildsIssueSchema;
+    use BuildsTheTranslationsTable;
 
     private const SELLER = 1;
     private const RIVAL = 2;
@@ -53,14 +55,15 @@ class SellerCenterWave2Test extends TestCase
             $table->string('f_name')->nullable();
             $table->string('l_name')->nullable();
             $table->string('status', 20)->default('approved');
+            $table->timestamp('deleted_at')->nullable();
             $table->timestamps();
         });
         Schema::create('orders', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('seller_id')->nullable();
-            $table->string('seller_is', 20)->default('seller');
+            $table->string('seller_is', 20)->default('seller')->nullable();
             $table->string('order_status', 30)->default('pending');
-            $table->string('payment_method', 60)->nullable();
+            $table->string('payment_method', 60);
             $table->decimal('order_amount', 24, 3)->default(0);
             $table->timestamps();
         });
@@ -80,15 +83,15 @@ class SellerCenterWave2Test extends TestCase
             $table->string('added_by', 20)->default('seller');
             $table->unsignedBigInteger('user_id')->nullable();
             $table->string('product_type', 20)->default('physical');
-            $table->string('name')->nullable();
+            $table->string('name');
             $table->string('code')->nullable();
-            $table->text('details')->nullable();
+            $table->longText('details');
             $table->string('thumbnail')->nullable();
-            $table->text('images')->nullable();
-            $table->text('category_ids')->nullable();
+            $table->longText('images');
+            $table->string('category_ids');
             $table->unsignedBigInteger('brand_id')->nullable();
             $table->integer('status')->default(1);
-            $table->integer('request_status')->default(1);
+            $table->boolean('request_status')->default(1);
             $table->decimal('unit_price', 24, 3)->default(0);
             $table->integer('current_stock')->default(0);
             $table->timestamps();
@@ -98,6 +101,7 @@ class SellerCenterWave2Test extends TestCase
             ['id' => self::SELLER, 'f_name' => 'Owner', 'l_name' => 'One', 'status' => 'approved'],
             ['id' => self::RIVAL, 'f_name' => 'Rival', 'l_name' => 'Two', 'status' => 'approved'],
         ]);
+        $this->buildTheTranslationsTable();
     }
 
     private function product(array $attributes = []): Product
@@ -108,6 +112,9 @@ class SellerCenterWave2Test extends TestCase
             'user_id' => self::SELLER,
             'product_type' => 'physical',
             'name' => 'A product',
+            'details' => '',
+            'images' => '[]',
+            'category_ids' => '[]',
             'code' => 'SKU-' . uniqid(),
             'status' => 1,
             'request_status' => 1,
@@ -123,7 +130,7 @@ class SellerCenterWave2Test extends TestCase
         $order = new Order();
         $order->forceFill([
             'seller_id' => self::SELLER, 'seller_is' => 'seller',
-            'order_status' => 'delivered', 'order_amount' => $price * $qty - $discount,
+            'order_status' => 'delivered', 'payment_method' => 'cash_on_delivery', 'order_amount' => $price * $qty - $discount,
             'created_at' => $at ?? now(), 'updated_at' => now(),
         ])->save();
 
@@ -252,7 +259,7 @@ class SellerCenterWave2Test extends TestCase
         $order = new Order();
         $order->forceFill([
             'seller_id' => self::SELLER, 'seller_is' => 'seller',
-            'order_status' => 'processing', 'order_amount' => 100,
+            'order_status' => 'processing', 'payment_method' => 'cash_on_delivery', 'order_amount' => 100,
         ])->save();
 
         \Illuminate\Support\Facades\DB::table('order_details')->insert([
@@ -291,7 +298,7 @@ class SellerCenterWave2Test extends TestCase
     {
         $list = app(\App\Services\SellerCenter\Lists\ProductList::class);
 
-        $bare = $this->product(['name' => 'x', 'details' => null, 'thumbnail' => null, 'images' => '[]', 'code' => null, 'unit_price' => 0, 'category_ids' => null, 'brand_id' => null]);
+        $bare = $this->product(['name' => 'x', 'details' => '', 'thumbnail' => null, 'images' => '[]', 'code' => null, 'unit_price' => 0, 'category_ids' => '', 'brand_id' => null]);
         $complete = $this->product([
             'name' => 'A complete listing', 'details' => 'Full description', 'thumbnail' => 't.png',
             'images' => '["a.png","b.png"]', 'code' => 'SKU-1', 'unit_price' => 100,

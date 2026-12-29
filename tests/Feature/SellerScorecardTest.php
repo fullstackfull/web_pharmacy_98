@@ -29,14 +29,14 @@ class SellerScorecardTest extends TestCase
         }
 
         Schema::create('orders', function (Blueprint $t) {
-            $t->id(); $t->unsignedBigInteger('seller_id')->nullable(); $t->string('seller_is')->default('seller');
+            $t->id(); $t->unsignedBigInteger('seller_id')->nullable(); $t->string('seller_is')->default('seller')->nullable();
             $t->string('order_status')->default('pending'); $t->timestamps();
         });
         Schema::create('order_details', function (Blueprint $t) {
-            $t->id(); $t->unsignedBigInteger('seller_id')->nullable(); $t->integer('refund_request')->default(0); $t->timestamps();
+            $t->id(); $t->unsignedBigInteger('order_id')->nullable(); $t->unsignedBigInteger('seller_id')->nullable(); $t->integer('refund_request')->default(0); $t->timestamps();
         });
         Schema::create('products', function (Blueprint $t) {
-            $t->id(); $t->unsignedBigInteger('user_id')->nullable(); $t->timestamps();
+            $t->id(); $t->string('added_by')->nullable(); $t->unsignedBigInteger('user_id')->nullable(); $t->timestamps();
         });
         Schema::create('reviews', function (Blueprint $t) {
             $t->id(); $t->unsignedBigInteger('product_id'); $t->integer('rating')->default(5); $t->integer('status')->default(1); $t->timestamps();
@@ -139,11 +139,12 @@ class SellerScorecardTest extends TestCase
 
     public function test_it_computes_refund_rate_from_order_details(): void
     {
+        DB::table('orders')->insert([['id' => 1, 'seller_id' => 7, 'seller_is' => 'seller'], ['id' => 2, 'seller_id' => 9, 'seller_is' => 'seller']]);
         DB::table('order_details')->insert([
-            ['seller_id' => 7, 'refund_request' => 0],
-            ['seller_id' => 7, 'refund_request' => 0],
-            ['seller_id' => 7, 'refund_request' => 1],
-            ['seller_id' => 9, 'refund_request' => 1], // another seller, must not count
+            ['order_id' => 1, 'seller_id' => 7, 'refund_request' => 0],
+            ['order_id' => 1, 'seller_id' => 7, 'refund_request' => 0],
+            ['order_id' => 1, 'seller_id' => 7, 'refund_request' => 1],
+            ['order_id' => 2, 'seller_id' => 9, 'refund_request' => 1], // another seller, must not count
         ]);
 
         $card = $this->svc->scorecard(7);
@@ -155,7 +156,7 @@ class SellerScorecardTest extends TestCase
 
     public function test_it_attributes_reviews_to_a_seller_through_their_products(): void
     {
-        DB::table('products')->insert([['id' => 100, 'user_id' => 7], ['id' => 200, 'user_id' => 9]]);
+        DB::table('products')->insert([['id' => 100, 'added_by' => 'seller', 'user_id' => 7], ['id' => 200, 'added_by' => 'seller', 'user_id' => 9]]);
         DB::table('reviews')->insert([
             ['product_id' => 100, 'rating' => 4, 'status' => 1],
             ['product_id' => 100, 'rating' => 2, 'status' => 1],
@@ -171,7 +172,7 @@ class SellerScorecardTest extends TestCase
 
     public function test_it_counts_only_negative_moderation_events_as_strikes(): void
     {
-        DB::table('products')->insert([['id' => 100, 'user_id' => 7]]);
+        DB::table('products')->insert([['id' => 100, 'added_by' => 'seller', 'user_id' => 7]]);
         DB::table('product_moderation_events')->insert([
             ['product_id' => 100, 'action' => 'rejected'],
             ['product_id' => 100, 'action' => 'suspended'],

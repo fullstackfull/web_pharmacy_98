@@ -48,16 +48,17 @@ class SellerBulkOperationTest extends TestCase
             $table->string('f_name')->nullable();
             $table->string('l_name')->nullable();
             $table->string('status', 20)->default('approved');
-            $table->string('auth_token')->nullable();
+            $table->text('auth_token')->nullable();
+            $table->timestamp('deleted_at')->nullable();
             $table->timestamps();
         });
         Schema::create('products', function (Blueprint $table) {
             $table->id();
             $table->string('added_by', 20)->default('seller');
             $table->unsignedBigInteger('user_id')->nullable();
-            $table->string('name')->nullable();
+            $table->string('name');
             $table->decimal('unit_price', 24, 3)->default(0);
-            $table->decimal('discount', 24, 3)->default(0);
+            $table->string('discount')->default(0);
             $table->string('discount_type', 20)->default('flat');
             $table->integer('current_stock')->default(0);
             $table->text('variation')->nullable();
@@ -80,11 +81,11 @@ class SellerBulkOperationTest extends TestCase
         });
         Schema::create('translations', function (Blueprint $table) {
             $table->id();
-            $table->string('translationable_type')->nullable();
-            $table->unsignedBigInteger('translationable_id')->nullable();
-            $table->string('locale')->nullable();
+            $table->string('translationable_type');
+            $table->unsignedBigInteger('translationable_id');
+            $table->string('locale');
             $table->string('key')->nullable();
-            $table->text('value')->nullable();
+            $table->longText('value');
             $table->timestamps();
         });
         Schema::create('seller_staff', function (Blueprint $table) {
@@ -117,14 +118,14 @@ class SellerBulkOperationTest extends TestCase
         });
         Schema::create('restock_products', function (Blueprint $table) {
             $table->id();
-            $table->unsignedBigInteger('product_id');
+            $table->integer('product_id');
             $table->string('variant')->nullable();
             $table->timestamps();
         });
         Schema::create('restock_product_customers', function (Blueprint $table) {
             $table->id();
-            $table->unsignedBigInteger('restock_product_id');
-            $table->unsignedBigInteger('customer_id')->nullable();
+            $table->integer('restock_product_id');
+            $table->integer('customer_id')->nullable();
             $table->timestamps();
         });
 
@@ -136,7 +137,7 @@ class SellerBulkOperationTest extends TestCase
 
     private function product(array $attributes = []): Product
     {
-        return Product::forceCreate(array_merge([
+        $product = Product::forceCreate(array_merge([
             'added_by' => 'seller',
             'user_id' => 1,
             'name' => 'Widget',
@@ -146,6 +147,10 @@ class SellerBulkOperationTest extends TestCase
             'current_stock' => 10,
             'variation' => '[]',
         ], $attributes));
+        // The line of the stock it was listed with is not what these tests are about.
+        DB::table('stock_movements')->where('product_id', $product->id)->delete();
+
+        return $product;
     }
 
     private function owner(int $sellerId = 1): SellerPrincipal

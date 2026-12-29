@@ -6,6 +6,7 @@ use App\Models\PaymentRoutingRule;
 use App\Services\Marketplace\PaymentRoutingService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\BuildsTheSettingsTable;
 use Tests\TestCase;
 
 /**
@@ -17,11 +18,14 @@ use Tests\TestCase;
  */
 class PaymentRoutingTest extends TestCase
 {
+    use BuildsTheSettingsTable;
+
     private PaymentRoutingService $svc;
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->buildTheSettingsTable();
 
         Schema::dropIfExists('payment_routing_rules');
         Schema::create('payment_routing_rules', function (Blueprint $t) {

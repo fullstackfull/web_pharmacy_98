@@ -56,7 +56,7 @@ class BrandPageHeaderTest extends TestCase
         $hair = Category::create(['name' => 'Hair', 'slug' => 'hair', 'parent_id' => 0, 'position' => 0]);
 
         $product = fn (Brand $owner, Category $category, array $overrides = []) => Product::create(array_merge([
-            'name' => 'Item', 'brand_id' => $owner->id, 'category_id' => $category->id,
+            'name' => 'Item', 'details' => '', 'brand_id' => $owner->id, 'category_id' => $category->id,
             'added_by' => 'admin', 'product_type' => 'physical', 'status' => 1, 'request_status' => 1,
         ], $overrides));
 

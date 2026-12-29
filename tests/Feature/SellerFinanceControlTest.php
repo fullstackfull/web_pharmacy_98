@@ -54,6 +54,7 @@ class SellerFinanceControlTest extends TestCase
             $table->string('f_name')->nullable();
             $table->string('status', 20)->default('approved');
             $table->decimal('sales_commission_percentage', 8, 2)->nullable();
+            $table->timestamp('deleted_at')->nullable();
             $table->timestamps();
         });
         Schema::create('orders', function (Blueprint $table) {
@@ -90,6 +91,7 @@ class SellerFinanceControlTest extends TestCase
             $table->string('entry_type', 40);
             $table->decimal('debit', 24, 3)->default(0);
             $table->decimal('credit', 24, 3)->default(0);
+            $table->string('currency', 10)->nullable();
             $table->string('reference_type', 40)->nullable();
             $table->string('reference_id', 60)->nullable();
             $table->timestamps();
@@ -114,10 +116,10 @@ class SellerFinanceControlTest extends TestCase
             $table->id();
             $table->string('added_by', 20)->default('seller');
             $table->unsignedBigInteger('user_id')->nullable();
-            $table->string('name')->nullable();
-            $table->unsignedBigInteger('category_id')->nullable();
+            $table->string('name');
+            $table->string('category_id')->nullable();
             $table->decimal('unit_price', 24, 3)->default(0);
-            $table->decimal('discount', 24, 3)->default(0);
+            $table->string('discount')->default(0);
             $table->string('discount_type', 20)->default('flat');
             $table->timestamps();
         });

@@ -58,6 +58,7 @@ class BrandRegistryTest extends TestCase
             $table->string('f_name')->nullable();
             $table->string('l_name')->nullable();
             $table->string('status', 20)->default('approved');
+            $table->timestamp('deleted_at')->nullable();
             $table->timestamps();
         });
         Schema::create('brands', function (Blueprint $table) {
@@ -72,7 +73,7 @@ class BrandRegistryTest extends TestCase
             $table->string('added_by', 20)->default('seller');
             $table->unsignedBigInteger('user_id')->nullable();
             $table->unsignedBigInteger('brand_id')->nullable();
-            $table->string('name')->nullable();
+            $table->string('name');
             $table->timestamps();
         });
         Schema::create('audit_logs', function (Blueprint $table) {
@@ -83,15 +84,15 @@ class BrandRegistryTest extends TestCase
             $table->string('action', 60);
             $table->string('subject_type', 60)->nullable();
             $table->string('subject_id', 60)->nullable();
-            $table->text('before')->nullable();
-            $table->text('after')->nullable();
-            $table->text('context')->nullable();
+            $table->json('before')->nullable();
+            $table->json('after')->nullable();
+            $table->json('context')->nullable();
             $table->string('ip_address', 60)->nullable();
             $table->text('user_agent')->nullable();
             $table->timestamps();
         });
 
-        (require base_path('database/migrations/2026_09_13_000001_create_brand_claims_tables.php'))->up();
+        (require base_path('database/installation-tables/2026_09_13_000001_create_brand_claims_tables.php'))->up();
 
         Seller::insert([
             ['id' => self::SELLER, 'f_name' => 'Owner', 'status' => 'approved'],

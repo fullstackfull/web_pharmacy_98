@@ -45,11 +45,11 @@ class SellerInventoryTest extends TestCase
         });
         Schema::create('translations', function (Blueprint $table) {
             $table->id();
-            $table->string('translationable_type')->nullable();
-            $table->unsignedBigInteger('translationable_id')->nullable();
-            $table->string('locale')->nullable();
+            $table->string('translationable_type');
+            $table->unsignedBigInteger('translationable_id');
+            $table->string('locale');
             $table->string('key')->nullable();
-            $table->text('value')->nullable();
+            $table->longText('value');
             $table->timestamps();
         });
         Schema::create('sellers', function (Blueprint $table) {
@@ -57,16 +57,17 @@ class SellerInventoryTest extends TestCase
             $table->string('f_name')->nullable();
             $table->string('l_name')->nullable();
             $table->string('status', 20)->default('approved');
-            $table->string('auth_token')->nullable();
+            $table->text('auth_token')->nullable();
             // The seller's own reorder level, which decides what "running low" means for them.
-            $table->integer('stock_limit')->nullable();
+            $table->integer('stock_limit')->default(0);
+            $table->timestamp('deleted_at')->nullable();
             $table->timestamps();
         });
         Schema::create('products', function (Blueprint $table) {
             $table->id();
             $table->string('added_by', 20)->default('seller');
             $table->unsignedBigInteger('user_id')->nullable();
-            $table->string('name')->nullable();
+            $table->string('name');
             $table->decimal('unit_price', 24, 3)->default(0);
             $table->integer('current_stock')->default(0);
             $table->timestamps();
@@ -105,10 +106,14 @@ class SellerInventoryTest extends TestCase
 
     private function product(int $sellerId = 1, int $stock = 10): Product
     {
-        return Product::forceCreate([
+        $product = Product::forceCreate([
             'added_by' => 'seller', 'user_id' => $sellerId, 'name' => 'Widget',
             'unit_price' => 100, 'current_stock' => $stock,
         ]);
+        // The line of the stock it was listed with is not what these tests are about.
+        StockMovement::where('product_id', $product->id)->delete();
+
+        return $product;
     }
 
     /** @return array<string, string> */
