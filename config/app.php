@@ -14,7 +14,7 @@ return [
     */
 
     // The installer and every update write the name with the time behind it, which gives the cookies and the cache a new name. Readers see the name alone.
-    'name' => preg_replace(['/\d{10}$/', '/^6vall?ey$|^6vally$/i'], ['', 'AURA'], (string) env('APP_NAME', 'AURA')),
+    'name' => preg_replace(['/\d{10}$/', '/^6vall?ey$|^6vally$/i'], ['', \App\Services\Theme\AuraIdentity::NAME], (string) env('APP_NAME', \App\Services\Theme\AuraIdentity::NAME)),
 
     /*
     |--------------------------------------------------------------------------

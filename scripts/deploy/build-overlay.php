@@ -60,7 +60,7 @@ const OUTSIDE_TOP_LEVEL = ['Modules', 'public'];
  * repository, written by `graphify` for a reading session and committed so the next one need not rebuild it, and
  * `.graphifyignore` tells that tool what to leave out -- neither is reachable from any route, command or view.
  */
-const DEV_ONLY = ['tests/', 'docs/', '.github/', 'scripts/', '.claude/', 'graphify-out/', 'CLAUDE.md', '.gitignore', '.graphifyignore', '.env.example', 'phpunit.xml', 'phpunit.mysql.xml', 'README.md'];
+const DEV_ONLY = ['tests/', 'docs/', '.github/', 'scripts/', 'brand/', '.claude/', 'graphify-out/', 'CLAUDE.md', '.gitignore', '.graphifyignore', '.env.example', 'phpunit.xml', 'phpunit.mysql.xml', 'README.md'];
 const LANGUAGE_FILE = '#^resources/lang/[a-z_]+/new-messages\.php$#';
 const TOOLS = ['backup.sh', 'verify-backup.sh', 'restore-backup.sh', 'database-contents.sh', 'mysql-defaults.php', 'server-reading.php', 'export-structure.sh'];
 /** Which migrations passed on a copy, as the release records it. Written by a person after the report of `gcc:migrations:rehearse` was read. */

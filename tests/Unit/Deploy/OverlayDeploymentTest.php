@@ -353,6 +353,7 @@ class OverlayDeploymentTest extends TestCase
     {
         $this->commit([
             'docs/guide.md' => '# guide',
+            'brand/brand.json' => '{}',
             'tests/ThingTest.php' => "<?php\n",
             'CLAUDE.md' => '# rules',
             '.graphifyignore' => "public/assets/\n",

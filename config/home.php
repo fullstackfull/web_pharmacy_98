@@ -34,6 +34,6 @@ $known[$country] ?? throw new InvalidArgumentException("STORE_HOME_COUNTRY names
 | that shows 5,000 today is not to show 5,000.000 tomorrow. It is about writing alone. The smallest coin a sum is counted and charged in stays that of the currency,
 | and a country that trades in a currency of its own is always written with the decimals of that currency.
 */
-$isWrittenAsTyped = filter_var(env('STORE_WRITES_DECIMALS_AS_TYPED', false), FILTER_VALIDATE_BOOLEAN);
+$isWrittenAsTyped = filter_var(env('STORE_WRITES_DECIMALS_AS_TYPED', true), FILTER_VALIDATE_BOOLEAN);
 
 return ['country' => $country, 'writes_decimals_as_typed' => $isWrittenAsTyped, ...$known[$country]];

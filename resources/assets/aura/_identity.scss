@@ -1,0 +1,7 @@
+// Who this shop is. Written by scripts/brand/apply.php from brand/brand.json: change that file, never this one.
+$arabic: "Alexandria"; $arabic-file: "alexandria"; $arabic-stand-in: 110%;
+$latin: "Jost"; $latin-file: "jost"; $latin-stand-in: 98%;
+// What sets the Arabic letters to the measure the look was drawn in; null says nothing.
+$arabic-size: 92%; $arabic-ascent: 77.8%; $arabic-descent: 30.9%; $arabic-gap: 21.7%;
+// How wide the whole logo and the small sign are to their height; how wide the whole logo stands at least; how tall it, or the sign, stands at the head of the site.
+$logo-shape: 1.996; $sign-shape: 1.802; $logo-at-least: 120px; $head-height: 68px;

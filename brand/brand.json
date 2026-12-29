@@ -1,0 +1,203 @@
+{
+    "what_this_is": "The brand of this shop, written once. The website, the two panels, the letters and the papers are drawn from it by scripts/brand/apply.php; the two apps by the same tool in their own repositories. Change it here and run the tool.",
+    "key": "syria",
+    "name": {
+        "ar": "سوريا كوزمتكس",
+        "en": "SY Cosmetics",
+        "short": "SY"
+    },
+    "domain": "pharmacysyria.com",
+    "colours": {
+        "violet": "#7B3FE4",
+        "blue": "#26ABF2",
+        "magenta": "#BF23CD",
+        "ink": "#14082E",
+        "lilac": "#F7F5FD",
+        "white": "#FFFFFF",
+        "night": "#2E2350",
+        "tile_deep": "#451986",
+        "tile_light": "#B79BE8"
+    },
+    "fonts": {
+        "ar": {
+            "name": "Alexandria",
+            "in_arabic": "الإسكندرية",
+            "id": "alexandria",
+            "file": "alexandria",
+            "static": "Alexandria",
+            "stand_in": "110%",
+            "measure": {
+                "size-adjust": "92%",
+                "ascent-override": "77.8%",
+                "descent-override": "30.9%",
+                "line-gap-override": "21.7%"
+            }
+        },
+        "en": {
+            "name": "Jost",
+            "in_arabic": "يوست",
+            "id": "jost",
+            "file": "jost",
+            "stand_in": "98%"
+        }
+    },
+    "logos": {
+        "on_light": {
+            "file": "logo/on-light.svg",
+            "picture": "logo/on-light.png",
+            "width": 240,
+            "height": 120.27
+        },
+        "on_dark": {
+            "file": "logo/on-dark.svg",
+            "picture": "logo/on-dark.png",
+            "width": 240,
+            "height": 103.4
+        },
+        "sign_on_light": {
+            "file": "logo/sign-on-light.svg",
+            "picture": "logo/sign-on-light.png",
+            "width": 80,
+            "height": 44.4
+        },
+        "sign_on_dark": {
+            "file": "logo/sign-on-dark.svg",
+            "picture": "logo/sign-on-dark.png",
+            "width": 80,
+            "height": 43.99
+        }
+    },
+    "header": {
+        "use": "logo",
+        "height": 68
+    },
+    "least": {
+        "logo": 120,
+        "sign": 40
+    },
+    "launch": {
+        "ground": "#1A0940"
+    },
+    "roles": {
+        "light": {
+            "primary": "#7B3FE4",
+            "on_primary": "#FFFFFF",
+            "accent": "#26ABF2",
+            "on_accent": "#14082E",
+            "background": "#F7F5FD",
+            "surface": "#FFFFFF",
+            "surface_alt": "#F0EAFC",
+            "text": "#14082E",
+            "muted_text": "#5E5479",
+            "border": "#DED5F2",
+            "highlight": "#E07BEA",
+            "success": "#14694F",
+            "warning": "#8A5200",
+            "error": "#B0243F",
+            "glass_tint": "#FFFFFF"
+        },
+        "dark": {
+            "primary": "#B79BE8",
+            "on_primary": "#14082E",
+            "accent": "#26ABF2",
+            "on_accent": "#14082E",
+            "background": "#14082E",
+            "surface": "#211443",
+            "surface_alt": "#2E2350",
+            "text": "#F7F5FD",
+            "muted_text": "#BFB3DE",
+            "border": "#473A73",
+            "highlight": "#E9A2F1",
+            "success": "#86D8B4",
+            "warning": "#F0C070",
+            "error": "#FFB0BC",
+            "glass_tint": "#1B0D3A"
+        }
+    },
+    "charts": {
+        "day": [
+            "#7B3FE4",
+            "#1583C0",
+            "#B97A10",
+            "#1E8E6E",
+            "#DD05C8",
+            "#CF4668"
+        ],
+        "night": [
+            "#9469ED",
+            "#40A5D9",
+            "#BD8A39",
+            "#1FA98D",
+            "#CC52D4",
+            "#CE6E74"
+        ]
+    },
+    "families": {
+        "leaf": {
+            "row": [
+                "#14082E",
+                "#2E2350",
+                "#451986",
+                "#7B3FE4",
+                "#B79BE8",
+                "#E0D3F7",
+                "#F7F5FD"
+            ]
+        },
+        "sand": {
+            "row": [
+                "#071E33",
+                "#0F4C7D",
+                "#1778B8",
+                "#26ABF2",
+                "#A3DAFA",
+                "#E8F6FE"
+            ]
+        },
+        "paper": {
+            "row": [
+                "#BDB1DA",
+                "#DED5F2",
+                "#EFE9FB",
+                "#F7F5FD",
+                "#FFFFFF"
+            ]
+        },
+        "bloom": {
+            "row": [
+                "#33063A",
+                "#6B1078",
+                "#BF23CD",
+                "#E07BEA",
+                "#F8DCFB"
+            ]
+        },
+        "mark": {
+            "row": [
+                "#08281F",
+                "#14694F",
+                "#2A9A78",
+                "#82D3B5",
+                "#DCF2EA"
+            ]
+        },
+        "warn": {
+            "row": [
+                "#2E1C05",
+                "#764506",
+                "#B0772B",
+                "#E9A93F",
+                "#FAE9CC"
+            ]
+        },
+        "loss": {
+            "row": [
+                "#3D0A16",
+                "#8F1A34",
+                "#BE3A52",
+                "#F0A0AE",
+                "#FBE1E5"
+            ]
+        }
+    }
+}
