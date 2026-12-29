@@ -4,8 +4,12 @@ namespace App\Http\Controllers\Admin\Payment;
 
 use App\Contracts\Repositories\OfflinePaymentMethodRepositoryInterface;
 use App\Http\Controllers\BaseController;
+use App\Http\Middleware\ScopeGatewaySettingsToStaffCountries;
 use App\Http\Requests\Admin\OfflinePaymentMethodRequest;
+use App\Models\OfflinePaymentMethod;
 use App\Services\OfflinePaymentMethodService;
+use App\Services\Payments\WaysToPayInEachMarket;
+use App\Services\Storefront\MarketOfASettingsRow;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
@@ -25,6 +29,10 @@ class OfflinePaymentMethodController extends BaseController
         private readonly OfflinePaymentMethodService             $offlinePaymentMethodService,
     )
     {
+        // D2-08: a gateway's configuration is ONE row for the whole installation, so reading or rewriting it is not an act of one
+        // market. An employee the country scopes restrict is answered like for a page that does not exist rather than being handed the
+        // secret key every market takes card payments with. Inert while `gcc.staff.gateway_settings.scoped` is off.
+        $this->middleware(ScopeGatewaySettingsToStaffCountries::class);
     }
 
     /**
@@ -40,7 +48,18 @@ class OfflinePaymentMethodController extends BaseController
             filters: ['status' => $request['status']],
             dataLimit: 10,
         );
-        return view('admin-views.third-party.offline-payment-method.index', compact('methods'));
+        $isOpen = getWebConfig(name: 'offline_payment');
+
+        return view('admin-views.third-party.offline-payment-method.index', [
+            'methods' => $methods,
+            'howMany' => [
+                'all' => OfflinePaymentMethod::query()->count(),
+                'active' => OfflinePaymentMethod::query()->where('status', 1)->count(),
+                'inactive' => OfflinePaymentMethod::query()->where('status', 0)->count(),
+            ],
+            'waysToPay' => app(WaysToPayInEachMarket::class)->seenBy(admin: auth('admin')->user()),
+            'isOpenToCustomers' => (int) (is_array($isOpen) ? $isOpen['status'] ?? 0 : $isOpen) === 1,
+        ]);
     }
 
     /**
@@ -76,7 +95,7 @@ class OfflinePaymentMethodController extends BaseController
             methodName: $request['method_name'],
             methodFields: $methodFields,
             methodInformation: $methodInformation, addOrUpdate: 'add'
-        ));
+        ) + app(MarketOfASettingsRow::class)->attributesFrom(request: $request, table: 'offline_payment_methods'));
 
         updateSetupGuideCacheKey(key: 'offline_payment_setup', panel: 'admin');
         return response()->json([
@@ -140,7 +159,7 @@ class OfflinePaymentMethodController extends BaseController
     {
         $method = $this->offlinePaymentMethodRepo->getFirstWhere(params: ['id' => $request['id']]);
         if ($method) {
-            $this->offlinePaymentMethodRepo->update(id: $method['id'], data: ['status' => $method['status'] == 1 ? 0 : 1]);
+            $this->offlinePaymentMethodRepo->update(id: $method['id'], data: ['status' => $request->boolean('status') ? 1 : 0]);
             updateSetupGuideCacheKey(key: 'offline_payment_setup', panel: 'admin');
             return response()->json([
                 'success_status' => 1,

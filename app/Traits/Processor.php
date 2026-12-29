@@ -3,10 +3,15 @@
 namespace App\Traits;
 
 use App\Models\Order;
+use App\Services\Payments\PaymentReturnsToItsStorefront;
 use App\Models\Setting;
+use App\Services\Settings\StoredCredentials;
+use App\Utils\PlainFileName;
+use App\Utils\StoredFileExtension;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\Redirector;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\App;
@@ -62,20 +67,21 @@ trait  Processor
             return new Setting();
         }
 
-        return (isset($config)) ? $config : null;
+        return app(StoredCredentials::class)->row(row: $config);
     }
 
+    /** Stores an uploaded raster image; a value that is not an uploaded image (a path or an address the request names) is no image, and the old one stays. */
     public function file_uploader(string $dir, string $format, $image = null, $old_image = null)
     {
-        if ($image == null) return $old_image ?? 'def.png';
+        if (!$image instanceof UploadedFile || !StoredFileExtension::isRasterImage(image: $image)) return $old_image ?? 'def.png';
 
-        if (isset($old_image)) Storage::disk('public')->delete($dir . $old_image);
+        if (PlainFileName::isPlain($old_image)) Storage::disk('public')->delete($dir . $old_image);
 
         $imageName = Carbon::now()->toDateString() . "-" . uniqid() . "." . $format;
         if (!Storage::disk('public')->exists($dir)) {
             Storage::disk('public')->makeDirectory($dir);
         }
-        Storage::disk('public')->put($dir . $imageName, file_get_contents($image));
+        Storage::disk('public')->put($dir . $imageName, $image->get());
 
         return $imageName;
     }
@@ -89,13 +95,25 @@ trait  Processor
             $getNewUser = ($additionalData['new_customer_id'] != 0) ? 1 : 0;
         }
 
-        $orderIds = Order::where(['transaction_ref' => $payment_info['transaction_id']])->get()->pluck('id')->toArray();
+        // A payment that did not go through has no reference, and an order without one is not its order.
+        $orderIds = blank($payment_info['transaction_id'])
+            ? []
+            : Order::where(['transaction_ref' => $payment_info['transaction_id']])->get()->pluck('id')->toArray();
         $encodedOrderIds = base64_encode(json_encode($orderIds));
 
         $token_string = 'payment_method=' . $payment_info->payment_method . '&&transaction_reference=' . $payment_info->transaction_id;
         if (in_array($payment_info->payment_platform, ['web', 'app']) && $payment_info['external_redirect_link'] != null) {
             return redirect($payment_info['external_redirect_link'] . '?flag=' . $payment_flag . '&&token=' . base64_encode($token_string) . '&&new_user=' . $getNewUser . '&&order_ids=' . $encodedOrderIds);
         }
-        return redirect()->route('payment-' . $payment_flag, ['token' => base64_encode($token_string), 'new_user' => $getNewUser, 'order_ids' => $encodedOrderIds]);
+        /*
+         * The customer lands in the storefront they PAID in (D2-14). The storefront comes from the payment's own
+         * record and never from this request: the gateway's return carries nothing about the shop, and the browser
+         * following it may be a new session. Empty while the form is `unchanged`, which is how it ships, so this is
+         * the URL it has always been. `App\Services\Payments\PaymentReturnsToItsStorefront` says why only one of
+         * the two URL forms is built.
+         */
+        $storefront = app(PaymentReturnsToItsStorefront::class)->parametersFor(payment: $payment_info);
+
+        return redirect()->route('payment-' . $payment_flag, $storefront + ['token' => base64_encode($token_string), 'new_user' => $getNewUser, 'order_ids' => $encodedOrderIds]);
     }
 }

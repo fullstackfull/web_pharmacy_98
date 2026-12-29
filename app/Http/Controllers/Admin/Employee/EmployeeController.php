@@ -4,12 +4,15 @@ namespace App\Http\Controllers\Admin\Employee;
 
 use App\Contracts\Repositories\AdminRepositoryInterface;
 use App\Contracts\Repositories\AdminRoleRepositoryInterface;
-use App\Enums\WebConfigKey;
+use App\Enums\PagedList;
 use App\Exports\EmployeeListExport;
 use App\Http\Controllers\BaseController;
 use App\Http\Requests\Admin\AdminAddRequest;
 use App\Http\Requests\Admin\AdminUpdateRequest;
 use App\Services\AdminService;
+use App\Services\Staff\DoorsOfTheRoles;
+use App\Services\Staff\SensitiveAdminAction;
+use App\Services\Staff\StaffByMarket;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -26,6 +29,9 @@ class EmployeeController extends BaseController
     public function __construct(
         private readonly AdminRepositoryInterface $adminRepo,
         private readonly AdminRoleRepositoryInterface $adminRoleRepo,
+        private readonly SensitiveAdminAction $sensitive,
+        private readonly DoorsOfTheRoles $doors,
+        private readonly StaffByMarket $whereabouts,
     )
     {
     }
@@ -42,11 +48,18 @@ class EmployeeController extends BaseController
         $employees = $this->adminRepo->getEmployeeListWhere(
             orderBy:['id'=>'desc'],
             searchValue: requestString('searchValue') ?: null,
-            filters:['admin_role_id' => $request['admin_role_id'] ?? 'all'] ,
+            filters:['admin_role_id' => $request['admin_role_id'] ?? 'all', 'market' => requestString('market') ?: null],
             relations: ['role'],
-            dataLimit:getWebConfig(name: WebConfigKey::PAGINATION_LIMIT)
+            dataLimit:PagedList::sizeOrTheShopsDefault()
         );
-        return view('admin-views.employee.list', compact('employees','employee_roles'));
+        return view('admin-views.employee.list', [
+            'employees' => $employees,
+            'employee_roles' => $employee_roles,
+            'people' => $this->doors->people(),
+            'markets' => $this->whereabouts->markets(),
+            'everywhere' => $this->whereabouts->everywhere(),
+            'marketsOf' => $this->whereabouts->of(employees: $employees->items()),
+        ]);
     }
 
     public function getAddView(): View
@@ -57,16 +70,16 @@ class EmployeeController extends BaseController
 
     public function add(AdminAddRequest $request, AdminService $adminService): RedirectResponse
     {
-        if ($request['role_id'] == 1) {
-            ToastMagic::warning(translate('access_denied'));
-            return back();
+        $roleId = $adminService->assignableRoleId(roleId: $request['role_id']);
+        if ($roleId === null) {
+            return $this->refuse(request: $request);
         }
 
         $data = [
             'name' => $request['name'],
             'phone' => $request['phone'],
             'email' => $request['email'],
-            'admin_role_id' => $request['role_id'],
+            'admin_role_id' => $roleId,
             'identify_type' => $request['identify_type'],
             'identify_number' => $request['identify_number'],
             'identify_image' => $adminService->getIdentityImages(request: $request),
@@ -77,7 +90,7 @@ class EmployeeController extends BaseController
             'updated_at' => now(),
         ];
 
-        $this->adminRepo->add(data: $data);
+        $this->sensitive->perform(fn () => $this->adminRepo->add(data: $data));
         ToastMagic::success(translate('employee_added_successfully'));
         return redirect()->route('admin.employee.list');
     }
@@ -86,7 +99,7 @@ class EmployeeController extends BaseController
     {
         $employees = $this->adminRepo->getEmployeeListWhere(
             searchValue: requestString('searchValue') ?: null,
-            filters: ['admin_role_id' => $request['role']],
+            filters: ['admin_role_id' => $request['role'], 'market' => requestString('market') ?: null],
             relations: ['role'],
             dataLimit: 'all');
         $active = $employees->where('status',1)->count();
@@ -108,26 +121,40 @@ class EmployeeController extends BaseController
         return Excel::download(new EmployeeListExport($data), 'Employees.xlsx');
     }
 
-    public function getView(Request $request): View
+    public function getView(Request $request, AdminService $adminService): View|RedirectResponse|JsonResponse
     {
         $employee = $this->adminRepo->getFirstWhere(params:['id' => $request['id']], relations:['role']);
-        return view('admin-views.employee.view', compact('employee'));
+        if (!$employee) {
+            ToastMagic::warning(translate('no_employee_found'));
+            return redirect()->route('admin.employee.list');
+        }
+        if ($this->isOutOfReach(employee: $employee, adminService: $adminService)) {
+            return $this->refuse(request: $request);
+        }
+        return view('admin-views.employee.view', ['employee' => $employee, 'markets' => $this->whereabouts->of(employees: [$employee])[$employee->id], 'rolesByMarket' => $this->whereabouts->rolesOf(employee: $employee)]);
     }
 
-    public function getUpdateView($id): View
+    public function getUpdateView(Request $request, $id, AdminService $adminService): View|RedirectResponse|JsonResponse
     {
         $employee = $this->adminRepo->getFirstWhere(params:['id' => $id]);
+        if (!$employee) {
+            ToastMagic::warning(translate('no_employee_found'));
+            return redirect()->route('admin.employee.list');
+        }
+        if ($this->isOutOfReach(employee: $employee, adminService: $adminService)) {
+            return $this->refuse(request: $request);
+        }
         $adminRoles = $this->adminRoleRepo->getEmployeeRoleList(dataLimit: 'all');
-        return view('admin-views.employee.edit', compact('adminRoles', 'employee'));
+        return view('admin-views.employee.edit', ['adminRoles' => $adminRoles, 'employee' => $employee, 'markets' => $this->whereabouts->of(employees: [$employee])[$employee->id]]);
     }
 
     public function update(AdminUpdateRequest $request, AdminService $adminService): RedirectResponse
     {
-        if ($request['role_id'] == 1) {
-            ToastMagic::warning(translate('access_denied'));
-            return back();
-        }
+        $roleId = $adminService->assignableRoleId(roleId: $request['role_id']);
         $employee = $this->adminRepo->getFirstWhere(params:['id' => $request['id']]);
+        if ($roleId === null || $this->isOutOfReach(employee: $employee, adminService: $adminService)) {
+            return $this->refuse(request: $request);
+        }
         $identity_image = [];
         if ($request->file('identity_image')) {
             $identity_image = $adminService->getIdentityImages(request: $request, oldImages: $employee);
@@ -137,7 +164,7 @@ class EmployeeController extends BaseController
             'name' => $request['name'],
             'phone' => $request['phone'],
             'email' => $request['email'],
-            'admin_role_id' => $request['role_id'],
+            'admin_role_id' => $roleId,
             'password' => $request['password'] ? bcrypt($request['password']) : $employee['password'],
             'image' => $request->file('image') ? $adminService->getProceedImage(request:$request, oldImage:$employee['image']) : $employee['image'],
             'identify_image' => $request->file('identity_image') ? $identity_image : $employee['identify_image'],
@@ -146,14 +173,17 @@ class EmployeeController extends BaseController
             'updated_at' => now(),
         ];
 
-        $this->adminRepo->update(id:$request['id'], data: $data);
+        $this->sensitive->perform(fn () => $this->adminRepo->update(id: $request['id'], data: $data));
         ToastMagic::success(translate('employee_updated_successfully'));
         return redirect()->route('admin.employee.list');
     }
 
-    public function updateStatus(Request $request): RedirectResponse|JsonResponse
+    public function updateStatus(Request $request, AdminService $adminService): RedirectResponse|JsonResponse
     {
-        $this->adminRepo->update(id:$request['id'], data:['status'=> $request->get('status', 0)]);
+        if ($this->isOutOfReach(employee: $this->adminRepo->getFirstWhere(params: ['id' => $request['id']]), adminService: $adminService)) {
+            return $this->refuse(request: $request);
+        }
+        $this->sensitive->perform(fn () => $this->adminRepo->update(id: $request['id'], data: ['status' => $request->get('status', 0)]));
         if($request->ajax()) {
             return response()->json([
                 'status' => 'success',
@@ -162,5 +192,20 @@ class EmployeeController extends BaseController
         }
         ToastMagic::success(translate('Employee_Status_Updated_Successfully'));
         return back();
+    }
+
+    private function isOutOfReach(?object $employee, AdminService $adminService): bool
+    {
+        return $adminService->isOutOfReachOfStaffManagement(target: $employee, asker: auth('admin')->user());
+    }
+
+    private function refuse(Request $request): RedirectResponse|JsonResponse
+    {
+        if ($request->ajax()) {
+            return response()->json(data: ['status' => 'error', 'message' => translate('access_Denied')], status: 403);
+        }
+        ToastMagic::warning(translate('access_Denied'));
+
+        return redirect()->route('admin.employee.list');
     }
 }

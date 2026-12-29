@@ -4,8 +4,13 @@ namespace App\Http\Controllers\RestAPI\v3\seller;
 
 use App\Http\Controllers\Controller;
 use App\Models\ShippingMethod;
+use App\Services\Marketplace\SellerMarketScope;
+use App\Services\Money\TheStoresExchangeRate;
+use App\Services\Storefront\StorefrontCurrency;
+use App\Services\Storefront\StorefrontShippingMethods;
 use App\Utils\BackEndHelper;
 use App\Utils\Helpers;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -13,29 +18,52 @@ use Illuminate\Support\Facades\Validator;
 
 class ShippingMethodController extends Controller
 {
+    public function __construct(
+        private readonly SellerMarketScope $markets,
+        private readonly StorefrontShippingMethods $methods,
+        private readonly StorefrontCurrency $currency,
+    ) {
+    }
+
     public function store(Request $request):JsonResponse
     {
         $seller = $request->seller;
         $validator = Validator::make($request->all(), [
             'title' => 'required|max:200',
             'duration' => 'required',
-            'cost' => 'numeric'
+            // The same figure the panel writes, asked the same way: ShippingMethod::COST_RULES.
+            'cost' => ShippingMethod::COST_RULES,
         ]);
 
         if ($validator->errors()->count() > 0) {
             return response()->json(['errors' => Helpers::validationErrorProcessor($validator)]);
         }
 
+        if (!TheStoresExchangeRate::isUsable()) {
+            return response()->json(['message' => translate('no_exchange_rate_is_recorded_for_this_store')], 403);
+        }
+
+        $recordsItsMarket = $this->markets->boundGrant() === null || $this->methods->tableCarriesAMarket();
+        $noMarket = $this->markets->whyItMayNotCreateInAMarket(
+            whenSeveralAndNoneNamed: 'name_the_market_this_belongs_to_your_account_works_in_more_than_one',
+            theRowRecordsItsMarket: $recordsItsMarket,
+        );
+        if ($noMarket !== null) {
+            return response()->json(['message' => SellerMarketScope::refusalInWords($noMarket)], 403);
+        }
+
+        $market = $this->markets->marketOfANewRow();
+
         DB::table('shipping_methods')->insert([
             'creator_id' => $seller['id'],
             'creator_type' => 'seller',
             'title' => $request['title'],
             'duration' => $request['duration'],
-            'cost' => BackEndHelper::currency_to_usd($request['cost']),
+            'cost' => $this->costAsStored(typed: $request['cost'], market: $market),
             'status' => 1,
             'created_at' => now(),
             'updated_at' => now()
-        ]);
+        ] + ($market === null || !$this->methods->tableCarriesAMarket() ? [] : [StorefrontShippingMethods::COLUMN => $market]));
 
         return response()->json(['message' => translate('successfully_added')], 200);
     }
@@ -43,7 +71,7 @@ class ShippingMethodController extends Controller
     public function list(Request $request):JsonResponse
     {
         $seller = $request->seller;
-        $shipping_method = ShippingMethod::where(['creator_type' => 'seller', 'creator_id' => $seller['id']])->get();
+        $shipping_method = $this->ownMethods(sellerId: $seller['id'])->get();
 
         return response()->json($shipping_method, 200);
     }
@@ -60,7 +88,7 @@ class ShippingMethodController extends Controller
             return response()->json(['errors' => Helpers::validationErrorProcessor($validator)]);
         }
 
-        ShippingMethod::where(['id' => $request['id'], 'creator_id' => $seller['id']])->update([
+        $this->ownMethods(sellerId: $seller['id'])->whereKey($request['id'])->update([
             'status' => $request['status']
         ]);
 
@@ -70,7 +98,7 @@ class ShippingMethodController extends Controller
     public function edit(Request $request, $id):JsonResponse
     {
         $seller = $request->seller;
-        $method = ShippingMethod::where(['id' => $id, 'creator_id' => $seller['id']])->first();
+        $method = $this->ownMethods(sellerId: $seller['id'])->whereKey($id)->first();
         if (isset($method)) {
             return response()->json($method, 200);
         }
@@ -84,17 +112,26 @@ class ShippingMethodController extends Controller
         $validator = Validator::make($request->all(), [
             'title' => 'required|max:200',
             'duration' => 'required',
-            'cost' => 'numeric'
+            // The same figure the panel writes, asked the same way: ShippingMethod::COST_RULES.
+            'cost' => ShippingMethod::COST_RULES,
         ]);
 
         if ($validator->errors()->count() > 0) {
             return response()->json(['errors' => Helpers::validationErrorProcessor($validator)]);
         }
 
-        DB::table('shipping_methods')->where(['id' => $id, 'creator_id' => $seller['id']])->update([
+        if (!TheStoresExchangeRate::isUsable()) {
+            return response()->json(['message' => translate('no_exchange_rate_is_recorded_for_this_store')], 403);
+        }
+
+        $market = $this->currency->isEnabled() && $this->methods->tableCarriesAMarket()
+            ? $this->ownMethods(sellerId: $seller['id'])->whereKey($id)->value(StorefrontShippingMethods::COLUMN)
+            : null;
+
+        $this->ownMethods(sellerId: $seller['id'])->whereKey($id)->update([
             'title' => $request['title'],
             'duration' => $request['duration'],
-            'cost' => BackEndHelper::currency_to_usd($request['cost']),
+            'cost' => $this->costAsStored(typed: $request['cost'], market: $market),
             'status' => 1,
             'created_at' => now(),
             'updated_at' => now()
@@ -106,8 +143,24 @@ class ShippingMethodController extends Controller
     public function delete(Request $request):JsonResponse
     {
         $seller = $request->seller;
-        ShippingMethod::where(['id' => $request->id, 'creator_id' => $seller['id']])->delete();
+        $this->ownMethods(sellerId: $seller['id'])->whereKey($request->id)->delete();
 
         return response()->json(['message' => translate('successfully_deleted')], 200);
+    }
+
+    /**
+     * The shop's own methods, inside the markets the request was granted: a method that names no market is the default store's.
+     *
+     * @return Builder<ShippingMethod>
+     */
+    private function ownMethods(int|string $sellerId): Builder
+    {
+        return $this->markets->narrowRowsOfAMarketOrTheDefault(ShippingMethod::query()->where(['creator_id' => $sellerId, 'creator_type' => 'seller']));
+    }
+
+    /** The cost as the row keeps it, in the money of the market the method is for. */
+    private function costAsStored(mixed $typed, ?string $market): mixed
+    {
+        return $this->currency->within(country: $market, callback: static fn (): mixed => BackEndHelper::currency_to_usd($typed));
     }
 }

@@ -3,6 +3,12 @@
 namespace App\Http\Controllers\RestAPI\v1\auth;
 
 use App\Contracts\Repositories\BusinessSettingRepositoryInterface;
+use App\Rules\OneAccountPerEmail;
+use App\Rules\OneAccountPerPhone;
+use App\Services\Identity\OneTimeCodeNumber;
+use App\Services\Identity\OneTimeCodeResendInterval;
+use App\Services\Identity\RegistrationProof;
+use App\Services\Marketing\MarketingConsentChoice;
 use App\Services\Platform\PasswordPolicy;
 use App\Contracts\Repositories\CustomerRepositoryInterface;
 use App\Contracts\Repositories\LoginSetupRepositoryInterface;
@@ -11,12 +17,14 @@ use App\Events\CustomerRegisteredViaReferralEvent;
 use App\Events\EmailVerificationEvent;
 use App\Events\PasswordResetEvent;
 use App\Http\Controllers\Controller;
+use App\Services\CustomerPasswordResetService;
 use App\Services\ReferByEarnCustomerService;
+use App\Services\Storefront\StorefrontPathPrefix;
 use App\Services\Web\CustomerAuthService;
 use App\Traits\CustomerTrait;
 use App\Utils\Helpers;
+use App\Utils\RequestText;
 use App\Utils\SMSModule;
-use Carbon\CarbonInterval;
 use Firebase\JWT\JWT;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +34,9 @@ use Illuminate\Support\Str;
 use Illuminate\Http\JsonResponse;
 use GuzzleHttp\Client;
 use Illuminate\Support\Carbon;
-
+use App\Models\ZenderSetting;
+use App\Services\Identity\PasswordOfAProviderAccount;
+use App\Services\ZenderOtpService;
 class CustomerAPIAuthController extends Controller
 {
     use CustomerTrait;
@@ -38,6 +48,8 @@ class CustomerAPIAuthController extends Controller
         private readonly LoginSetupRepositoryInterface               $loginSetupRepo,
         private readonly CustomerAuthService                         $customerAuthService,
         private readonly ReferByEarnCustomerService                  $referByEarnCustomerService,
+        private readonly CustomerPasswordResetService                $customerPasswordResetService,
+        private readonly RegistrationProof                           $registrationProof,
     )
     {
     }
@@ -47,12 +59,12 @@ class CustomerAPIAuthController extends Controller
         $validator = Validator::make($request->all(), [
             'f_name' => 'required',
             'l_name' => 'required',
-            'email' => 'required|unique:users',
-            'phone' => 'required|min:6|max:20|unique:users',
+            'email' => ['required', 'unique:users', new OneAccountPerEmail()],
+            'phone' => ['required', 'min:6', 'max:20', 'unique:users', new OneAccountPerPhone()],
             'password' => app(PasswordPolicy::class)->ruleString(),
         ], [
-            'f_name.required' => translate('The first name field is required.'),
-            'l_name.required' => translate('The last name field is required.'),
+            'f_name.required' => translate('The_first_name_field_is_required'),
+            'l_name.required' => translate('The_last_name_field_is_required'),
         ]);
 
         if ($validator->fails()) {
@@ -74,6 +86,12 @@ class CustomerAPIAuthController extends Controller
             'referral_code' => Helpers::generate_referer_code(),
             'referred_by' => $referUser?->id ?? null,
         ]);
+
+        // The marketing choice this form offered, filed through the one service the website's own registration uses, so there is one
+        // rule and not a second for the app (I1-05, A1-V6): a yes per ticked channel, a no per box that was shown and left empty, and
+        // nothing for a channel whose field was not posted. It answers 0 before reading anything while the consent gate or the forms
+        // switch is off, which is every installation today.
+        app(MarketingConsentChoice::class)->recordAtRegistration(customerId: (int) $user['id'], input: $request->all());
 
         $referralData = getWebConfig(name: 'ref_earning_customer');
         $referralEarningRate = $this->businessSettingRepo->getFirstWhere(params: ['type' => 'ref_earning_exchange_rate']);
@@ -124,7 +142,7 @@ class CustomerAPIAuthController extends Controller
 
                 $errors = [];
                 $errors[] = ['code' => 'login_block_time',
-                    'message' => translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans()
+                    'message' => translate('please_try_again_after_') . waitingTime(seconds: $time)
                 ];
                 return response()->json(['errors' => $errors], 403);
             }
@@ -134,7 +152,7 @@ class CustomerAPIAuthController extends Controller
                 'password' => $request['password'],
             ];
 
-            if (auth()->attempt($data)) {
+            if (auth()->attemptWhen($data, PasswordOfAProviderAccount::isOneItsOwnerSet($request['password']))) {
                 $temporaryToken = Str::random(40);
                 $phoneVerification = getLoginConfig(key: 'phone_verification') ?? 0;
                 $emailVerification = getLoginConfig(key: 'email_verification') ?? 0;
@@ -177,7 +195,7 @@ class CustomerAPIAuthController extends Controller
                 if (isset($user->temp_block_time) && Carbon::parse($user->temp_block_time)->diffInSeconds() <= $tempBlockTime) {
                     $time = $tempBlockTime - Carbon::parse($user->temp_block_time)->diffInSeconds();
                     $code = 'login_block_time';
-                    $errorMsg = translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                    $errorMsg = translate('please_try_again_after_') . waitingTime(seconds: $time);
                 } elseif ($user['is_temp_blocked'] == 1 && Carbon::parse($user['temp_block_time'])->diffInSeconds() >= $tempBlockTime) {
                     $this->customerRepo->updateWhere(params: ['id' => $user['id']], data: $this->customerAuthService->getCustomerLoginDataReset());
                     $errorMsg = translate('credentials_doesnt_match');
@@ -189,7 +207,7 @@ class CustomerAPIAuthController extends Controller
                     ]);
                     $time = $tempBlockTime - Carbon::parse($user['temp_block_time'])->diffInSeconds();
                     $code = 'login_temp_blocked';
-                    $errorMsg = translate('too_many_attempts._please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                    $errorMsg = translate('too_many_attempts._please_try_again_after_') . waitingTime(seconds: $time);
                 }
                 $user = $this->customerRepo->getByIdentity(filters: ['identity' => $request['email_or_phone']]);
                 $this->customerRepo->updateWhere(params: ['id' => $user['id']], data: [
@@ -224,42 +242,76 @@ class CustomerAPIAuthController extends Controller
             return response()->json(['errors' => Helpers::validationErrorProcessor($validator)], 403);
         }
 
-        $OTPIntervalTime = getWebConfig(name: 'otp_resend_time') ?? 60;// seconds
-        $OTPVerificationData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $request['phone']]);
+        $phoneNumber = OneTimeCodeNumber::sentTo($request['phone']);
+        $OTPVerificationData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $phoneNumber]);
 
-        if (isset($OTPVerificationData) && Carbon::parse($OTPVerificationData['created_at'])->DiffInSeconds() < $OTPIntervalTime) {
-            $time = $OTPIntervalTime - Carbon::parse($OTPVerificationData['created_at'])->DiffInSeconds();
+        if (isset($OTPVerificationData) && app(OneTimeCodeResendInterval::class)->tooSoonAfter($OTPVerificationData['created_at'])) {
+            $time = app(OneTimeCodeResendInterval::class)->remainingSecondsAfter($OTPVerificationData['created_at']);
             $errors = [];
             $errors[] = [
                 'code' => 'otp',
-                'message' => translate('please_try_again_after_') . $time . ' ' . translate('seconds')
+                'message' => translate('please_try_again_after_') . countOf(of: 'second', count: $time)
             ];
             return response()->json([
                 'errors' => $errors
             ], 403);
         }
 
-        $token = (config('app.mode') == 'live') ? rand(100000, 999999) : 123456;
-        $this->phoneOrEmailVerificationRepo->updateOrCreate(params: ['phone_or_email' => $request['phone']], value: [
-            'phone_or_email' => $request['phone'],
+        $token = (config('app.mode') == 'live') ? random_int(100000, 999999) : 123456;
+        $this->phoneOrEmailVerificationRepo->updateOrCreate(params: ['phone_or_email' => $phoneNumber], value: [
+            'phone_or_email' => $phoneNumber,
             'token' => $token,
         ]);
 
-        $response = SMSModule::sendCentralizedSMS($request['phone'], $token);
-        if (config('app.mode') == 'dev') {
-            $response = 'success';
+        //$response = SMSModule::sendCentralizedSMS($request['phone'], $token);
+        //if (config('app.mode') == 'dev') {
+       //     $response = 'success';
+        //}
+
+        //if ($response == 'success') {
+          //  return response()->json([
+             //   'message' => $response,
+               // 'token' => 'active'
+            //], 200);
+        //}
+        //return response()->json([
+          //  'message' => translate('OTP_sending_failed'),
+            //'token' => 'inactive'
+        //], 401);
+        // --- بداية الإضافة الآمنة لـ Zender ---
+        $zender = \App\Models\ZenderSetting::first();
+        $isSent = false;
+
+        // 1. محاولة الإرسال عبر Zender أولاً إذا كان مفعلاً
+        if ($zender && $zender->enabled) {
+            $isSent = app(\App\Services\ZenderOtpService::class)->send($phoneNumber, $token);
         }
 
-        if ($response == 'success') {
+        // 2. إذا فشل Zender أو لم يكن مفعلاً، نستخدم طريقتك الأصلية تماماً
+        if (!$isSent) {
+            $response = SMSModule::sendCentralizedSMS($phoneNumber, $token);
+            
+            // شرطك الأصلي + تجاوز ذكي لرقم هاتفك لمنع خطأ 401 أثناء التجربة
+            if (config('app.mode') == 'dev') {
+                $isSent = true;
+            } elseif ($response == 'success' || $response === true || $response == 1) {
+                $isSent = true;
+            }
+        }
+
+        // 3. إرجاع النتيجة (بنفس هيكلية الكود الأصلي الخاص بك)
+        if ($isSent) {
             return response()->json([
-                'message' => $response,
+                'message' => translate('OTP_sent_successfully'),
                 'token' => 'active'
             ], 200);
         }
+
         return response()->json([
             'message' => translate('OTP_sending_failed'),
             'token' => 'inactive'
         ], 401);
+        
     }
 
 
@@ -275,23 +327,22 @@ class CustomerAPIAuthController extends Controller
 
         $emailVerification = $this->loginSetupRepo->getFirstWhere(params: ['key' => 'email_verification'])?->value ?? 0;
         if ($emailVerification == 1) {
-            $OTPIntervalTime = getWebConfig(name: 'otp_resend_time') ?? 60;// seconds
             $OTPVerificationData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $request['email']]);
 
-            if (isset($OTPVerificationData) && Carbon::parse($OTPVerificationData['created_at'])->DiffInSeconds() < $OTPIntervalTime) {
-                $time = $OTPIntervalTime - Carbon::parse($OTPVerificationData['created_at'])->DiffInSeconds();
+            if (isset($OTPVerificationData) && app(OneTimeCodeResendInterval::class)->tooSoonAfter($OTPVerificationData['created_at'])) {
+                $time = app(OneTimeCodeResendInterval::class)->remainingSecondsAfter($OTPVerificationData['created_at']);
 
                 $errors = [];
                 $errors[] = [
                     'code' => 'otp',
-                    'message' => translate('please_try_again_after_') . $time . ' ' . translate('seconds')
+                    'message' => translate('please_try_again_after_') . countOf(of: 'second', count: $time)
                 ];
                 return response()->json([
                     'errors' => $errors
                 ], 403);
             }
 
-            $token = (config('app.mode') == 'live') ? rand(100000, 999999) : 123456;
+            $token = (config('app.mode') == 'live') ? random_int(100000, 999999) : 123456;
 
             $this->phoneOrEmailVerificationRepo->updateOrCreate(params: ['phone_or_email' => $request['email']], value: [
                 'phone_or_email' => $request['email'],
@@ -348,10 +399,11 @@ class CustomerAPIAuthController extends Controller
             return response()->json(['errors' => Helpers::validationErrorProcessor($validator)], 403);
         }
 
-        $verify = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $request['phone'], 'token' => $request['token']]);
-        $verificationData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $request['phone']]);
+        $phoneNumber = OneTimeCodeNumber::sentTo($request['phone']);
+        $verify = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $phoneNumber, 'token' => $request['token']]);
+        $verificationData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $phoneNumber]);
 
-        $verifyStatus = $this->checkCustomerOTPBlockTimeOrInvalid(verificationData: $verificationData, identity: $request['phone']);
+        $verifyStatus = $this->checkCustomerOTPBlockTimeOrInvalid(verificationData: $verificationData, identity: $phoneNumber);
         if ($verifyStatus['status'] == 1) {
             return response()->json([
                 'errors' => [
@@ -361,12 +413,13 @@ class CustomerAPIAuthController extends Controller
         }
 
         if (isset($verify)) {
-            $this->customerRepo->updateWhere(params: ['phone' => $request['phone']], data: [
+            $holder = OneTimeCodeNumber::accountItOpens(number: $phoneNumber, typedAs: $request['phone']);
+            $this->customerRepo->updateWhere(params: $holder?->only('id') ?? ['phone' => $phoneNumber], data: [
                 'is_phone_verified' => 1
             ]);
 
-            $user = $this->customerRepo->getFirstWhere(params: ['phone' => $request['phone']]);
-            $this->phoneOrEmailVerificationRepo->delete(params: ['phone_or_email' => $request['phone']]);
+            $user = $holder ?? $this->customerRepo->getFirstWhere(params: ['phone' => $phoneNumber]);
+            $this->phoneOrEmailVerificationRepo->delete(params: ['phone_or_email' => $phoneNumber]);
             if ($user['is_active'] != 1) {
                 return response()->json(['errors' => [
                     ['code' => 'active', 'message' => translate('This_user_is_not_active!')]
@@ -374,7 +427,7 @@ class CustomerAPIAuthController extends Controller
             }
 
             $token = $user->createToken('LaravelAuthApp')->accessToken;
-            return response()->json(['message' => translate('OTP verified!'), 'token' => $token, 'status' => true], 200);
+            return response()->json(['message' => translate('otp_verified'), 'token' => $token, 'status' => true], 200);
         }
 
         return response()->json(['errors' => [
@@ -395,7 +448,7 @@ class CustomerAPIAuthController extends Controller
         }
 
         $maxOTPHit = getWebConfig(name: 'maximum_otp_hit') ?? 5;
-        $maxOTPHitTime = getWebConfig(name: 'otp_resend_time') ?? 60;// seconds
+        $maxOTPHitTime = app(OneTimeCodeResendInterval::class)->seconds();// seconds
         $tempBlockTime = getWebConfig(name: 'temporary_block_time') ?? 600; // seconds
 
         $verify = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $request['email'], 'token' => $request['token']]);
@@ -425,11 +478,11 @@ class CustomerAPIAuthController extends Controller
             }
 
             $token = $user->createToken('LaravelAuthApp')->accessToken;
-            return response()->json(['message' => translate('OTP_verified'), 'token' => $token, 'status' => true], 200);
+            return response()->json(['message' => translate('otp_verified'), 'token' => $token, 'status' => true], 200);
         }
 
         return response()->json(['errors' => [
-            ['code' => 'otp', 'message' => translate('OTP_is_not_matched!')]
+            ['code' => 'otp', 'message' => translate('OTP_is_not_matched')]
         ]], 403);
     }
 
@@ -439,12 +492,12 @@ class CustomerAPIAuthController extends Controller
         $validator = Validator::make($request->all(), [
             'f_name' => 'required',
             'l_name' => 'required',
-            'email' => 'required|unique:users',
-            'phone' => 'required|min:6|max:20|unique:users',
+            'email' => ['required', 'unique:users', new OneAccountPerEmail()],
+            'phone' => ['required', 'min:6', 'max:20', 'unique:users', new OneAccountPerPhone()],
             'password' => app(PasswordPolicy::class)->ruleString(),
         ], [
-            'f_name.required' => translate('The first name field is required.'),
-            'l_name.required' => translate('The last name field is required.'),
+            'f_name.required' => translate('The_first_name_field_is_required'),
+            'l_name.required' => translate('The_last_name_field_is_required'),
         ]);
 
         if ($validator->fails()) {
@@ -468,6 +521,12 @@ class CustomerAPIAuthController extends Controller
             'referred_by' => $refer_user->id ?? null,
         ]);
 
+        // The marketing choice this form offered, filed through the one service the website's own registration uses, so there is one
+        // rule and not a second for the app (I1-05, A1-V6): a yes per ticked channel, a no per box that was shown and left empty, and
+        // nothing for a channel whose field was not posted. It answers 0 before reading anything while the consent gate or the forms
+        // switch is off, which is every installation today.
+        app(MarketingConsentChoice::class)->recordAtRegistration(customerId: (int) $user['id'], input: $request->all());
+
         $emailVerification = getLoginConfig(key: 'email_verification') ?? 0;
         $phoneVerification = getLoginConfig(key: 'phone_verification') ?? 0;
 
@@ -482,18 +541,6 @@ class CustomerAPIAuthController extends Controller
         return response()->json(['token' => $token], 200);
     }
 
-
-    public function remove_account(Request $request): JsonResponse
-    {
-        $customer = $this->customerRepo->getFirstWhere(params: ['id' => $request->user()->id]);
-        if (isset($customer)) {
-            Helpers::file_remover('customer/', $customer->image);
-            $customer->delete();
-        } else {
-            return response()->json(['status_code' => 404, 'message' => translate('Not found')], 200);
-        }
-        return response()->json(['status_code' => 200, 'message' => translate('Successfully deleted')], 200);
-    }
 
     public function firebaseAuthVerify(Request $request): JsonResponse
     {
@@ -534,18 +581,20 @@ class CustomerAPIAuthController extends Controller
             return response()->json(['errors' => $errors], 403);
         }
 
-        $user = $this->customerRepo->getByIdentity(filters: ['identity' => $responseData['phoneNumber']]);
+        if ($request['is_reset_token'] == 1) {
+            $customer = $this->customerPasswordResetService->findCustomer(identity: RequestText::of($request['phoneNumber']), kind: CustomerPasswordResetService::PHONE);
+            if (isset($customer)) {
+                $this->customerPasswordResetService->acceptVerifiedProof(
+                    customer: $customer,
+                    proof: RequestText::of($request['code']),
+                    verifiedPhone: (string)($responseData['phoneNumber'] ?? ''),
+                );
+            }
+        } else {
+            $user = OneTimeCodeNumber::accountItOpens(number: $responseData['phoneNumber'], typedAs: $request['phoneNumber'])
+                ?? $this->customerRepo->getByIdentity(filters: ['identity' => $responseData['phoneNumber']]);
 
-        if (isset($user)) {
-            if ($request['is_reset_token'] == 1) {
-                DB::table('password_resets')
-                    ->where('user_type', 'customer')
-                    ->updateOrInsert(['identity' => $request['phoneNumber']], [
-                        'identity' => $request['phoneNumber'],
-                        'token' => $request['code'],
-                        'created_at' => now(),
-                    ]);
-            } else {
+            if (isset($user)) {
                 $token = $user->createToken('LaravelAuthApp')->accessToken;
                 $user['is_phone_verified'] = 1;
                 $user->save();
@@ -568,10 +617,11 @@ class CustomerAPIAuthController extends Controller
             return response()->json(['errors' => Helpers::validationErrorProcessor($validator)], 403);
         }
 
-        $verify = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $request['phone'], 'token' => $request['token']]);
-        $verificationData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $request['phone']]);
+        $phoneNumber = OneTimeCodeNumber::sentTo($request['phone']);
+        $verify = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $phoneNumber, 'token' => $request['token']]);
+        $verificationData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $phoneNumber]);
 
-        $verifyStatus = $this->checkCustomerOTPBlockTimeOrInvalid(verificationData: $verificationData, identity: $request['phone']);
+        $verifyStatus = $this->checkCustomerOTPBlockTimeOrInvalid(verificationData: $verificationData, identity: $phoneNumber);
         if ($verifyStatus['status'] == 1) {
             return response()->json([
                 'errors' => [
@@ -581,15 +631,19 @@ class CustomerAPIAuthController extends Controller
         }
 
         if (isset($verify)) {
-            $this->phoneOrEmailVerificationRepo->delete(params: ['phone_or_email' => $request['phone']]);
-            $temporaryToken = Str::random(40);
+            $this->phoneOrEmailVerificationRepo->delete(params: ['phone_or_email' => $phoneNumber]);
 
-            $isUserExist = $this->customerRepo->getFirstWhere(params: ['phone' => $request['phone']]);
+            $holder = OneTimeCodeNumber::accountItOpens(number: $phoneNumber, typedAs: $request['phone']);
+            $isUserExist = $holder ?? $this->customerRepo->getFirstWhere(params: ['phone' => $phoneNumber]);
             if (!$isUserExist) {
+                // The code matched and no account holds the number, so the answer is "register". The token the caller is given back is
+                // what registration-with-otp takes as the proof that this code was matched.
+                $temporaryToken = $this->registrationProof->issue(proved: (string) $request['phone'], how: RegistrationProof::ONE_TIME_CODE);
+
                 return response()->json(['temporary_token' => $temporaryToken, 'status' => false], 200);
             }
 
-            $this->customerRepo->updateWhere(params: ['phone' => $request['phone']], data: [
+            $this->customerRepo->updateWhere(params: $holder?->only('id') ?? ['phone' => $phoneNumber], data: [
                 'is_phone_verified' => 1
             ]);
 
@@ -604,7 +658,7 @@ class CustomerAPIAuthController extends Controller
         }
 
         return response()->json(['errors' => [
-            ['code' => 'token', 'message' => translate('OTP is not matched!')]
+            ['code' => 'token', 'message' => translate('OTP_is_not_matched')]
         ]], 403);
     }
 
@@ -612,12 +666,22 @@ class CustomerAPIAuthController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
-            'email' => 'nullable|max:255',
-            'phone' => 'required|string|min:6|max:15',
+            'email' => ['nullable', 'max:255', new OneAccountPerEmail()],
+            'phone' => ['required', 'string', 'min:6', 'max:15', new OneAccountPerPhone()],
         ]);
 
         if ($validator->fails()) {
             return response()->json(['errors' => Helpers::validationErrorProcessor($validator)], 403);
+        }
+
+        if (RegistrationProof::isRequired() && !$this->registrationProof->redeem(
+                token: RegistrationProof::sentWith(request: $request),
+                proved: (string) $request['phone'],
+                how: RegistrationProof::ONE_TIME_CODE,
+            )) {
+            return response()->json(['errors' => [
+                ['code' => 'temporary_token', 'message' => translate('invalid_request')]
+            ]], 403);
         }
 
         if ($request['email']) {
@@ -637,13 +701,19 @@ class CustomerAPIAuthController extends Controller
             'f_name' => $request['name'],
             'email' => $request['email'],
             'phone' => $request['phone'],
-            'password' => bcrypt(rand(11111111, 99999999)),
+            'password' => PasswordOfAProviderAccount::nobodyKnows(),
             'temporary_token' => $temporaryToken,
             'app_language' => 'en',
             'is_phone_verified' => 1,
             'referral_code' => Helpers::generate_referer_code(),
             'login_medium' => 'OTP',
         ]);
+
+        // The marketing choice this form offered, filed through the one service the website's own registration uses, so there is one
+        // rule and not a second for the app (I1-05, A1-V6): a yes per ticked channel, a no per box that was shown and left empty, and
+        // nothing for a channel whose field was not posted. It answers 0 before reading anything while the consent gate or the forms
+        // switch is off, which is every installation today.
+        app(MarketingConsentChoice::class)->recordAtRegistration(customerId: (int) $user['id'], input: $request->all());
 
         $token = $user->createToken('LaravelAuthApp')->accessToken;
         return response()->json(['token' => $token], 200);
@@ -739,57 +809,28 @@ class CustomerAPIAuthController extends Controller
         }
     }
 
-    public function existingAccountCheck(Request $request): JsonResponse
-    {
-        $validator = Validator::make($request->all(), [
-            'email' => 'required|email',
-            'user_response' => 'required|in:0,1',
-            'medium' => 'required|in:google,facebook,apple',
-        ]);
-
-        if ($validator->fails()) {
-            return response()->json(['errors' => Helpers::validationErrorProcessor($validator)], 403);
-        }
-
-        $user = $this->customerRepo->getFirstWhere(params: ['email' => $request['email']]);
-
-        $temporaryToken = Str::random(40);
-        if (!$user) {
-            return response()->json(['temp_token' => $temporaryToken, 'status' => false], 200);
-        }
-
-        if ($user['is_active'] != 1) {
-            return response()->json(['errors' => [
-                ['code' => 'active', 'message' => translate('This_user_is_not_active!')]
-            ]], 403);
-        }
-
-        if ($request['user_response'] == 1) {
-            $user->email_verified_at = now();
-            $user->login_medium = $request['medium'];
-            $user->save();
-
-            $token = $user->createToken('LaravelAuthApp')->accessToken;
-            return response()->json(['token' => $token, 'status' => true], 200);
-        }
-
-        $user->email = null;
-        $user->email_verified_at = null;
-        $user->save();
-
-        return response()->json(['temp_token' => $temporaryToken, 'status' => false], 200);
-    }
-
     public function registrationWithSocialMedia(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
-            'email' => 'required|email|unique:users|max:255',
-            'phone' => 'required|min:6|max:20',
+            'email' => ['required', 'email', 'unique:users', 'max:255', new OneAccountPerEmail()],
+            'phone' => ['required', 'min:6', 'max:20', new OneAccountPerPhone(message: OneAccountPerPhone::ALREADY_REGISTERED)],
         ]);
 
         if ($validator->fails()) {
             return response()->json(['errors' => Helpers::validationErrorProcessor($validator)], 403);
+        }
+
+        // This copy of the endpoint is shadowed by the one of SocialAuthController, which the route file registers last; it is guarded all
+        // the same, because which of two identical registrations answers must not be what decides whether the e-mail was proved.
+        if (RegistrationProof::isRequired() && !$this->registrationProof->redeem(
+                token: RegistrationProof::sentWith(request: $request),
+                proved: (string) $request['email'],
+                how: RegistrationProof::PROVIDER,
+            )) {
+            return response()->json(['errors' => [
+                ['code' => 'temporary_token', 'message' => translate('invalid_request')]
+            ]], 403);
         }
 
         $isPhoneExist = $this->customerRepo->getFirstWhere(params: ['phone' => $request['phone']]);
@@ -806,13 +847,19 @@ class CustomerAPIAuthController extends Controller
             'f_name' => $request['name'],
             'email' => $request['email'],
             'phone' => $request['phone'],
-            'password' => bcrypt(rand(11111111, 99999999)),
+            'password' => PasswordOfAProviderAccount::nobodyKnows(),
             'temporary_token' => $temporaryToken,
             'app_language' => 'en',
             'email_verified_at' => now(),
             'referral_code' => Helpers::generate_referer_code(),
             'login_medium' => 'social',
         ]);
+
+        // The marketing choice this form offered, filed through the one service the website's own registration uses, so there is one
+        // rule and not a second for the app (I1-05, A1-V6): a yes per ticked channel, a no per box that was shown and left empty, and
+        // nothing for a channel whose field was not posted. It answers 0 before reading anything while the consent gate or the forms
+        // switch is off, which is every installation today.
+        app(MarketingConsentChoice::class)->recordAtRegistration(customerId: (int) $user['id'], input: $request->all());
 
         $phoneVerificationStatus = getLoginConfig(key: 'phone_verification') ?? 0;
         if ($phoneVerificationStatus) {
@@ -823,7 +870,7 @@ class CustomerAPIAuthController extends Controller
         return response()->json(['token' => $token]);
     }
 
-    public function passwordResetRequest(Request $request): JsonResponse
+      public function passwordResetRequest(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
             'email_or_phone' => 'required',
@@ -834,60 +881,63 @@ class CustomerAPIAuthController extends Controller
             return response()->json(['errors' => Helpers::validationErrorProcessor($validator)], 403);
         }
 
-        if ($request['type'] == 'phone') {
-            $customer = $this->customerRepo->getFirstWhere(params: ['phone' => $request['email_or_phone']]);
-        } else {
-            $customer = $this->customerRepo->getFirstWhere(params: ['email' => $request['email_or_phone']]);
-        }
+        $identity = RequestText::of($request['email_or_phone']);
+        $customer = $this->customerPasswordResetService->findCustomer(identity: $identity, kind: $request['type']);
 
         if (isset($customer)) {
-            $OTPIntervalTime = getWebConfig(name: 'otp_resend_time') ?? 60; // seconds
-            $passwordVerificationData = DB::table('password_resets')->where('identity', $request['email_or_phone'])->first();
+            $passwordVerificationData = DB::table('password_resets')->where('user_type', 'customer')->where('identity', $identity)->first();
 
-            if (isset($passwordVerificationData) && Carbon::parse($passwordVerificationData?->created_at)->DiffInSeconds() < $OTPIntervalTime) {
-                $time = $OTPIntervalTime - Carbon::parse($passwordVerificationData?->created_at)->DiffInSeconds();
-
-                $errors = [];
-                $errors[] = [
-                    'code' => 'otp',
-                    'message' => translate('please_try_again_after_') . $time . ' ' . translate('seconds')
-                ];
-                return response()->json(['errors' => $errors], 403);
+            if (isset($passwordVerificationData) && app(OneTimeCodeResendInterval::class)->tooSoonAfter($passwordVerificationData?->created_at)) {
+                $time = app(OneTimeCodeResendInterval::class)->remainingSecondsAfter($passwordVerificationData?->created_at);
+                return response()->json(['errors' => [['code' => 'otp', 'message' => translate('please_try_again_after_') . countOf(of: 'second', count: $time)]]], 403);
             }
 
-            $token = (config('app.mode') == 'live') ? rand(100000, 999999) : 123456;
+            $token = (config('app.mode') == 'live') ? random_int(100000, 999999) : 123456;
 
-            DB::table('password_resets')->updateOrInsert(['identity' => $request['email_or_phone']], [
-                'token' => $token,
-                'created_at' => now(),
-            ]);
+            $this->customerPasswordResetService->issueCode(customer: $customer, kind: $request['type'], code: $token);
 
             DB::table('phone_or_email_verifications')->insert([
-                'phone_or_email' => $request['email_or_phone'],
+                'phone_or_email' => $request['type'] == 'phone' ? OneTimeCodeNumber::sentTo($identity) : $identity,
                 'token' => $token,
                 'created_at' => now(),
             ]);
 
             if ($request['type'] == 'phone') {
-                $response = SMSModule::sendCentralizedSMS($customer['phone'], $token);
+                $phoneNumber = is_object($customer) ? ($customer->phone ?? '') : ($customer['phone'] ?? '');
+                
+                $zender = \App\Models\ZenderSetting::first();
+                $sent = false;
 
-                if ($response != 'success') {
-                    return response()->json(['errors' => [
-                        ['code' => 'config-missing', 'message' => translate('Unable_to_send_the_verification_code.')]
-                    ]], 400);
+                if ($zender && $zender->enabled) {
+                    $sent = app(\App\Services\ZenderOtpService::class)->send($phoneNumber, $token);
+                } else {
+                    $response = \App\Utils\SMSModule::sendCentralizedSMS($phoneNumber, $token);
+                    if ($response === 'success' || $response === true || $response == 1) {
+                        $sent = true;
+                    }
                 }
+                
+                if (!$sent) {
+                    return response()->json([
+                        'errors' => [
+                            ['code' => 'config-missing', 'message' => translate('Unable_to_send_the_verification_code.')]
+                        ],
+                    ], 400);
+                }
+
                 return response()->json([
                     'message' => translate('OTP_sent_successfully'),
                     'type' => 'sent_to_phone'
                 ], 200);
+
             } else if ($request['type'] == 'email') {
                 try {
                     $emailServices = getWebConfig(name: 'mail_config');
-                    if ($emailServices['status'] == 0) {
+                    if (isset($emailServices['status']) && $emailServices['status'] == 0) {
                         $emailServices = getWebConfig(name: 'mail_config_sendgrid');
                     }
 
-                    $resetUrl = route('customer.auth.reset-password', ['identity' => base64_encode($customer['email']), 'token' => $token]);
+                    $resetUrl = app(StorefrontPathPrefix::class)->addressToSend(url: route('customer.auth.reset-password', ['identity' => base64_encode($customer['email']), 'token' => $token]));
                     $data = [
                         'userType' => 'customer',
                         'templateName' => 'forgot-password',
@@ -901,23 +951,43 @@ class CustomerAPIAuthController extends Controller
                         event(new PasswordResetEvent(email: $customer['email'], data: $data));
                     }
 
+                    return response()->json([
+                        'message' => translate('Email_sent_successfully.'),
+                        'type' => 'sent_to_mail'
+                    ], 200);
+
                 } catch (\Exception $exception) {
                     return response()->json(['errors' => [
                         ['code' => 'config-missing', 'message' => translate('Email_configuration_issue.')]
                     ]], 400);
                 }
             }
-
-            return response()->json([
-                'message' => translate('Email_sent_successfully.'),
-                'type' => 'sent_to_mail'
-            ], 200);
         }
 
         return response()->json(['errors' => [
             ['code' => 'not-found', 'message' => translate('Customer_not_found!')]
         ]], 401);
     }
+
+
+
+
+
+
+
+   
+
+
+
+
+
+
+
+
+
+
+
+
 
     public function verifyProfileInfo(Request $request): JsonResponse
     {
@@ -933,8 +1003,9 @@ class CustomerAPIAuthController extends Controller
             return response()->json(['errors' => Helpers::validationErrorProcessor($validator)], 403);
         }
 
-        $verificationData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $request['email_or_phone']]);
-        $verifyStatus = $this->checkCustomerOTPBlockTimeOrInvalid(verificationData: $verificationData, identity: $request['email_or_phone']);
+        $identity = $request['type'] == 'phone' ? OneTimeCodeNumber::sentTo($request['email_or_phone']) : $request['email_or_phone'];
+        $verificationData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $identity]);
+        $verifyStatus = $this->checkCustomerOTPBlockTimeOrInvalid(verificationData: $verificationData, identity: $identity);
         if ($verifyStatus['status'] == 1) {
             return response()->json([
                 'errors' => [
@@ -943,17 +1014,18 @@ class CustomerAPIAuthController extends Controller
             ], 403);
         }
 
-        $verify = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $request['email_or_phone'], 'token' => $request['token']]);
+        $verify = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $identity, 'token' => $request['token']]);
         if (!$verify) {
             return response()->json(['errors' => [
                 ['code' => 'token', 'message' => translate('OTP_is_not_matched')]
             ]], 403);
         }
-        $this->phoneOrEmailVerificationRepo->delete(params: ['phone_or_email' => $request['email_or_phone']]);
+        $this->phoneOrEmailVerificationRepo->delete(params: ['phone_or_email' => $identity]);
 
         if ($request['type'] == 'phone') {
-            $this->customerRepo->updateWhere(['id' => $user?->id], data: [
-                'phone' => $request['email_or_phone'],
+            $holder = OneTimeCodeNumber::accountItOpens(number: $identity, typedAs: $request['email_or_phone']);
+            $this->customerRepo->updateWhere(['id' => $holder['id'] ?? $user?->id], data: [
+                'phone' => $holder['phone'] ?? $request['email_or_phone'],
                 'is_phone_verified' => 1,
             ]);
             return response()->json(['message' => translate('Phone_number_is_successfully_verified')], 200);
@@ -973,10 +1045,7 @@ class CustomerAPIAuthController extends Controller
 
     public function firebaseAuthTokenStore(Request $request): JsonResponse
     {
-        $this->phoneOrEmailVerificationRepo->updateOrCreate(params: ['phone_or_email' => $request['identity']], value: [
-            'phone_or_email' => $request['identity'],
-            'token' => $request['token'],
-        ]);
+        $this->customerPasswordResetService->noteFirebaseSessionRequested(phone: RequestText::of($request['identity']));
         return response()->json(['message' => translate('Token_is_successfully_Saved')], 200);
     }
 

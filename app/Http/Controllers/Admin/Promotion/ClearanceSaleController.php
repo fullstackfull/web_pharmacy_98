@@ -7,12 +7,14 @@ use App\Contracts\Repositories\SeoMetaInfoRepositoryInterface;
 use App\Contracts\Repositories\StockClearanceProductRepositoryInterface;
 use App\Contracts\Repositories\StockClearanceSetupRepositoryInterface;
 use App\Http\Controllers\BaseController;
+use App\Http\Middleware\ScopePromotionsToStaffCountries;
 use App\Http\Requests\Admin\ClearanceSaleSEOSetupRequest;
 use App\Http\Requests\Admin\ClearanceSaleSetupRequest;
 use App\Services\ClearanceSaleService;
 use App\Services\ProductService;
 use App\Services\SeoMetaInfoService;
 use App\Services\StockClearanceProductService;
+use App\Services\Storefront\ClearanceSaleMarkets;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
@@ -34,9 +36,13 @@ class ClearanceSaleController extends BaseController
         private readonly StockClearanceProductService             $stockClearanceProductService,
         private readonly ProductService                           $productService,
         private readonly SeoMetaInfoService                       $seoMetaInfoService,
-        private readonly SeoMetaInfoRepositoryInterface           $seoMetaInfoRepo
+        private readonly SeoMetaInfoRepositoryInterface           $seoMetaInfoRepo,
+        private readonly ClearanceSaleMarkets                     $clearanceSaleMarkets,
     )
     {
+        // Slice 4 of the staff country scopes (GCC-14c): a restricted employee reaches only the products of their own countries
+        // on these screens -- the pickers, the lists, the counters and every write that names a product. Inert while the switch is off.
+        $this->middleware(ScopePromotionsToStaffCountries::class);
     }
 
     public function index(?Request $request, ?string $type = null): View|Collection|LengthAwarePaginator|null|callable|RedirectResponse
@@ -48,7 +54,7 @@ class ClearanceSaleController extends BaseController
             filters: ['added_by' => 'in_house'],
             whereNotIn: ['id' => $clearanceProductIds],
             relations: ['brand', 'category', 'seller.shop'],
-            dataLimit: 'all');
+            dataLimit: 20);
 
         $inhouseShop = $this->getInHouseShopObject();
         $clearanceConfig = $this->stockClearanceSetupRepo->getFirstWhere(params: ['setup_by' => 'admin'], relations: ['seo']);
@@ -59,7 +65,17 @@ class ClearanceSaleController extends BaseController
             relations: ['product'],
             dataLimit: 5
         );
-        return view('admin-views.deal.clearance-sale.index', ['clearanceConfig' => $clearanceConfig, 'products' => $products, 'stockClearanceProduct' => $stockClearanceProduct, 'inhouseShop' => $inhouseShop]);
+        return view('admin-views.deal.clearance-sale.index', [
+            'clearanceConfig' => $clearanceConfig,
+            'products' => $products,
+            'stockClearanceProduct' => $stockClearanceProduct,
+            'inhouseShop' => $inhouseShop,
+            'promotionMarkets' => $this->clearanceSaleMarkets,
+            // A sale that is not set up yet names no market, so saving the first one is a change of every market.
+            'mayChangeTheSale' => $clearanceConfig
+                ? $this->clearanceSaleMarkets->mayChange(promotion: $clearanceConfig)
+                : $this->clearanceSaleMarkets->mayChangeWhatEveryMarketShares(),
+        ]);
     }
 
 
@@ -78,7 +94,7 @@ class ClearanceSaleController extends BaseController
         }
         return response()->json([
             'status' => 0,
-            'message' => translate('Please_setup_the_configuration_first'),
+            'message' => translate('please_setup_the_configuration_first'),
         ]);
     }
 
@@ -108,7 +124,7 @@ class ClearanceSaleController extends BaseController
 
             ToastMagic::success(translate('Meta_updated_successfully'));
         } else {
-            ToastMagic::error(translate('Please_setup_the_configuration_first'));
+            ToastMagic::error(translate('please_setup_the_configuration_first'));
         }
         return back();
     }
@@ -124,7 +140,7 @@ class ClearanceSaleController extends BaseController
             filters: ['added_by' => 'in_house'],
             whereNotIn: ['id' => $clearanceProductIds],
             relations: ['brand', 'category', 'seller.shop'],
-            dataLimit: 'all');
+            dataLimit: 20);
         return response()->json([
             'count' => $products->count(),
             'result' => view('admin-views.deal.clearance-sale.partials._search-product', compact('products'))->render(),
@@ -154,6 +170,10 @@ class ClearanceSaleController extends BaseController
             ],
             dataLimit: 'all'
         );
+        if ($clearanceProductLists->count() < count(array_unique((array) $request['productIds']))) {
+            return response()->json(['status' => false, 'message' => translate('product_not_found')], 404);
+        }
+
         $clearanceConfig = $this->stockClearanceSetupRepo->getFirstWhere(params: ['setup_by' => 'admin']);
         foreach ($clearanceProductLists as $clearanceProductList) {
             $stockClearanceProduct = $this->stockClearanceProductRepo->getFirstWhere(params: ['product_id' => $clearanceProductList->id]);
@@ -188,7 +208,13 @@ class ClearanceSaleController extends BaseController
                         'setup_id' => $clearanceConfig['id'],
                         'product_id' => $clearanceProductList->id,
                         'discount_type' => $clearanceConfig->discount_type == 'flat' ? 'percentage' : $request['discount_type'][$clearanceProductList->id],
-                        'discount_amount' => $clearanceConfig->discount_type == 'flat' ? $clearanceConfig->discount_amount : ($request['discount_type'][$clearanceProductList->id] == 'percentage' ? $request['discount_amount'][$clearanceProductList->id] : currencyConverter(amount: $request['discount_amount'][$clearanceProductList->id])),
+                        'discount_amount' => $clearanceConfig->discount_type == 'flat'
+                            ? $clearanceConfig->discount_amount
+                            : $this->stockClearanceProductService->discountAsStored(
+                                amount: $request['discount_amount'][$clearanceProductList->id],
+                                discountType: $request['discount_type'][$clearanceProductList->id],
+                                product: $clearanceProductList,
+                            ),
                     ];
                     $this->stockClearanceProductRepo->add(data: $dataArray);
                 }
@@ -211,11 +237,19 @@ class ClearanceSaleController extends BaseController
 
         $clearanceConfig = $this->stockClearanceSetupRepo->getFirstWhere(params: ['setup_by' => 'admin']);
         $product = $this->productRepo->getFirstWhere(params: ['id' => $request->get('product_id')]);
+        if (!$product) {
+            return response()->json(['status' => 0, 'message' => translate('product_not_found')], 404);
+        }
+
         $condition = $this->stockClearanceProductService->checkConditions(request: $request, product: $product, config: $clearanceConfig);
 
         if ($condition['status']) {
             $dataArray = [
-                'discount_amount' => $request['discount_type'] == 'percentage' ? $request['discount_amount'] : currencyConverter(amount: $request['discount_amount']),
+                'discount_amount' => $this->stockClearanceProductService->discountAsStored(
+                    amount: $request['discount_amount'],
+                    discountType: $request['discount_type'],
+                    product: $product,
+                ),
                 'discount_type' => $request['discount_type'],
             ];
 
@@ -230,6 +264,10 @@ class ClearanceSaleController extends BaseController
     public function updateProductStatus(Request $request): JsonResponse
     {
         $stockClearanceProduct = $this->stockClearanceProductRepo->getFirstWhere(params: ['product_id' => $request['product_id']], relations: ['setup']);
+        if (!$stockClearanceProduct) {
+            return response()->json(['status' => 0, 'message' => translate('product_not_found')], 404);
+        }
+
         if ($request['status'] == 1 && !$this->productService->validateStockClearanceProductDiscount(stockClearanceProduct: $stockClearanceProduct)) {
             return response()->json([
                 'status' => 0,
@@ -250,6 +288,11 @@ class ClearanceSaleController extends BaseController
 
     public function deleteClearanceProduct(string|int $productId): RedirectResponse
     {
+        if (!$this->stockClearanceProductRepo->getFirstWhere(params: ['product_id' => $productId])) {
+            ToastMagic::error(translate('product_not_found') . '!');
+            return back();
+        }
+
         $this->stockClearanceProductRepo->delete(params: ['product_id' => $productId]);
         ToastMagic::success(translate('stock_clearance_product_removed_successfully'));
         return back();

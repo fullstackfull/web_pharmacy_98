@@ -9,6 +9,9 @@ use App\Enums\GlobalConstant;
 use App\Exports\EmployeeRoleListExport;
 use App\Http\Controllers\BaseController;
 use App\Http\Requests\Admin\CustomRoleRequest;
+use App\Services\AdminService;
+use App\Services\Staff\DoorsOfTheRoles;
+use App\Services\Staff\SensitiveAdminAction;
 use App\Traits\PaginatorTrait;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Contracts\View\View;
@@ -25,6 +28,8 @@ class CustomRoleController extends BaseController
     public function __construct(
         private readonly AdminRepositoryInterface     $adminRepo,
         private readonly AdminRoleRepositoryInterface $adminRoleRepo,
+        private readonly SensitiveAdminAction         $sensitive,
+        private readonly DoorsOfTheRoles              $doors,
     )
     {
     }
@@ -44,7 +49,7 @@ class CustomRoleController extends BaseController
             filters: ['admin_role_id' => $request['role']],
             dataLimit: 'all'
         );
-        return view('admin-views.custom-role.create', compact('roles', 'employeeRolePermission'));
+        return view('admin-views.custom-role.create', ['roles' => $roles, 'employeeRolePermission' => $employeeRolePermission, 'people' => $this->doors->people()]);
     }
 
     public function add(CustomRoleRequest $request): RedirectResponse
@@ -56,32 +61,47 @@ class CustomRoleController extends BaseController
             'created_at' => now(),
             'updated_at' => now(),
         ];
-        $this->adminRoleRepo->add(data: $data);
+        $this->sensitive->perform(fn () => $this->adminRoleRepo->add(data: $data));
         ToastMagic::success(translate('role_added_successfully'));
         return back();
     }
 
-    public function getUpdateView($id): View
+    public function getUpdateView($id): View|RedirectResponse
     {
+        if ($this->isMasterRole(id: $id)) {
+            ToastMagic::warning(translate('access_Denied'));
+            return back();
+        }
         $employeeRolePermission = GlobalConstant::EMPLOYEE_ROLE_MODULE_PERMISSION;
         $role = $this->adminRoleRepo->getFirstWhere(params: ['id' => $id]);
-        return view('admin-views.custom-role.edit', compact('role', 'employeeRolePermission'));
+        if (!$role) {
+            ToastMagic::warning(translate('role_not_found'));
+            return redirect()->route('admin.custom-role.create');
+        }
+        return view('admin-views.custom-role.edit', ['role' => $role, 'employeeRolePermission' => $employeeRolePermission, 'people' => $this->doors->people()[$role['id']] ?? 0]);
     }
 
     public function update(CustomRoleRequest $request): RedirectResponse
     {
+        if ($this->isMasterRole(id: $request['id'])) {
+            ToastMagic::warning(translate('access_Denied'));
+            return back();
+        }
         $data = [
             'name' => $request['name'],
             'module_access' => json_encode($request['modules']),
         ];
-        $this->adminRoleRepo->update(id: $request['id'], data: $data);
+        $this->sensitive->perform(fn () => $this->adminRoleRepo->update(id: $request['id'], data: $data));
         ToastMagic::success(translate('role_updated_successfully'));
         return back();
     }
 
     public function updateStatus(Request $request): JsonResponse
     {
-        $this->adminRoleRepo->update(id: $request['id'], data: ['status' => $request->get('status', 0)]);
+        if ($this->isMasterRole(id: $request['id'])) {
+            return $this->refuseTheMasterRole();
+        }
+        $this->sensitive->perform(fn () => $this->adminRoleRepo->update(id: $request['id'], data: ['status' => $request->get('status', 0)]));
         return response()->json([
             'success' => 1,
             'message' => translate('status_updated_successfully'),
@@ -107,11 +127,24 @@ class CustomRoleController extends BaseController
 
     public function delete(Request $request): JsonResponse
     {
-        $this->adminRoleRepo->delete(params: ['id' => $request['id']]);
+        if ($this->isMasterRole(id: $request['id'])) {
+            return $this->refuseTheMasterRole();
+        }
+        $this->sensitive->perform(fn () => $this->adminRoleRepo->delete(params: ['id' => $request['id']]));
         return response()->json([
             'success' => 1,
             'message' => translate('role_deleted_successfully')
         ], 200);
     }
 
+    /** The role list these screens show leaves the master role out (AdminRoleRepository), so no screen offers it; a request that names it anyway is refused. */
+    private function isMasterRole(mixed $id): bool
+    {
+        return (int) $id === AdminService::MASTER_ROLE_ID;
+    }
+
+    private function refuseTheMasterRole(): JsonResponse
+    {
+        return response()->json(['success' => 0, 'message' => translate('access_Denied')], 403);
+    }
 }

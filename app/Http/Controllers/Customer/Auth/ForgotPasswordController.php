@@ -5,9 +5,13 @@ namespace App\Http\Controllers\Customer\Auth;
 use App\Enums\SessionKey;
 use Carbon\Carbon;
 use App\Models\User;
+use App\Services\Fulfillment\Support\MarketPhone;
+use App\Services\Identity\OneTimeCodeResendInterval;
+use App\Services\Storefront\HomeCountry;
+use App\Services\Storefront\StorefrontCatalog;
 use App\Utils\Helpers;
+use App\Utils\RequestText;
 use App\Utils\SMSModule;
-use Carbon\CarbonInterval;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Support\Str;
 use Illuminate\Http\Request;
@@ -16,9 +20,9 @@ use App\Utils\CustomerManager;
 use App\Services\FirebaseService;
 use Illuminate\Http\JsonResponse;
 use App\Events\PasswordResetEvent;
+use App\Services\CustomerPasswordResetService;
 use App\Services\RecaptchaService;
 use Illuminate\Routing\Redirector;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Contracts\View\View;
 use App\Http\Controllers\Controller;
 use Brian2694\Toastr\Facades\Toastr;
@@ -31,7 +35,8 @@ use App\Services\Web\CustomerAuthService;
 use Illuminate\Support\Facades\Validator;
 use App\Contracts\Repositories\CustomerRepositoryInterface;
 use App\Contracts\Repositories\PhoneOrEmailVerificationRepositoryInterface;
-
+use App\Models\ZenderSetting;
+use App\Services\ZenderOtpService;
 class ForgotPasswordController extends Controller
 {
     public function __construct(
@@ -39,14 +44,18 @@ class ForgotPasswordController extends Controller
         private readonly CustomerRepositoryInterface                 $customerRepo,
         private readonly FirebaseService                             $firebaseService,
         private readonly PhoneOrEmailVerificationRepositoryInterface $phoneOrEmailVerificationRepo,
+        private readonly CustomerPasswordResetService                $customerPasswordResetService,
     ) {
         $this->middleware('guest:customer', ['except' => ['logout']]);
     }
 
     public function reset_password()
     {
-        $verification_by = getWebConfig(name: 'forgot_password_verification');
-        return view(VIEW_FILE_NAMES['recover_password'], compact('verification_by'));
+        return view(VIEW_FILE_NAMES['recover_password'], [
+            'verification_by' => getWebConfig(name: 'forgot_password_verification'),
+            'mayBeAMail' => $this->customerPasswordResetService->answersMails(),
+            'diallingCode' => MarketPhone::diallingCodeOf(StorefrontCatalog::countryOfTheVisitor()) ?? HomeCountry::diallingCode(),
+        ]);
     }
 
     public function resetPasswordRequest(Request $request): RedirectResponse|JsonResponse
@@ -66,9 +75,10 @@ class ForgotPasswordController extends Controller
             return back();
         }
 
-        $customer = $this->customerRepo->getByIdentity(filters: ['phone' => $request['identity']]);
+        $verificationBy = $this->customerPasswordResetService->kindOf(identity: RequestText::of($request['identity']));
+        $customer = $this->customerPasswordResetService->findCustomer(identity: RequestText::of($request['identity']), kind: $verificationBy);
         if (!$customer) {
-            Toastr::error(translate('No_such_user_found'));
+            Toastr::error(translate('no_such_user_found'));
             return back();
         }
 
@@ -78,21 +88,20 @@ class ForgotPasswordController extends Controller
         }
 
         session()->put('forgot_password_identity', $request['identity']);
-        $verificationBy = 'phone';
-        $otpIntervalTime = getWebConfig(name: 'otp_resend_time') ?? 1;
         $smsErrorMsg = translate('something_went_wrong.') . ' ' . translate('please_try_again_after_sometime');
 
         $OTPVerificationData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $request['identity']]);
 
-        if (isset($OTPVerificationData) && Carbon::parse($OTPVerificationData->created_at)->diffInSeconds() < $otpIntervalTime) {
-            $time = $otpIntervalTime - Carbon::parse($OTPVerificationData->created_at)->diffInSeconds();
-            Toastr::error(translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans());
+        if (isset($OTPVerificationData) && app(OneTimeCodeResendInterval::class)->tooSoonAfter($OTPVerificationData->created_at)) {
+            $time = app(OneTimeCodeResendInterval::class)->remainingSecondsAfter($OTPVerificationData->created_at);
+            Toastr::error(translate('please_try_again_after_') . waitingTime(seconds: $time));
             return back();
         } else {
             $token = $this->customerAuthService->getCustomerVerificationToken();
 
             $firebaseOTPVerification = getWebConfig(name: 'firebase_otp_verification') ?? [];
-            if ($verificationBy == 'phone' && $firebaseOTPVerification && $firebaseOTPVerification['status']) {
+            $sentByFirebase = $verificationBy == 'phone' && $firebaseOTPVerification && $firebaseOTPVerification['status'];
+            if ($sentByFirebase) {
                 $firebaseResponse = $this->firebaseService->sendOtp($customer['phone']);
                 if ($firebaseResponse['status'] == 'success') {
                     $token = $firebaseResponse['sessionInfo'];
@@ -101,11 +110,31 @@ class ForgotPasswordController extends Controller
                     $smsErrorMsg = translate(strtolower($firebaseResponse['errors']));
                 }
             } else if ($verificationBy == 'phone') {
-                $response = $this->customerAuthService->sendCustomerPhoneVerificationToken($customer['phone'], $token);
-                $response = $response['status'];
-                if (config('app.mode') == 'dev') {
-                    $response = 'success';
-                }
+                  $zender = ZenderSetting::first();
+
+    if ($zender && $zender->enabled) {
+
+        $sent = app(ZenderOtpService::class)->send(
+            $customer['phone'],
+            $token
+        );
+
+        $response = $sent ? 'success' : 'not_found';
+
+    } else {
+
+        $oldResponse = $this->customerAuthService
+            ->sendCustomerPhoneVerificationToken(
+                $customer['phone'],
+                $token
+            );
+
+        $response = $oldResponse['status'];
+    }
+
+    if (config('app.mode') == 'dev') {
+        $response = 'success';
+    }
             } else {
                 try {
                     $token = Str::random(120);
@@ -122,8 +151,9 @@ class ForgotPasswordController extends Controller
                         'phone_or_email' => $customer['email'],
                         'token' => $token,
                     ]);
+                    $this->customerPasswordResetService->issueCode(customer: $customer, kind: CustomerPasswordResetService::EMAIL, code: $token);
                     event(new PasswordResetEvent(email: $customer['email'], data: $data));
-                    Toastr::success(translate('Check_your_email') . ' ' . translate('Password_reset_url_sent'));
+                    Toastr::success(translate('check_your_email') . ' ' . translate('Password_reset_url_sent'));
                 } catch (\Exception $exception) {
                     Toastr::error(translate('email_is_not_configured') . '. ' . translate('contact_with_the_administrator'));
                 }
@@ -137,7 +167,10 @@ class ForgotPasswordController extends Controller
                     'phone_or_email' => $identity,
                     'token' => $token,
                 ]);
-                Toastr::success(translate('Check_your_phone') . ' ' . translate('Password_reset_OTP_sent'));
+                if (!$sentByFirebase) {
+                    $this->customerPasswordResetService->issueCode(customer: $customer, kind: CustomerPasswordResetService::PHONE, code: $token);
+                }
+                Toastr::success(translate('Check_your_phone') . ' ' . translate('password_reset_otp_sent'));
                 return redirect()->route('customer.auth.login.verify-account', ['identity' => base64_encode($identity), 'type' => base64_encode($type), 'action' => base64_encode('password-reset')]);
             } else {
                 Toastr::error($smsErrorMsg);
@@ -160,38 +193,71 @@ class ForgotPasswordController extends Controller
             return back();
         }
 
-        $customer = $this->customerRepo->getByIdentity(filters: ['identity' => base64_decode($request['identity'])]);
+        $customer = $this->customerPasswordResetService->findCustomer(identity: base64_decode(RequestText::of($request['identity'])));
         if ($customer) {
             $tokenInfo = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $customer['phone']]);
-            $otpIntervalTime = getWebConfig(name: 'otp_resend_time') ?? 1;
 
-            if (isset($tokenInfo) && Carbon::parse($tokenInfo->updated_at)->diffInSeconds() < $otpIntervalTime) {
-                $time = $otpIntervalTime - Carbon::parse($tokenInfo->updated_at)->diffInSeconds();
-                Toastr::error(translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans());
+            if (isset($tokenInfo) && app(OneTimeCodeResendInterval::class)->tooSoonAfter($tokenInfo->updated_at)) {
+                $time = app(OneTimeCodeResendInterval::class)->remainingSecondsAfter($tokenInfo->updated_at);
+                Toastr::error(translate('please_try_again_after_') . waitingTime(seconds: $time));
                 return redirect()->back();
             } else {
                 $firebaseOTPVerification = getWebConfig(name: 'firebase_otp_verification') ?? [];
+                $sentByFirebase = $firebaseOTPVerification && $firebaseOTPVerification['status'];
                 $token = $this->customerAuthService->getCustomerVerificationToken();
                 $response = 'not_found';
-                if ($firebaseOTPVerification && $firebaseOTPVerification['status']) {
+                if ($sentByFirebase) {
                     $firebaseResponse = $this->firebaseService->sendOtp($customer['phone']);
                     if ($firebaseResponse['status'] == 'success') {
                         $token = $firebaseResponse['sessionInfo'];
                         $response = $firebaseResponse['status'];
                     }
-                } else {
+             /*   } else {
                     $response = $this->customerAuthService->sendCustomerPhoneVerificationToken($customer['phone'], $token);
                     $response = $response['status'];
-                }
+                }*/
+ } else {
+
+    $zender = ZenderSetting::first();
+
+    if ($zender && $zender->enabled) {
+
+        $sent = app(ZenderOtpService::class)->send(
+            $customer['phone'],
+            $token
+        );
+
+        $response = $sent ? 'success' : 'not_found';
+} else {
+
+        $oldResponse = $this->customerAuthService
+            ->sendCustomerPhoneVerificationToken(
+                $customer['phone'],
+                $token
+            );
+
+        $response = $oldResponse['status'];
+    }
+}
 
                 $this->phoneOrEmailVerificationRepo->updateOrCreate(params: ['phone_or_email' => $customer['phone']], value: [
                     'phone_or_email' => $customer['phone'],
                     'token' => $token,
                     'otp_hit_count' => 0,
                     'is_temp_blocked' => 0,
-                    'temp_block_time' => 0,
+                    // `null` and not `0`: the column is a nullable `timestamp` (the migration of 2023-05-21), and `0` is a zero date that a
+                    // server enforcing NO_ZERO_DATE refuses outright -- which matters here more than anywhere, because the code has
+                    // ALREADY been texted to the customer four lines above, so a refused write leaves them holding a code the server never
+                    // stored. Measured: tests/Feature/Security/CustomerPasswordResetWebTest::test_the_code_sent_again_by_the_website_resets_the_password
+                    // fails under DB_STRICT_TESTS=1 and passes without it. `null` is also what this controller's own sibling path writes
+                    // for "not blocked" (`$password_reset->temp_block_time = null;` below), and every reader treats the two the same:
+                    // OneTimeCodeBlock answers not-blocked for null, and for a zero date the elapsed seconds exceed any block length.
+                    'temp_block_time' => null,
                     'created_at' => now(),
                 ]);
+                if (!$sentByFirebase) {
+                    $this->customerPasswordResetService->issueCode(customer: $customer, kind: CustomerPasswordResetService::PHONE, code: $token);
+                }
 
                 if ($response == "not_found") {
                     Toastr::error(translate('something_went_wrong.') . ' ' . translate('please_try_again_after_sometime'));
@@ -213,10 +279,7 @@ class ForgotPasswordController extends Controller
             return redirect()->route('customer.auth.recover-password');
         }
 
-        $otp_resend_time = getWebConfig(name: 'otp_resend_time') > 0 ? getWebConfig(name: 'otp_resend_time') : 0;
-        $token_time = Carbon::parse($token_info->created_at);
-        $convert_time = $token_time->addSeconds((int)$otp_resend_time);
-        $time_count = $convert_time > Carbon::now() ? Carbon::now()->diffInSeconds($convert_time) : 0;
+        $time_count = app(OneTimeCodeResendInterval::class)->remainingSecondsAfter(issuedAt: $token_info->created_at);
 
         return view(VIEW_FILE_NAMES['otp_verification'], compact('time_count'));
     }
@@ -227,8 +290,8 @@ class ForgotPasswordController extends Controller
         $temp_block_time = getWebConfig(name: 'temporary_block_time') ?? 5; // minute
         $id = session('forgot_password_identity');
 
-        $password_reset_token = PasswordReset::where(['token' => $request['otp'], 'user_type' => 'customer'])
-            ->where('identity', 'like', "%{$id}%")
+        $password_reset_token = PasswordReset::where(['token' => RequestText::of($request['otp']), 'user_type' => 'customer', 'identity' => (string)$id])
+            ->withinLifetime()
             ->latest()
             ->first();
 
@@ -236,15 +299,14 @@ class ForgotPasswordController extends Controller
             if (isset($password_reset_token->temp_block_time) && Carbon::parse($password_reset_token->temp_block_time)->diffInSeconds() <= $temp_block_time) {
                 $time = $temp_block_time - Carbon::parse($password_reset_token->temp_block_time)->diffInSeconds();
 
-                Toastr::error(translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans());
+                Toastr::error(translate('please_try_again_after_') . waitingTime(seconds: $time));
                 return redirect()->back();
             }
 
             $token = $request['otp'];
             return redirect()->route('customer.auth.reset-password', ['token' => $token]);
         } else {
-            $password_reset = PasswordReset::where(['user_type' => 'customer'])
-                ->where('identity', 'like', "%{$id}%")
+            $password_reset = PasswordReset::where(['user_type' => 'customer', 'identity' => (string)$id])
                 ->latest()
                 ->first();
 
@@ -252,7 +314,7 @@ class ForgotPasswordController extends Controller
                 if (isset($password_reset->temp_block_time) && Carbon::parse($password_reset->temp_block_time)->diffInSeconds() <= $temp_block_time) {
                     $time = $temp_block_time - Carbon::parse($password_reset->temp_block_time)->diffInSeconds();
 
-                    Toastr::error(translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans());
+                    Toastr::error(translate('please_try_again_after_') . waitingTime(seconds: $time));
                 } elseif ($password_reset->is_temp_blocked == 1 && Carbon::parse($password_reset->created_at)->diffInSeconds() >= $temp_block_time) {
                     $password_reset->otp_hit_count = 1;
                     $password_reset->is_temp_blocked = 0;
@@ -269,7 +331,7 @@ class ForgotPasswordController extends Controller
 
                     $time = $temp_block_time - Carbon::parse($password_reset->temp_block_time)->diffInSeconds();
 
-                    Toastr::error(translate('Too_many_attempts. please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans());
+                    Toastr::error(translate('Too_many_attempts. please_try_again_after_') . waitingTime(seconds: $time));
                 } else {
                     $password_reset->otp_hit_count += 1;
                     $password_reset->save();
@@ -286,8 +348,8 @@ class ForgotPasswordController extends Controller
 
     public function resetPasswordView(Request $request): View|RedirectResponse
     {
-        $data = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => base64_decode($request['identity']), 'token' => $request['token']]);
-        if (isset($data)) {
+        $customer = $this->customerPasswordResetService->findCustomerHoldingCode(identity: base64_decode(RequestText::of($request['identity'])), code: RequestText::of($request['token']));
+        if (isset($customer)) {
             $token = $request['token'];
             return view(VIEW_FILE_NAMES['reset_password'], compact('token'));
         }
@@ -307,16 +369,10 @@ class ForgotPasswordController extends Controller
             return view(VIEW_FILE_NAMES['reset_password'], compact('token'));
         }
 
-        $data = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => base64_decode($request['identity']), 'token' => $token]);
-        $customer = $this->customerRepo->getByIdentity(filters: ['identity' => base64_decode($request['identity'])]);
+        $customer = $this->customerPasswordResetService->findCustomerHoldingCode(identity: base64_decode(RequestText::of($request['identity'])), code: (string)$token);
 
-        if (isset($data) && $customer) {
-            $this->customerRepo->updateWhere(params: ['id' => $customer['id']], data: [
-                'is_email_verified' => 1,
-                'password' => bcrypt(str_replace(' ', '', $request['password']))
-            ]);
-            DB::table('password_resets')->where('user_type', 'customer')->where(['token' => $request['reset_token']])->delete();
-            $this->phoneOrEmailVerificationRepo->delete(params: ['phone_or_email' => base64_decode($request['identity'])]);
+        if (isset($customer)) {
+            $this->customerPasswordResetService->resetPassword(customer: $customer, password: $request['password'], alsoSet: ['is_email_verified' => 1]);
             Toastr::success(translate('Password_reset_successfully'));
             return redirect('/');
         }
@@ -351,14 +407,13 @@ class ForgotPasswordController extends Controller
 
         $firebaseOTPVerification = getWebConfig(name: 'firebase_otp_verification') ?? [];
         $phoneVerification = base64_decode($request['type']) == 'phone_verification';
-        $identity = base64_decode($request['identity']);
+        $identity = base64_decode(RequestText::of($request['identity']));
 
         $maxOTPHit = getWebConfig(name: 'maximum_otp_hit') ?? 5;
-        $maxOTPHitTime = getWebConfig(name: 'otp_resend_time') ?? 60; // seconds
+        $maxOTPHitTime = app(OneTimeCodeResendInterval::class)->seconds(); // seconds
         $tempBlockTime = getWebConfig(name: 'temporary_block_time') ?? 600; // seconds
         $verificationData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $identity]);
-        $OTPVerificationData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $identity, 'token' => $request['token']]);
-        $customer = $this->customerRepo->getByIdentity(filters: ['identity' => $identity]);
+        $customer = $this->customerPasswordResetService->findCustomer(identity: $identity);
 
         if ($verificationData) {
             $validateBlock = 0;
@@ -366,7 +421,7 @@ class ForgotPasswordController extends Controller
             if (isset($verificationData->temp_block_time) && Carbon::parse($verificationData->temp_block_time)->DiffInSeconds() <= $tempBlockTime) {
                 $time = $tempBlockTime - Carbon::parse($verificationData->temp_block_time)->DiffInSeconds();
                 $validateBlock = 1;
-                $errorMsg = translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                $errorMsg = translate('please_try_again_after_') . waitingTime(seconds: $time);
             } else if ($verificationData['is_temp_blocked'] == 1 && Carbon::parse($verificationData['updated_at'])->DiffInSeconds() >= $tempBlockTime) {
                 $this->phoneOrEmailVerificationRepo->updateOrCreate(params: ['phone_or_email' => $identity], value: [
                     'otp_hit_count' => 0,
@@ -383,7 +438,7 @@ class ForgotPasswordController extends Controller
 
                 $validateBlock = 1;
                 $time = $tempBlockTime - Carbon::parse($verificationData['temp_block_time'])->DiffInSeconds();
-                $errorMsg = translate('Too_many_attempts.') . ' ' . translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                $errorMsg = translate('Too_many_attempts.') . ' ' . translate('please_try_again_after_') . waitingTime(seconds: $time);
             }
             $verificationData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $identity]);
             $this->phoneOrEmailVerificationRepo->updateOrCreate(params: ['phone_or_email' => $identity], value: [
@@ -403,6 +458,7 @@ class ForgotPasswordController extends Controller
         }
 
         $tokenVerifyStatus = false;
+        $proof = RequestText::of($request['token']);
         if ($verificationData && $phoneVerification && $firebaseOTPVerification && $firebaseOTPVerification['status']) {
             $firebaseVerify = $this->firebaseService->verifyOtp($verificationData['token'], $verificationData['phone_or_email'], $request['token']);
             $tokenVerifyStatus = (bool)($firebaseVerify['status'] == 'success');
@@ -415,14 +471,20 @@ class ForgotPasswordController extends Controller
                 Toastr::error(translate(strtolower($firebaseVerify['errors'])));
                 return back();
             }
+            $proof = (string)$verificationData['token'];
+            $tokenVerifyStatus = isset($customer) && $this->customerPasswordResetService->acceptVerifiedProof(
+                    customer: $customer,
+                    proof: $proof,
+                    verifiedPhone: (string)($firebaseVerify['result']['phoneNumber'] ?? ''),
+                );
         } else {
-            $tokenVerifyStatus = (bool)$OTPVerificationData;
+            $tokenVerifyStatus = (bool)$this->customerPasswordResetService->findCustomerHoldingCode(identity: $identity, code: $proof);
         }
 
         if ($tokenVerifyStatus) {
             if (isset($verificationData->temp_block_time) && \Illuminate\Support\Carbon::parse($verificationData->temp_block_time)->DiffInSeconds() <= $tempBlockTime) {
                 $time = $tempBlockTime - Carbon::parse($verificationData->temp_block_time)->DiffInSeconds();
-                $errorMsg = translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                $errorMsg = translate('please_try_again_after_') . waitingTime(seconds: $time);
                 if (request()->ajax()) {
                     return response()->json([
                         'status' => 0,
@@ -436,7 +498,7 @@ class ForgotPasswordController extends Controller
             $this->customerRepo->updateWhere(params: ['id' => $customer['id']], data: [
                 'is_phone_verified' => 1,
             ]);
-            return redirect()->route('customer.auth.reset-password', ['identity' => base64_encode($identity), 'token' => $verificationData['token']]);
+            return redirect()->route('customer.auth.reset-password', ['identity' => base64_encode($identity), 'token' => $proof]);
         }
 
         $errorMsg = translate('OTP_is_not_matched');

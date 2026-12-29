@@ -2,16 +2,17 @@
 
 namespace App\Services;
 
+use App\Services\Settings\MaskedCredentials;
 use App\Traits\FileManagerTrait;
 
 class SocialLoginService
 {
     use FileManagerTrait;
 
-    public function getUpdateData(object $request, object $socialLogin, string $service): array
+    public function getUpdateData(object $request, object|null $socialLogin, string $service): array
     {
         $credentialArray = [];
-        foreach (json_decode($socialLogin['value'], true) as $data) {
+        foreach (settingRowList($socialLogin) as $data) {
             if ($data['login_medium'] == $service) {
                 $cred = [
                     'login_medium' => $service,
@@ -19,7 +20,8 @@ class SocialLoginService
                     'client_secret' => $request['client_secret'],
                     'status' => 1,
                 ];
-                $credentialArray[] = $cred;
+                // A secret the form showed as a mask is the secret that is kept (G-16).
+                $credentialArray[] = app(MaskedCredentials::class)->restore(submitted: $cred, stored: $data);
             } else {
                 $credentialArray[] = $data;
             }
@@ -27,13 +29,13 @@ class SocialLoginService
         return $credentialArray;
     }
 
-    public function getAppleData(object $request, object $appleLogin, string $service): array
+    public function getAppleData(object $request, object|null $appleLogin, string $service): array
     {
         $credentialArray = [];
         if ($request->hasfile('service_file')) {
             $fileName = $this->fileUpload(dir: 'apple-login/', format: 'p8', file: $request->file('service_file'));
         }
-        foreach (json_decode($appleLogin['value'], true) as $data) {
+        foreach (settingRowList($appleLogin) as $data) {
             if ($data['login_medium'] == $service) {
                 $cred = [
                     'login_medium' => $service,

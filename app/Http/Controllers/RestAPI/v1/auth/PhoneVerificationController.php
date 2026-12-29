@@ -5,10 +5,14 @@ namespace App\Http\Controllers\RestAPI\v1\auth;
 use App\Http\Controllers\Controller;
 use App\Models\PhoneOrEmailVerification;
 use App\Models\User;
+use App\Rules\OneAccountPerPhone;
+use App\Services\Identity\CustomerPhone;
+use App\Services\Identity\OneTimeCodeBlock;
+use App\Services\Identity\OneTimeCodeNumber;
+use App\Services\Identity\OneTimeCodeResendInterval;
 use App\Utils\Helpers;
 use App\Utils\SMSModule;
 use Carbon\Carbon;
-use Carbon\CarbonInterval;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -35,7 +39,7 @@ class PhoneVerificationController extends Controller
             ], 200);
         }
 
-        $token = (config('app.mode') == 'live') ? rand(1000, 9999) : 1234;
+        $token = (config('app.mode') == 'live') ? random_int(1000, 9999) : 1234;
         DB::table('phone_or_email_verifications')->insert([
             'phone_or_email' => $request['phone'],
             'token' => $token,
@@ -44,7 +48,7 @@ class PhoneVerificationController extends Controller
         ]);
 
         $response = SMSModule::sendCentralizedSMS($request['phone'], $token);
-        $otp_resend_time = getWebConfig(name: 'otp_resend_time') > 0 ? getWebConfig(name: 'otp_resend_time') : 0;
+        $otp_resend_time = app(OneTimeCodeResendInterval::class)->seconds();
         return response()->json([
             'message' => $response,
             'token' => 'active',
@@ -63,9 +67,10 @@ class PhoneVerificationController extends Controller
             return response()->json(['errors' => Helpers::validationErrorProcessor($validator)], 403);
         }
 
-        $otp_resend_time = getWebConfig(name: 'otp_resend_time') > 0 ? getWebConfig(name: 'otp_resend_time') : 0;
+        $otp_resend_time = app(OneTimeCodeResendInterval::class)->seconds();
         $user = User::where(['temporary_token' => $request->temporary_token])->first();
-        $token = PhoneOrEmailVerification::where('phone_or_email', $request['phone'])->first();
+        $phoneNumber = OneTimeCodeNumber::sentTo($request['phone']);
+        $token = PhoneOrEmailVerification::where('phone_or_email', $phoneNumber)->first();
         $temp_block_time = getWebConfig(name: 'temporary_block_time') ?? 5; //minute
 
         // Time Difference in Minutes
@@ -76,8 +81,19 @@ class PhoneVerificationController extends Controller
             $time_differance = $add_time > Carbon::now() ? Carbon::now()->diffInSeconds($add_time) : 0;
         }
 
+        // A resend must not shorten a live block (A2-05). These three lines used to run for anyone who knew the number, so whoever was
+        // guessing codes asked for a new one and the block was gone: the gate counted to the operator's maximum for ever and never closed.
+        // A block that has run out is cleared below exactly as it was, so a customer who waited is not kept out.
+        $blockedFor = app(OneTimeCodeBlock::class)->remainingSeconds($token);
+
+        if ($blockedFor > 0) {
+            return response()->json(['errors' => [
+                ['message' => translate('please_try_again_after') . ' ' . waitingTime(seconds: $blockedFor)]
+            ]], 403);
+        }
+
         if ($time_differance == 0) {
-            $new_token = (config('app.mode') == 'live') ? rand(1000, 9999) : 1234;
+            $new_token = (config('app.mode') == 'live') ? random_int(1000, 9999) : 1234;
             if ($token) {
                 $token->token = $new_token;
                 $token->otp_hit_count = 0;
@@ -87,14 +103,15 @@ class PhoneVerificationController extends Controller
                 $token->save();
             } else {
                 $token_data = new PhoneOrEmailVerification();
-                $token_data->phone_or_email = $user->phone;
+                // A code proves the number it is delivered to, so that is the number it is kept under.
+                $token_data->phone_or_email = CustomerPhone::isChecked() ? $phoneNumber : $user->phone;
                 $token_data->token = $new_token;
                 $token_data->created_at = now();
                 $token_data->updated_at = now();
                 $token_data->save();
             }
 
-            $response = SMSModule::sendCentralizedSMS($request['phone'], $new_token);
+            $response = SMSModule::sendCentralizedSMS($phoneNumber, $new_token);
 
             return response()->json([
                 'message' => $response,
@@ -103,7 +120,7 @@ class PhoneVerificationController extends Controller
             ], 200);
         } else {
             return response()->json(['errors' => [
-                ['message' => translate('please_try_again_after') . ' ' . CarbonInterval::seconds($time_differance)->cascade()->forHumans()]
+                ['message' => translate('please_try_again_after') . ' ' . waitingTime(seconds: $time_differance)]
             ]], 403);
         }
 
@@ -123,7 +140,7 @@ class PhoneVerificationController extends Controller
 
         $max_otp_hit = getWebConfig(name: 'maximum_otp_hit') ?? 5;
         $temp_block_time = getWebConfig(name: 'temporary_block_time') ?? 5; //minute
-        $verify = PhoneOrEmailVerification::where(['phone_or_email' => $request['phone'], 'token' => $request['otp']])->first();
+        $verify = PhoneOrEmailVerification::where(['phone_or_email' => $request['phone'], 'token' => $request['otp']])->withinLifetime()->first();
 
         if (isset($verify)) {
             $user = User::where(['temporary_token' => $request['temporary_token']])->first();
@@ -133,7 +150,13 @@ class PhoneVerificationController extends Controller
 
 
                 return response()->json(['errors' => [
-                    ['message' => translate('please_try_again_after') . ' ' . CarbonInterval::seconds($time)->cascade()->forHumans()]
+                    ['message' => translate('please_try_again_after') . ' ' . waitingTime(seconds: $time)]
+                ]], 403);
+            }
+
+            if (CustomerPhone::takenBy($request['phone'], exceptId: $user->id) !== null) {
+                return response()->json(['errors' => [
+                    ['code' => 'phone', 'message' => OneAccountPerPhone::alreadyRegistered()]
                 ]], 403);
             }
 
@@ -154,7 +177,7 @@ class PhoneVerificationController extends Controller
                 if (isset($verification->temp_block_time) && Carbon::parse($verification->temp_block_time)->diffInSeconds() <= $temp_block_time) {
                     $time = $temp_block_time - Carbon::parse($verification->temp_block_time)->diffInSeconds();
 
-                    $message = translate('please_try_again_after') . ' ' . CarbonInterval::seconds($time)->cascade()->forHumans();
+                    $message = translate('please_try_again_after') . ' ' . waitingTime(seconds: $time);
 
                 } elseif ($verification->is_temp_blocked == 1 && isset($verification->created_at) && Carbon::parse($verification->created_at)->diffInSeconds() >= $temp_block_time) {
                     $verification->otp_hit_count = 1;
@@ -172,7 +195,7 @@ class PhoneVerificationController extends Controller
                     $verification->save();
 
                     $time = $temp_block_time - Carbon::parse($verification->temp_block_time)->diffInSeconds();
-                    $message = translate('too_many_attempts') . translate('please_try_again_after') . ' ' . CarbonInterval::seconds($time)->cascade()->forHumans();
+                    $message = translate('Too_many_attempts.') . ' ' . translate('please_try_again_after') . ' ' . waitingTime(seconds: $time);
 
                 } else {
                     $verification->otp_hit_count += 1;

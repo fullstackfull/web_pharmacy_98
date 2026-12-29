@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Admin\Settings;
 
 use App\Contracts\Repositories\BusinessSettingRepositoryInterface;
+use App\Enums\PagedList;
 use App\Services\AuditLogger;
 use App\Contracts\Repositories\CurrencyRepositoryInterface;
 use App\Contracts\Repositories\SettingRepositoryInterface;
 use App\Enums\GlobalConstant;
 use App\Http\Controllers\BaseController;
 use App\Http\Requests\Admin\CurrencyAddRequest;
+use App\Services\Markets\CurrencyInUse;
 use App\Services\SettingService;
 use App\Traits\CalculatorTrait;
 use App\Traits\PaymentGatewayTrait;
@@ -28,6 +30,7 @@ class CurrencyController extends BaseController
         private readonly BusinessSettingRepositoryInterface $businessSettingRepo,
         private readonly SettingRepositoryInterface         $settingRepo,
         private readonly SettingService                     $settingService,
+        private readonly CurrencyInUse                      $currencyInUse,
     )
     {
     }
@@ -123,11 +126,20 @@ class CurrencyController extends BaseController
 
     public function update(Request $request): RedirectResponse
     {
-        if ($request['exchange_rate'] <= 0) {
+        // What the guard was always trying to say. PHP 8 compares a non-numeric string with an integer by casting the INTEGER to a
+        // string, so `'abc' <= 0` is `'abc' <= '0'` -- false, because `'a'` sorts after `'0'` -- and a word was written as the figure
+        // every price on the storefront is multiplied by. `exchange_rate_cannot_be_zero` already covered a negative rate, which is not
+        // zero either, so the message is the one this screen has always shown for a rate it will not take.
+        if (!is_numeric($request['exchange_rate']) || $request['exchange_rate'] <= 0) {
             ToastMagic::error(translate('exchange_rate_cannot_be_zero'));
             return back();
         }
         $currency = $this->currencyRepo->getFirstWhere(params: ['id' => $request['id']]);
+        if (strcasecmp(trim((string) $request['code']), (string) $currency['code']) !== 0 && $this->currencyInUse->names(currency: $currency)) {
+            ToastMagic::warning(translate('currency_in_use_stays'));
+
+            return back();
+        }
         if ($currency['code'] == 'BDT' && $request['code'] != 'BDT') {
             $config = $this->settingRepo->getFirstWhere(params: ['key_name' => 'ssl_commerz']);
             if ($config['is_active']) {
@@ -169,7 +181,10 @@ class CurrencyController extends BaseController
 
     public function delete(Request $request): RedirectResponse
     {
-        if (!in_array($request['id'], [1, 2, 3, 4, 5, 6, 7])) {
+        $currency = $this->currencyRepo->getFirstWhere(params: ['id' => $request['id']]);
+        if ($currency && $this->currencyInUse->names(currency: $currency)) {
+            ToastMagic::warning(translate('currency_in_use_stays'));
+        } elseif (!in_array($request['id'], [1, 2, 3, 4, 5, 6, 7])) {
             $this->currencyRepo->delete(params: ['id' => $request['id']]);
             ToastMagic::success(translate('currency_delete_successfully'));
         } else {
@@ -195,7 +210,7 @@ class CurrencyController extends BaseController
             } else {
                 $activePaymentGateway = $this->settingRepo->getListWhereIn(filters: ['settings_type' => 'payment_config', 'is_active' => 1], whereInFilters: ['key_name' => GlobalConstant::DEFAULT_PAYMENT_GATEWAYS], dataLimit: 'all');
             }
-            $currencies = $this->currencyRepo->getListWhere(searchValue: requestString('searchValue') ?: null, dataLimit: getWebConfig(name: 'pagination_limit'));
+            $currencies = $this->currencyRepo->getListWhere(searchValue: requestString('searchValue') ?: null, dataLimit: PagedList::sizeOrTheShopsDefault());
             $currency = $this->currencyRepo->getFirstWhere(params: ['id' => $request['id']]);
             $checkedData = self::checkPaymentGatewaySupportedCurrencies($currency->code, $currencies, $activePaymentGateway);
             if ($checkedData['must_required_for_gateway']) {

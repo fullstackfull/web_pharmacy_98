@@ -2,13 +2,22 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\KeepsFieldsForItsOwner;
+use App\Models\Scopes\SellerMarketOrderScope;
+use App\Models\Scopes\StaffCountryOrderScope;
+use App\Traits\HidesCustomerBalances;
+use App\Services\Address\AddressSnapshot;
+use App\Services\Privacy\ReaderOfTheAnswer;
 use App\Traits\DemoMaskingTrait;
 use Carbon\Carbon;
 use DateTime;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 
 /**
  * @property int $id
@@ -69,7 +78,12 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  */
 class Order extends Model
 {
+    use HidesCustomerBalances;
     use DemoMaskingTrait;
+    use KeepsFieldsForItsOwner;
+
+    /** What the platform and the rider earn on the order. */
+    private const FOR_ITS_OWNER = ['admin_commission' => 0, 'deliveryman_charge' => 0];
 
     protected $fillable = [
         'id',
@@ -185,13 +199,140 @@ class Order extends Model
         'delivery_type' => 'string',
         'delivery_service_name' => 'string',
         'third_party_delivery_tracking_id' => 'string',
-        'edited_status' => 'integer'
+        'edited_status' => 'integer',
+        // The two amounts an order edit leaves behind. Cast like every other money column on this model -- without it
+        // these two are the only ones that reach an API response as the raw DECIMAL STRING the driver returns, so the
+        // seller app reads `order_amount: 201.0` beside `edit_due_amount: "0.000000000000"` from the same row, and the
+        // number of decimals depends on whether `2026_05_07_000001` has been run. `edited_status`, added by the same
+        // migration as these two, was cast; they were missed.
+        'edit_due_amount' => 'float',
+        'edit_return_amount' => 'float',
     ];
 
+    protected function isReadByItsOwner(ReaderOfTheAnswer $reader): bool
+    {
+        return ($this->attributes['seller_is'] ?? null) === 'seller' && $reader->isTheShop(sellerId: $this->attributes['seller_id'] ?? null);
+    }
+
+    protected function asOthersReadIt(array $attributes): array
+    {
+        $isTheirs = app(ReaderOfTheAnswer::class)->isTheRider(riderId: $this->attributes['delivery_man_id'] ?? null);
+
+        return array_replace($attributes, array_intersect_key($isTheirs ? Arr::except(self::FOR_ITS_OWNER, 'deliveryman_charge') : self::FOR_ITS_OWNER, $attributes));
+    }
+
+    /** A guest order stores the guest_id in customer_id, so a registered customer's id alone can match a guest's order. */
+    public function scopeOwnedByCustomer(Builder $query, int|string|null $customerId): Builder
+    {
+        return $query->where('customer_id', $customerId)->where('is_guest', 0);
+    }
+
+    /**
+     * The orders of any of these registered customers, for a search that matched customers by name rather than by id.
+     *
+     * The plural of the rule above and for the same reason: the courier's own order search plucked the ids of the customers whose name
+     * matched and read `whereIn('customer_id', ...)`, so a guest's order whose guest id equalled one of them was listed under a name that
+     * was not the buyer's.
+     *
+     * @param array<array-key, int|string>|Collection<array-key, int|string> $customerIds
+     */
+    public function scopeOwnedByCustomers(Builder $query, array|Collection $customerIds): Builder
+    {
+        return $query->whereIn('customer_id', $customerIds)->where('is_guest', 0);
+    }
+
+    /** The statuses of an order that has not finished: the parcel is still the shop's to deliver, cancel or return. */
+    public const ON_ITS_WAY = ['pending', 'confirmed', 'processing', 'out_for_delivery'];
+
+    /**
+     * The only two values `orders.payment_status` may hold, on the model that owns the column.
+     *
+     * Every surface that lets a person change it asked for this list in its own words: three API controllers spelled `in:paid,unpaid`
+     * and the two panels asked for nothing at all, which is how `payment_status` could be written as any string a POST carried. One
+     * definition, because the whole platform reads this column by `== 'paid'`: a value that is neither leaves an order permanently
+     * un-payable, un-earnable and invisible to every report, with no error anywhere.
+     */
+    public const PAYMENT_STATUSES = ['paid', 'unpaid'];
+
+    /**
+     * The eight values `orders.order_status` may hold, on the model that owns the column.
+     *
+     * Five surfaces write this column straight from a request and none of them asked what the word was: both order panels, both seller
+     * APIs' `order_detail_status`, and the seller app's combined order edit. Two surfaces did ask -- the admin's bulk action and the
+     * courier's app -- each with a narrower list of its own, which is a role rule and stays.
+     *
+     * One definition, because a word outside this list is not an error anywhere: the stock writers read it as "not returned, failed or
+     * canceled" and DEDUCT the line's units, the status reaches `order_details.delivery_status` as well, the order leaves every list the
+     * panels and the apps build out of these eight, and the person who typed it is answered `status_change_successfully`.
+     */
+    public const ORDER_STATUSES = ['pending', 'confirmed', 'processing', 'out_for_delivery', 'delivered', 'canceled', 'returned', 'failed'];
+
+    /**
+     * What `deliveryman_charge` may be set to. It is money the platform OWES a courier for a delivery, so it is a number and it is never
+     * below zero; the column is `DECIMAL NOT NULL DEFAULT 0`, and zero -- a delivery that earns the courier nothing -- is a figure an
+     * operator may legitimately record.
+     *
+     * Five screens write it from a posted figure and none of them asked. A negative charge is not a refusal downstream either:
+     * {@see \App\Services\DeliveryManWalletService::creditTheDelivery()} ADDS it to the balance and only then returns early on a charge of
+     * zero or less, so the early return skipped the ledger ROW and not the money -- a courier lost what a delivery said it owed them, with
+     * nothing in the books naming the delivery.
+     *
+     * Whether the field has to BE there is each writer's own rule and is stated where it is asked: the two `delivery-charge-date-update`
+     * endpoints and both panels' amount-and-date screen assign this column unconditionally, so for them it is `['required', ...]`, while the
+     * seller app's order-edit screen writes it only when it is posted.
+     */
+    public const DELIVERY_CHARGE_RULES = ['numeric', 'min:0'];
+
+    /** What `order_type` holds of an order rung up at a till, whichever of the three tills it was. */
+    private const COUNTER_SALE = 'POS';
+
+    /**
+     * Whether this order was rung up at a till, which changes what two of its columns say. `extra_discount` is what the cashier took off, as
+     * an amount or as a percentage, where every other order keeps the delivery money of a free delivery in it. And its coupon is borne by
+     * whoever sold it: a shop's till finds only the coupons its shop bears, and the admin's sells the platform's own goods.
+     */
+    public function isACounterSale(): bool
+    {
+        return $this->order_type === self::COUNTER_SALE;
+    }
+
+    /**
+     * What the cashier took off a counter sale, in money, and nothing on any other order. A percentage is stored as it was typed; the till
+     * took it of the goods after their own discounts and the coupon, which is what
+     * {@see \App\Utils\OrderManager::getOrderTotalPriceSummary()} reads it as for the order's own pages.
+     */
+    public function whatTheCashierTookOff(float $goodsAfterTheirDiscounts): float
+    {
+        $goodsAfterTheCoupon = $goodsAfterTheirDiscounts - $this->discount_amount;
+
+        return match (true) {
+            !$this->isACounterSale() => 0,
+            $this->extra_discount_type === 'percent' => $goodsAfterTheCoupon * $this->extra_discount / 100,
+            default => (float) $this->extra_discount,
+        };
+    }
+
+    /**
+     * The customer's own orders that have not finished, which is the question both account-deletion routes ask before closing an account.
+     *
+     * One place, because the two routes asked it twice and differently: the website counted by `customer_id` alone, so a GUEST whose id
+     * happened to equal the customer's -- `guest_users` has its own counter, starting at 1 like the customers' -- refused that customer
+     * their own account closure, while the app let the same person through.
+     */
+    public function scopeOnItsWayForCustomer(Builder $query, int|string|null $customerId): Builder
+    {
+        return $query->ownedByCustomer($customerId)->whereIn('order_status', self::ON_ITS_WAY);
+    }
 
     public function details(): HasMany
     {
         return $this->hasMany(OrderDetail::class)->orderBy('seller_id', 'ASC');
+    }
+
+    /** The provider-side children of this order (M5AZN / Torod Point shipments). */
+    public function providerFulfillments(): HasMany
+    {
+        return $this->hasMany(ProviderFulfillment::class, 'order_id');
     }
 
     public function seller(): BelongsTo
@@ -317,10 +458,47 @@ class Order extends Model
         return empty((array) $decoded) ? null : $decoded;
     }
 
+    /**
+     * The delivery address as the order was placed with it, or null when it kept none. An old copy (no region, city or National
+     * Address keys) and one that was encoded twice by mistake both read as the address they hold.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function shippingAddressSnapshot(): ?array
+    {
+        return self::decodeAddressSnapshot(stored: $this->attributes['shipping_address_data'] ?? null);
+    }
+
+    /** @return array<string, mixed>|null */
+    public function billingAddressSnapshot(): ?array
+    {
+        return self::decodeAddressSnapshot(stored: $this->attributes['billing_address_data'] ?? null);
+    }
+
+    /** The city the order delivers to: the one in the copy it kept, and the saved address it points to only when the copy names none. */
+    public function deliveryCity(): ?string
+    {
+        $copy = $this->shippingAddressSnapshot();
+        $keptCity = $copy === null ? null : AddressSnapshot::cityName($copy);
+
+        return $keptCity ?? $this->shippingAddress?->city;
+    }
+
+    private static function decodeAddressSnapshot(mixed $stored): ?array
+    {
+        for ($pass = 0; $pass < 2 && is_string($stored); $pass++) {
+            $stored = json_decode($stored, true);
+        }
+
+        return is_array($stored) && $stored !== [] ? $stored : null;
+    }
+
 
     protected static function boot(): void
     {
         parent::boot();
+        static::addGlobalScope(new StaffCountryOrderScope());
+        static::addGlobalScope(new SellerMarketOrderScope());
         //static::addGlobalScope(new RememberScope);
     }
 }

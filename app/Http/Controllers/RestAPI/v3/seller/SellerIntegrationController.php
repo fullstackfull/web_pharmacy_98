@@ -11,9 +11,11 @@ use App\Models\SellerWebhook;
 use App\Models\SellerWebhookDelivery;
 use App\Services\DeveloperPortal\ApiDoc;
 use App\Services\Marketplace\SellerApiKeyService;
+use App\Services\Marketplace\SellerMarketScope;
 use App\Services\Marketplace\SellerPermissionService;
 use App\Services\Marketplace\SellerPrincipal;
 use App\Services\Marketplace\SellerWebhookDispatcher;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -31,7 +33,23 @@ class SellerIntegrationController extends Controller
     public function __construct(
         private readonly SellerApiKeyService $apiKeys,
         private readonly SellerPermissionService $permissions,
+        private readonly SellerMarketScope $markets,
     ) {
+    }
+
+    /**
+     * The keys of the shop, or while the person is held to fewer markets than it, the ones they issued: a key works in the markets of whoever issued it,
+     * so the owner's are the work of every market.
+     *
+     * @return Builder<SellerApiKey>
+     */
+    private function keysTheyLookAfter(Request $request): Builder
+    {
+        $keys = SellerApiKey::query()->where('seller_id', $request->seller->id);
+
+        return $this->markets->holdsTheMarketsOfTheShop(sellerId: $request->seller->id)
+            ? $keys
+            : $keys->whereNotNull('created_by_staff_id')->where('created_by_staff_id', $this->principal($request)->staffId() ?? $this->principal($request)->issuedByStaffId());
     }
 
     #[ApiDoc(
@@ -48,7 +66,7 @@ class SellerIntegrationController extends Controller
     public function keys(Request $request): JsonResponse
     {
         return response()->json([
-            'keys' => SellerApiKey::where('seller_id', $request->seller->id)
+            'keys' => $this->keysTheyLookAfter($request)
                 ->orderByDesc('id')
                 ->get()
                 ->map(fn (SellerApiKey $key) => [
@@ -63,7 +81,7 @@ class SellerIntegrationController extends Controller
                     'usable' => $key->isUsable(),
                     'created_at' => $key->created_at,
                 ])->values(),
-            'grantable_scopes' => $this->grantableScopes($request),
+            'grantable_scopes' => $this->apiKeys->grantable(principal: $this->principal($request), requested: $this->permissions->allKeys()),
         ], 200);
     }
 
@@ -131,7 +149,7 @@ class SellerIntegrationController extends Controller
             return $refusal;
         }
 
-        $key = SellerApiKey::where('seller_id', $request->seller->id)->find($id);
+        $key = $this->keysTheyLookAfter($request)->find($id);
 
         if (!$key) {
             return $this->notFound('api_key_not_found');
@@ -494,19 +512,6 @@ class SellerIntegrationController extends Controller
             'never_called' => $webhook->last_success_at === null && $webhook->last_failure_at === null,
             'created_at' => $webhook->created_at,
         ];
-    }
-
-    /** @return array<int, string> */
-    private function grantableScopes(Request $request): array
-    {
-        $principal = $this->principal($request);
-        $all = $this->permissions->allKeys();
-
-        if ($principal->isOwner()) {
-            return $all;
-        }
-
-        return array_values(array_filter($all, fn (string $scope) => $principal->can($scope)));
     }
 
     /**

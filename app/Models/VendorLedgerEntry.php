@@ -22,6 +22,9 @@ class VendorLedgerEntry extends Model
     public const TYPE_MANUAL_ADJUSTMENT = 'manual_adjustment';
     public const TYPE_PAYOUT = 'payout';
 
+    /** What the platform pays a shop of a discount it gave on the shop's goods, and what a refund takes back of it. */
+    public const TYPE_DISCOUNT_SHARE = 'discount_share';
+
     public const STATUS_PENDING = 'pending';
     public const STATUS_AVAILABLE = 'available';
     public const STATUS_RESERVED = 'reserved';
@@ -30,11 +33,12 @@ class VendorLedgerEntry extends Model
     protected $fillable = [
         'seller_id', 'seller_is', 'entry_type', 'debit', 'credit', 'balance_after',
         'status', 'available_at', 'currency', 'reference_type', 'reference_id',
-        'description', 'created_by', 'created_by_type', 'settlement_id',
+        'description', 'created_by', 'created_by_type', 'settlement_id', 'legal_entity_id',
     ];
 
     protected $casts = [
         'seller_id' => 'integer',
+        'legal_entity_id' => 'integer',
         'debit' => 'float',
         'credit' => 'float',
         'balance_after' => 'float',

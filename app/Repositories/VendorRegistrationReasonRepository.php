@@ -42,8 +42,10 @@ class VendorRegistrationReasonRepository implements VendorRegistrationReasonInte
         $query = $this->vendorRegistrationReason->where($filters)
             ->when(!empty($orderBy), function ($query) use ($orderBy) {
                 $query->orderBy(key($orderBy),current($orderBy));
-            })->when($searchValue, function ($query) use($searchValue){
-                $query->Where('title', 'like', "%$searchValue%")->orWhere('id', $searchValue);
+            })->when(!isset($orderBy['id']), fn ($query) => $query->orderBy('id'))->when($searchValue, function ($query) use($searchValue){
+                $query->where(function ($query) use ($searchValue) {
+                    $query->Where('title', 'like', "%$searchValue%")->orWhere('id', $searchValue);
+                });
             });
         $filters += ['searchValue' =>$searchValue];
         return $dataLimit == 'all' ? $query->get() : $query->paginate($dataLimit)->appends($filters);
@@ -51,7 +53,9 @@ class VendorRegistrationReasonRepository implements VendorRegistrationReasonInte
 
     public function update(string $id, array $data): bool
     {
-        return $this->vendorRegistrationReason->find($id)->update($data);
+        $vendorRegistrationReason = $this->vendorRegistrationReason->find($id);
+
+        return $vendorRegistrationReason ? $vendorRegistrationReason->update($data) : false;
     }
 
     public function delete(array $params): bool

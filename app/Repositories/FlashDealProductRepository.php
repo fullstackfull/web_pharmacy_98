@@ -40,7 +40,9 @@ class FlashDealProductRepository implements FlashDealProductRepositoryInterface
         $query = $this->flashDealProduct
             ->with($relations)
             ->when($searchValue, function ($query) use ($searchValue) {
-                $query->orWhere('title', 'like', "%$searchValue%");
+                $query->where(function ($query) use ($searchValue) {
+                    $query->orWhere('title', 'like', "%$searchValue%");
+                });
             })
             ->when(isset($filters['flash_deal_id']), function ($query) use ($filters) {
                 return $query->where(['flash_deal_id' => $filters['flash_deal_id']]);
@@ -55,7 +57,9 @@ class FlashDealProductRepository implements FlashDealProductRepositoryInterface
 
     public function update(string $id, array $data): bool
     {
-        return $this->flashDealProduct->find($id)->update($data);
+        $flashDealProduct = $this->flashDealProduct->find($id);
+
+        return $flashDealProduct ? $flashDealProduct->update($data) : false;
     }
 
     public function delete(array $params): bool

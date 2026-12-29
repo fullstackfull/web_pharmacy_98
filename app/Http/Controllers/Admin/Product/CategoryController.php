@@ -6,10 +6,12 @@ use App\Contracts\Repositories\CategoryRepositoryInterface;
 use App\Contracts\Repositories\ProductRepositoryInterface;
 use App\Contracts\Repositories\SeoMetaInfoRepositoryInterface;
 use App\Contracts\Repositories\TranslationRepositoryInterface;
+use App\Enums\PagedList;
 use App\Exports\CategoryListExport;
 use App\Http\Controllers\BaseController;
 use App\Http\Requests\Admin\CategoryAddRequest;
 use App\Http\Requests\Admin\CategoryUpdateRequest;
+use App\Services\Catalogue\CategoryTree;
 use App\Services\CategoryService;
 use App\Services\ProductService;
 use App\Services\SeoMetaInfoService;
@@ -54,45 +56,36 @@ class CategoryController extends BaseController
         $taxVats = $taxData['taxVats'];
 
         $categories = $this->categoryRepo->getListWhere(
-            orderBy: ['id' => 'desc'],
+            orderBy: ['home_status' => 'desc', 'priority' => 'asc', 'id' => 'asc'],
             searchValue: requestString('searchValue') ?: null,
-            filters: ['position' => 0],
+            filters: ['position' => CategoryTree::MAIN],
             relations: $categoryWiseTax ? ['taxVats' => function ($query) {
                 return $query->with(['tax'])->wherehas('tax', function ($query) {
                     return $query->where('is_active', 1);
                 });
             }] : [],
-            dataLimit: getWebConfig(name: 'pagination_limit')
+            dataLimit: PagedList::sizeOrTheShopsDefault()
         );
 
-        $categoriesWithTrans = $this->categoryRepo->getListWhere(
-            orderBy: ['id' => 'desc'],
-            searchValue: requestString('searchValue') ?: null,
-            filters: ['position' => 0],
-            relations: $categoryWiseTax ? ['taxVats' => function ($query) {
-                return $query->with(['tax'])->wherehas('tax', function ($query) {
-                    return $query->where('is_active', 1);
-                });
-            }, 'translations', 'seo'] : ['translations', 'seo'],
-            dataLimit: getWebConfig(name: 'pagination_limit')
-        );
+        $categories->loadCount(['product', 'childes']);
 
-        $languages = getWebConfig(name: 'pnc_language') ?? null;
-        $defaultLanguage = $languages[0];
+        $languages = webConfigList(name: 'pnc_language');
+        $defaultLanguage = $languages[0] ?? getDefaultLanguage();
         return view('admin-views.category.view', [
             'categories' => $categories,
-            'categoriesWithTrans' => $categoriesWithTrans,
+            'thirdsUnder' => CategoryTree::thirdsUnder(mainIds: $categories->pluck('id')),
+            'heights' => CategoryTree::heights(),
+            'neighbours' => CategoryTree::neighbours(height: CategoryTree::MAIN),
             'languages' => $languages,
             'defaultLanguage' => $defaultLanguage,
             'taxVats' => $taxVats,
             'categoryWiseTax' => $categoryWiseTax,
-            'categoryPosition' => 0,
         ]);
     }
 
     public function getUpdateView(Request $request): View|RedirectResponse
     {
-        $category = $this->categoryRepo->getFirstWhere(params: ['id' => $request['id']], relations: ['translations']);
+        $category = $this->categoryRepo->getFirstWhere(params: ['id' => $request['id']], relations: ['translations', 'seo', 'taxVats', 'parent.parent', 'childes']);
 
         // Opened without an id, or with one that no longer exists (a deleted category, a stale
         // bookmark, the bare /category/update URL): the form reads $category['position'] and
@@ -102,11 +95,17 @@ class CategoryController extends BaseController
             return redirect()->route('admin.category.view');
         }
 
-        $languages = getWebConfig(name: 'pnc_language') ?? null;
-        $defaultLanguage = $languages[0];
+        $languages = webConfigList(name: 'pnc_language');
+        $defaultLanguage = $languages[0] ?? getDefaultLanguage();
+
+        $taxData = $this->getTaxSystemType();
 
         return view('admin-views.category.category-edit', [
             'category' => $category,
+            'heights' => CategoryTree::heights(),
+            'neighbours' => CategoryTree::neighbours(height: (int) $category['position']),
+            'taxVats' => $taxData['taxVats'],
+            'categoryWiseTax' => $taxData['categoryWiseTax'],
             'languages' => $languages,
             'defaultLanguage' => $defaultLanguage,
             // A sub-category's form offers the main category it sits under, so it can be moved.
@@ -225,14 +224,19 @@ class CategoryController extends BaseController
         updateSetupGuideCacheKey(key: 'category_setup', panel: 'admin');
         return response()->json([
             'success' => 1,
-            'message' => $statusType == 'home_status' ? translate('Status_updated_successfully!') :  translate('Auction home status updated successfully!')
+            'message' => $statusType == 'home_status' ? translate('Status_updated_successfully') :  translate('Auction_home_status_updated_successfully!')
         ], 200);
     }
 
     public function delete(Request $request): RedirectResponse
     {
-        $this->productRepo->updateByParams(params: ['category_id' => $request['id']], data: ['category_ids' => json_encode($this->productService->getCategoriesArray(request: $request)), 'category_id' => $request['category_id'], 'sub_category_id' => null, 'sub_sub_category_id' => null]);
         $category = $this->categoryRepo->getFirstWhere(params: ['id' => $request['id']], relations: ['childes.childes']);
+        if (!$category) {
+            ToastMagic::error(translate('no_data_found'));
+
+            return redirect()->back();
+        }
+        $this->productRepo->updateByParams(params: ['category_id' => $request['id']], data: ['category_ids' => json_encode($this->productService->getCategoriesArray(request: $request)), 'category_id' => $request['category_id'], 'sub_category_id' => null, 'sub_sub_category_id' => null]);
         $this->categoryService->deleteImages(data: $category);
         $this->categoryRepo->delete(params: ['id' => $request['id']]);
         ToastMagic::success(translate('deleted_successfully'));

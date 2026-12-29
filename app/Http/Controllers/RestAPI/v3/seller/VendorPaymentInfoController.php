@@ -6,17 +6,26 @@ use App\Contracts\Repositories\VendorWithdrawMethodInfoRepositoryInterface;
 use App\Contracts\Repositories\WithdrawalMethodRepositoryInterface;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\API\v3\PaymentInfoApiRequest;
+use App\Models\VendorWithdrawMethodInfo;
+use App\Models\WithdrawalMethod;
+use App\Services\Marketplace\AccountsPerMarket;
+use App\Services\Marketplace\VendorWithdrawalMethod;
+use App\Services\Storefront\StorefrontMarketRows;
+use App\Services\Storefront\StorefrontResolver;
 use App\Services\VendorPaymentInformationService;
+use App\Traits\SellerOwnedRecords;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class VendorPaymentInfoController extends Controller
 {
+    use SellerOwnedRecords;
 
     public function __construct(
         private readonly VendorWithdrawMethodInfoRepositoryInterface $vendorWithdrawMethodInfoRepo,
         private readonly WithdrawalMethodRepositoryInterface         $withdrawalMethodRepo,
         private readonly VendorPaymentInformationService             $vendorPaymentInformationService,
+        private readonly AccountsPerMarket                           $accounts,
     )
     {
     }
@@ -38,19 +47,19 @@ class VendorPaymentInfoController extends Controller
             'total_size' => $limit == 'all' ? $withdrawMethods->count() : $withdrawMethods->total(),
             'limit' => (int)$request['limit'],
             'offset' => (int)$request['offset'],
-        ]);
+        ] + $this->accounts->offeredIn(table: AccountsPerMarket::ACCOUNTS));
     }
 
     public function getWithdrawalMethods(Request $request): JsonResponse
     {
         $withdrawalMethods = $this->withdrawalMethodRepo->getListWhere(
-            filters: ['is_active' => 1, 'vendor_status' => 1],
+            filters: VendorWithdrawalMethod::OFFERED_TO_VENDORS,
             dataLimit: $request['limit'] ?? 'all',
             offset: $request['offset'] ?? 1
         );
 
         return response()->json([
-            'data' => $withdrawalMethods->values(),
+            'data' => $withdrawalMethods->each(static fn (WithdrawalMethod $method) => $method->setAttribute('country', $method->getAttribute(StorefrontMarketRows::COLUMN) ?: StorefrontResolver::fromConfig()->defaultCountry()))->values(),
             'total_size' => $withdrawalMethods->count(),
             'limit' => (int)$request['limit'],
             'offset' => (int)$request['offset'],
@@ -60,41 +69,62 @@ class VendorPaymentInfoController extends Controller
 
     public function add(PaymentInfoApiRequest $request): JsonResponse
     {
-        $fields = $this->withdrawalMethodRepo->getFirstWhere(params: ['id' => $request['withdraw_method_id']]);
-        $data = $this->vendorPaymentInformationService->getApiAddData(sellerID: $request['seller']?->id, request: $request, fields: $fields['method_fields']);
-        $this->vendorWithdrawMethodInfoRepo->add(data: $data);
+        $method = app(VendorWithdrawalMethod::class)->offeredForAnAccountOf(request: $request, methodId: $request['withdraw_method_id']);
+        if (!$method) {
+            return $this->recordNotFound(code: 'withdraw_method_id', message: 'payment_method_not_found');
+        }
+        $data = $this->vendorPaymentInformationService->getApiAddData(sellerID: $request['seller']?->id, request: $request, method: $method);
+        $this->vendorPaymentInformationService->add(data: $data, request: $request);
+
         return response()->json(['status' => true], 200);
     }
 
     public function update(PaymentInfoApiRequest $request): JsonResponse
     {
-        $fields = $this->withdrawalMethodRepo->getFirstWhere(params: ['id' => $request['withdraw_method_id']]);
-        $data = $this->vendorPaymentInformationService->getApiAddData(sellerID: $request['seller']?->id, request: $request, fields: $fields['method_fields']);
-         $this->vendorWithdrawMethodInfoRepo->updateOrInsert(params: ['id' => $request['id']], data: $data);
+        $account = $this->ownedPaymentMethod(request: $request);
+        if (!$account) {
+            return $this->recordNotFound(code: 'payment_method', message: 'payment_method_not_found');
+        }
+
+        $method = app(VendorWithdrawalMethod::class)->offeredForAnAccountOf(request: $request, methodId: $request['withdraw_method_id']);
+        if (!$method) {
+            return $this->recordNotFound(code: 'withdraw_method_id', message: 'payment_method_not_found');
+        }
+        $data = $this->vendorPaymentInformationService->getApiAddData(sellerID: $request['seller']?->id, request: $request, method: $method);
+        $this->vendorPaymentInformationService->update(account: $account, data: $data, request: $request);
         return response()->json(['status' => true], 200);
     }
 
     public function updateDefault(Request $request): JsonResponse
     {
-        $this->vendorWithdrawMethodInfoRepo->updateWhere(params: ['user_id' => $request['seller']?->id], data: ['is_default' => 0]);
-        $this->vendorWithdrawMethodInfoRepo->updateWhere(
-            params: ['id' => $request['id']],
-            data: ['is_default' => 1, 'is_active' => 1]
-        );
+        $account = $this->ownedPaymentMethod(request: $request);
+        if (!$account) {
+            return $this->recordNotFound(code: 'payment_method', message: 'payment_method_not_found');
+        }
+
+        $this->vendorPaymentInformationService->makeTheDefault(account: $account, request: $request);
         return response()->json(['status' => true], 200);
     }
 
 
     public function updateStatus(Request $request): JsonResponse
     {
-        $this->vendorWithdrawMethodInfoRepo->updateWhere(params: ['id' => $request['id']], data: ['is_active' => $request['status'] ?? 0]);
+        if (!$this->ownedPaymentMethod(request: $request)) {
+            return $this->recordNotFound(code: 'payment_method', message: 'payment_method_not_found');
+        }
+
+        $this->vendorPaymentInformationService->setStatus(sellerId: (int) $request['seller']['id'], accountId: $request['id'], status: $request['status'], request: $request);
         return response()->json(['status' => true], 200);
     }
 
     public function delete(Request $request): JsonResponse
     {
-        $seller = $request['seller'];
-        $this->vendorWithdrawMethodInfoRepo->delete(params: ['id' => $request['id'], 'user_id' => $seller['id']]);
+        $this->vendorPaymentInformationService->delete(sellerId: (int) $request['seller']['id'], accountId: $request['id'], request: $request);
         return response()->json(['status' => true], 200);
+    }
+
+    private function ownedPaymentMethod(Request $request): ?VendorWithdrawMethodInfo
+    {
+        return $this->vendorWithdrawMethodInfoRepo->getFirstWhere(params: ['id' => $request['id'], 'user_id' => $request['seller']['id']]);
     }
 }

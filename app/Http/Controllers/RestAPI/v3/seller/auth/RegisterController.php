@@ -8,6 +8,7 @@ use App\Http\Requests\API\v3\SellerRegistrationRequest;
 use App\Models\Admin;
 use App\Models\Seller;
 use App\Models\Shop;
+use App\Services\VendorService;
 use App\Utils\Helpers;
 use App\Utils\ImageManager;
 use Carbon\Carbon;
@@ -16,13 +17,18 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
-class RegisterController extends Controller
+class RegisterController extends Controller 
 {
 
     public function store(SellerRegistrationRequest $request): JsonResponse
     {
-        $adminEmail = Admin::where('admin_role_id', 1)->select('email')->first();
-        if ($adminEmail && $request['email'] === $adminEmail) {
+        if (!app(VendorService::class)->isRegistrationOpen()) {
+            return response()->json([
+                'message' => translate('access_Denied') . '!!',
+                'error' => translate('access_Denied') . '!!',
+            ], 403);
+        }
+        if (Admin::masterAdminUsesEmail($request['email'])) {
             return response()->json([
                 'message' => translate('Email_already_exist_please_try_another_email'),
                 'error' => translate('Email_already_exist_please_try_another_email'),
@@ -38,7 +44,7 @@ class RegisterController extends Controller
             $seller->email = $request->email;
             $seller->image = $request->file('image') ? ImageManager::upload('seller/', 'webp', $request->file('image')) : null;
             $seller->password = bcrypt($request->password);
-            $seller->status = $request->status == 'approved' ? 'approved' : "pending";
+            $seller->status = 'pending';
             $seller->save();
 
             $shop = new Shop();
@@ -59,6 +65,7 @@ class RegisterController extends Controller
                 format: $request->file('tin_certificate')->getClientOriginalExtension(),
                 file: $request->file('tin_certificate')) : null;
             $shop->tin_certificate_storage_type = $request->has('tin_certificate') ? $storage : null;
+            $shop->slug = \Illuminate\Support\Str::slug($request->shop_name, '-') . '-' . \Illuminate\Support\Str::random(6);
             $shop->save();
 
             DB::table('seller_wallets')->insert([
@@ -86,9 +93,11 @@ class RegisterController extends Controller
 
         } catch (\Exception $e) {
             DB::rollback();
+            report($e);
+
             return response()->json([
                 'message' => 'Shop apply fail!',
-                'error' => $e->getMessage(),
+                'error' => translate('something_went_wrong'),
             ], 403);
         }
 

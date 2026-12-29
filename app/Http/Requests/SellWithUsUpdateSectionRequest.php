@@ -35,9 +35,9 @@ class SellWithUsUpdateSectionRequest extends FormRequest
     public function messages(): array{
         return [
             'title.required' => translate('title_is_required'),
-            'sub_title.required' => translate('sub_title_is_required'),
+            'sub_title.required' => translate('Sub_Title_is_required'),
             'image.required' => translate('image_is_required'),
-            'image.mimes' => translate('image_type_must_be'). ' ' . getFileUploadFormats(skip: '.svg,.gif'),
+            'image.mimes' => translate('Image_type_must_be_:_'). ' ' . getFileUploadFormats(skip: '.svg,.gif'),
             'image.max' => translate('image_max_size_is'). ' ' . getFileUploadMaxSize() . ' MB',
         ];
     }

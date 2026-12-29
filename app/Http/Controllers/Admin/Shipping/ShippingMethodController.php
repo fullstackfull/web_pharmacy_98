@@ -8,12 +8,17 @@ use App\Contracts\Repositories\CategoryRepositoryInterface;
 use App\Contracts\Repositories\CategoryShippingCostRepositoryInterface;
 use App\Contracts\Repositories\ShippingMethodRepositoryInterface;
 use App\Contracts\Repositories\ShippingTypeRepositoryInterface;
+use App\Enums\PagedList;
 use App\Http\Controllers\BaseController;
+use App\Http\Middleware\ScopeShippingToStaffCountries;
 use App\Http\Requests\Admin\ShippingMethodRequest;
 use Exception;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use App\Services\CategoryShippingCostService;
+use App\Services\Markets\NewMarketShipping;
+use App\Services\Staff\StaffCountryScope;
+use App\Services\Storefront\StorefrontShippingMethods;
 use App\Services\ShippingMethodService;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Contracts\View\View;
@@ -32,6 +37,7 @@ class ShippingMethodController extends BaseController
      * @param CartShippingRepositoryInterface $categoryShippingRepo
      * @param CategoryShippingCostService $categoryShippingCostService
      * @param BusinessSettingRepositoryInterface $businessSettingRepo
+     * @param NewMarketShipping $newMarkets
      */
     public function __construct(
         private readonly ShippingMethodRepositoryInterface       $shippingMethodRepo,
@@ -42,8 +48,12 @@ class ShippingMethodController extends BaseController
         private readonly CartShippingRepositoryInterface         $categoryShippingRepo,
         private readonly CategoryShippingCostService             $categoryShippingCostService,
         private readonly BusinessSettingRepositoryInterface      $businessSettingRepo,
+        private readonly NewMarketShipping                       $newMarkets,
     )
     {
+        // A shipping method belongs to a market, so editing, switching off or deleting one is an act in that market: an employee restricted
+        // to some countries may act only on their own methods (GCC-14c slice 6, StaffShippingRoutes).
+        $this->middleware(ScopeShippingToStaffCountries::class);
     }
 
     /**
@@ -57,23 +67,20 @@ class ShippingMethodController extends BaseController
             orderBy: ['id' => 'desc'],
             searchValue: requestString('order_search') ?: null,
             filters: ['creator_type' => 'admin'],
-            dataLimit: getWebConfig(name: 'pagination_limit')
+            dataLimit: PagedList::sizeOrTheShopsDefault()
         );
         $allCategoryIds = $this->categoryRepo->getListWhere(filters: ['position' => 0], dataLimit: 'all')->pluck('id')->toArray();
-        $allCategoryShippingCostArray = $this->categoryShippingCostRepo->getListWhere(
-            orderBy: ['id' => 'desc'],
-            filters: ['seller_id' => 0],
-            dataLimit: 'all',
-        )->pluck('category_id')->toArray();
-        foreach ($allCategoryIds as $id) {
-            if (!in_array($id, $allCategoryShippingCostArray)) {
-                $this->categoryShippingCostRepo->add(
-                    data: $this->categoryShippingCostService->getAddCategoryWiseShippingCostData(
-                        addedBy: 'admin',
-                        id: $id
-                    )
-                );
-            }
+
+        // Which categories have no cost row is a question about the WHOLE table and is asked unscoped: the listing below is narrowed to the
+        // employee's countries, and asking this narrowed would call every other market's row missing and make a second one for it each time
+        // an employee of another country opened the screen.
+        foreach ($this->categoryShippingCostService->categoriesWithNoCostRow(categoryIds: $allCategoryIds) as $id) {
+            $this->categoryShippingCostRepo->add(
+                data: $this->categoryShippingCostService->getAddCategoryWiseShippingCostData(
+                    addedBy: 'admin',
+                    id: $id
+                )
+            );
         }
         $adminShipping = $this->shippingTypeRepo->getFirstWhere(
             params: ['seller_id' => 0]
@@ -86,7 +93,11 @@ class ShippingMethodController extends BaseController
         )->filter(function ($item) use ($request) {
             return $item?->category != null;
         });
-        return view('admin-views.shipping-method.index', compact('allCategoryShippingCost', 'shippingMethods', 'adminShipping'));
+        return view('admin-views.shipping-method.index', [
+            ...compact('allCategoryShippingCost', 'shippingMethods', 'adminShipping'),
+            'newMarkets' => $this->newMarkets,
+            'marketsToChooseFrom' => $this->newMarkets->marketsToChooseFrom(),
+        ]);
     }
 
 
@@ -96,7 +107,20 @@ class ShippingMethodController extends BaseController
      */
     public function add(ShippingMethodRequest $request): RedirectResponse
     {
-        $this->shippingMethodRepo->add($this->shippingMethodService->addShippingMethodData(request: $request, addedBy: 'admin'));
+        // GCC-14c slice 6: a row made with no market becomes the DEFAULT storefront's, which is the one market a restricted employee is
+        // least likely to have meant and most likely to be unable to touch afterwards. So an employee of ONE country creates in it, and an
+        // employee of several or of none is told to say which rather than having one chosen for them.
+        // One who names a market that was added from the panel has said it.
+        $market = $request->market();
+        $refusal = $market === null ? app(StaffCountryScope::class)->whyItMayNotCreateAShippingRow() : null;
+
+        if ($refusal !== null) {
+            ToastMagic::error(translate($refusal));
+
+            return redirect()->route('admin.business-settings.shipping-method.index');
+        }
+
+        $this->shippingMethodRepo->add($this->shippingMethodService->addShippingMethodData(request: $request, addedBy: 'admin', market: $market));
 
         updateSetupGuideCacheKey(key: 'shipping_method', panel: 'admin');
         ToastMagic::success(translate('successfully_added'));
@@ -109,22 +133,41 @@ class ShippingMethodController extends BaseController
      */
     public function updateStatus(Request $request): JsonResponse
     {
-        $this->shippingMethodRepo->update(id: $request['id'], data: ['status' => $request['status']]);
+        $this->shippingMethodRepo->update(id: $request['id'], data: ['status' => $request->get('status', 0)]);
         updateSetupGuideCacheKey(key: 'shipping_method', panel: 'admin');
-        return response()->json(['success' => 1, 'message' => translate('Status_updated_successfully!')], status: 200);
+        return response()->json(['success' => 1, 'message' => translate('Status_updated_successfully')], status: 200);
     }
 
     /**
-     * @param string|int $id
-     * @return View|RedirectResponse
+     * The edit form of one shipping method, or a refusal if there is no such method.
+     *
+     * Two things were wrong here and the second is why the first was never noticed.
+     *
+     * The method was handed to the view whatever the lookup answered, null included, and
+     * `admin-views.shipping-method.update-view` reads `$method['id']` to build the form's action, so an id no row matches was a 500 on a
+     * GET an operator reaches by following a stale link or editing the address bar. Its own twin,
+     * `Vendor\Shipping\ShippingMethodController::getUpdateView`, has always refused and redirected. Same family as 8cb4c881 and card
+     * #160.
+     *
+     * And the id 1 was refused with `back()` and no message at all, which looked like a protected platform default and is not one:
+     * `update()`, `updateStatus()` and `delete()` in this same file take ANY id, 1 included, and `admin-views.shipping-method.index`
+     * renders the edit link for every row it lists. So the branch stopped an operator SEEING a row they may already rewrite and delete,
+     * and stopped them silently. Whatever row 1 is in an installed database -- `shipping_methods` has no create migration in this
+     * repository, so nothing here can say -- the read is no narrower than the writes beside it, and the refusal that is left is the one
+     * about a row that is not there.
+     *
+     * `shipping_method_is_unavailable` is the key `RestAPI/v1/ShippingMethodController` and `Customer/SystemController` already answer for
+     * a method that cannot be served, and it has a text in all seven locales, so no new word enters the application.
      */
     public function getUpdateView(string|int $id): View|RedirectResponse
     {
-        if ($id != 1) {
-            $method = $this->shippingMethodRepo->getFirstWhere(params: ['id' => $id]);
-            return view('admin-views.shipping-method.update-view', compact('method'));
+        $method = $this->shippingMethodRepo->getFirstWhere(params: ['id' => $id]);
+        if (!$method) {
+            ToastMagic::error(translate('shipping_method_is_unavailable'));
+            return redirect()->route('admin.business-settings.shipping-method.index');
         }
-        return back();
+
+        return view('admin-views.shipping-method.update-view', [...compact('method'), 'newMarkets' => $this->newMarkets]);
     }
 
     /**
@@ -135,8 +178,14 @@ class ShippingMethodController extends BaseController
      */
     public function update(ShippingMethodRequest $request, string|int $id): RedirectResponse
     {
-        $this->shippingMethodRepo->update(id: $id, data: $this->shippingMethodService->addShippingMethodData(request: $request, addedBy: 'admin'));
-        $this->categoryShippingRepo->updateWhere(params: ['shipping_method_id' => $id], data: ['shipping_cost' => currencyConverter($request['cost'])]);
+        $data = $this->shippingMethodService->addShippingMethodData(
+            request: $request,
+            addedBy: 'admin',
+            market: $this->newMarkets->marketOfTheMethod(id: $id),
+            pricedIn: $this->shippingMethodRepo->getFirstWhere(params: ['id' => $id])?->{StorefrontShippingMethods::COLUMN},
+        );
+        $this->shippingMethodRepo->update(id: $id, data: $data);
+        $this->categoryShippingRepo->updateWhere(params: ['shipping_method_id' => $id], data: ['shipping_cost' => $data['cost']]);
         updateSetupGuideCacheKey(key: 'shipping_method', panel: 'admin');
         ToastMagic::success(translate('successfully_updated'));
         return redirect()->route('admin.business-settings.shipping-method.index');

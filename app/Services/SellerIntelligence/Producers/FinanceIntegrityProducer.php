@@ -3,12 +3,15 @@
 namespace App\Services\SellerIntelligence\Producers;
 
 use App\Services\Marketplace\OperationsPolicy;
+use App\Models\OrderDetail;
 use App\Models\SellerInsight;
-use App\Services\SellerCenter\Copy;
 use App\Models\VendorLedgerEntry;
 use App\Services\SellerIntelligence\InsightDraft;
+use App\Services\SellerIntelligence\InsightMoney;
 use App\Services\SellerIntelligence\InsightProducer;
+use App\Services\SellerIntelligence\InsightSentence;
 use App\Services\SellerIntelligence\Severity\ImpactSignals;
+use App\Services\Storefront\StorefrontCurrency;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -47,8 +50,8 @@ class FinanceIntegrityProducer implements InsightProducer
 
         $graceHours = app(OperationsPolicy::class)->financeGraceHours();
 
-        $delivered = DB::table('order_details')
-            ->where('seller_id', $sellerId)
+        $delivered = OrderDetail::ofSeller(sellerId: $sellerId)
+            ->toBase()
             ->where('delivery_status', 'delivered')
             ->whereBetween('created_at', [now()->subDays(self::LOOKBACK_DAYS), now()->subHours($graceHours)])
             ->orderByDesc('id')
@@ -73,23 +76,27 @@ class FinanceIntegrityProducer implements InsightProducer
             return [];
         }
 
-        $uncredited = round($missing->sum(fn (object $line) => (float) $line->price * (int) $line->qty), 2);
+        $markets = DB::table('orders')->whereIn('id', $missing->pluck('order_id')->unique()->all())->pluck('storefront_country', 'id');
+        $missing->each(fn (object $line) => $line->storefront_country = $markets[$line->order_id] ?? null);
+        $worth = fn (object $line): float => (float) $line->price * (int) $line->qty;
+        $uncredited = round($missing->sum($worth), app(StorefrontCurrency::class)->finestDecimals());
 
         yield new InsightDraft(
             sellerId: $sellerId,
             type: self::TYPE,
             severity: SellerInsight::SEVERITY_HIGH,
             title: 'insight_delivered_without_earning',
-            body: Copy::choice(
+            body: InsightSentence::choice(
                 'insight_body_delivered_without_earning_one',
                 'insight_body_delivered_without_earning',
                 $missing->count(),
-                ['value' => $uncredited],
+                ['value' => app(InsightMoney::class)->sum(rows: $missing, amountOf: $worth)],
             ),
             entityType: 'finance_check',
             entityId: 'missing_earning',
             metric: $missing->count(),
             impact: $uncredited,
+            impactCurrency: app(InsightMoney::class)->currencyOf(rows: $missing),
             actionKey: 'open_statement',
             actionParams: ['order_ids' => $missing->pluck('order_id')->unique()->take(50)->values()->all()],
             category: SellerInsight::CATEGORY_FINANCE,

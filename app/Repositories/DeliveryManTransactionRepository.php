@@ -39,9 +39,11 @@ class DeliveryManTransactionRepository implements DeliveryManTransactionReposito
     {
         $query = $this->deliveryManTransaction->with($relations)
             ->when($searchValue, function ($query)use($searchValue){
-                $query->orWhere('f_name', 'like', "%$searchValue%")
-                    ->orWhere('l_name', 'like', "%$searchValue%")
-                    ->orWhere('phone', 'like', "%$searchValue%");
+                $query->where(function ($query) use ($searchValue) {
+                    $query->orWhere('f_name', 'like', "%$searchValue%")
+                        ->orWhere('l_name', 'like', "%$searchValue%")
+                        ->orWhere('phone', 'like', "%$searchValue%");
+                });
             })
             ->when(isset($filters['delivery_man_id']), function($query) use($filters){
                 return $query->where(['delivery_man_id' => $filters['delivery_man_id']]);
@@ -59,7 +61,9 @@ class DeliveryManTransactionRepository implements DeliveryManTransactionReposito
 
     public function update(string $id, array $data): bool
     {
-        return $this->deliveryManTransaction->find($id)->update($data);
+        $deliveryManTransaction = $this->deliveryManTransaction->find($id);
+
+        return $deliveryManTransaction ? $deliveryManTransaction->update($data) : false;
     }
 
     public function delete(array $params): bool

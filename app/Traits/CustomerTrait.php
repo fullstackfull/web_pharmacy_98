@@ -6,15 +6,12 @@ use App\Contracts\Repositories\CustomerRepositoryInterface;
 use App\Contracts\Repositories\LoyaltyPointTransactionRepositoryInterface;
 use App\Contracts\Repositories\OrderDetailRepositoryInterface;
 use App\Contracts\Repositories\PhoneOrEmailVerificationRepositoryInterface;
-use App\Models\BusinessSetting;
-use App\Models\User;
-use App\Models\WalletTransaction;
-use Carbon\CarbonInterval;
-use Exception;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
-use App\Utils\Helpers;
-use App\Utils\Convert;
+use App\Services\Identity\OneTimeCodeResendInterval;
+use App\Services\Storefront\LedgerOrigin;
+use App\Models\WalletTransaction;
+use App\Services\Customer\WalletPosting;
+use App\Services\Customer\CustomerWalletWriter;
 
 trait CustomerTrait
 {
@@ -39,62 +36,35 @@ trait CustomerTrait
         return $loyaltyPoint;
     }
 
-    protected function createWalletTransaction($user_id, float $amount, $transaction_type, $reference, $payment_data = []): bool|WalletTransaction
+    /**
+     * Moves money into or out of a customer's wallet and records it, through the one locked writer.
+     *
+     * The copy of that write this trait held is gone: {@see CustomerWalletWriter} reads and writes the balance with the customer's row
+     * locked, and {@see WalletPosting} shapes the amount. The one thing this copy did differently is kept and named: the WEBSITE's
+     * reading of what a point is worth, which is the formula every screen this trait serves has always converted at.
+     *
+     * @param array<string, mixed> $payment_data
+     * @return bool|WalletTransaction the row for the types {@see CustomerWalletWriter::RETURNS_THE_ROW} names, `true` for the rest, and
+     *                                false when the wallet is switched off, the customer does not exist, the balance would go below
+     *                                nothing, or the write failed and was rolled back.
+     */
+    protected function createWalletTransaction($user_id, float $amount, $transaction_type, $reference, $payment_data = [], ?LedgerOrigin $origin = null): bool|WalletTransaction
     {
-        if (BusinessSetting::where('type', 'wallet_status')->first()->value != 1) return false;
-        $user = User::find($user_id);
-        $currentBalance = $user->wallet_balance;
-
-        $walletTransaction = new WalletTransaction();
-        $walletTransaction->user_id = $user->id;
-        $walletTransaction->transaction_id = \Str::uuid();
-        $walletTransaction->reference = $reference;
-        $walletTransaction->transaction_type = $transaction_type;
-        $walletTransaction->payment_method = $payment_data['payment_method'] ?? null;
-
-        $debit = 0.0;
-        $credit = 0.0;
-        $addFundToWalletBonus = 0;
-
-        if (in_array($transaction_type, ['add_fund_by_admin', 'add_fund', 'order_refund', 'loyalty_point'])) {
-            $credit = $amount;
-            if ($transaction_type == 'add_fund') {
-                $walletTransaction->admin_bonus = Helpers::add_fund_to_wallet_bonus(Convert::usd($amount ?? 0));
-                $addFundToWalletBonus = Helpers::add_fund_to_wallet_bonus(Convert::usd($amount ?? 0));
-            } else if ($transaction_type == 'loyalty_point') {
-                $credit = localToDefaultCurrency(amount: loyaltyPointToLocalCurrency(amount: $amount));
-            }
-        } else if ($transaction_type == 'order_place') {
-            $debit = $amount;
-        }
-
-        $creditAmount = currencyConverter($credit);
-        $debitAmount = currencyConverter($debit);
-        $walletTransaction->credit = $creditAmount;
-        $walletTransaction->debit = $debitAmount;
-        $walletTransaction->balance = $currentBalance + $creditAmount - $debitAmount;
-        $walletTransaction->created_at = now();
-        $walletTransaction->updated_at = now();
-        $user->wallet_balance = $currentBalance + $addFundToWalletBonus + $creditAmount - $debitAmount;
-
-        try {
-            DB::beginTransaction();
-            $user->save();
-            $walletTransaction->save();
-            DB::commit();
-            if (in_array($transaction_type, ['loyalty_point', 'order_place', 'add_fund_by_admin'])) return $walletTransaction;
-            return true;
-        } catch (Exception $ex) {
-            info($ex);
-            DB::rollback();
-            return false;
-        }
+        return CustomerWalletWriter::write(
+            customerId: $user_id,
+            posting: $transaction_type === 'loyalty_point'
+                // The website's reading of what a point is worth (E-14, LF-1): the points over the rate in the currency in force,
+                // taken back to the unit the balance is stored in. The apps read the same setting the other way, which is why the
+                // reading is named and not assumed.
+                ? WalletPosting::loyaltyPointsConvertedOnTheWeb(points: $amount, reference: $reference, paymentData: $payment_data)
+                : WalletPosting::of(transactionType: $transaction_type, amount: $amount, reference: $reference, paymentData: $payment_data),
+            origin: $origin,
+        );
     }
-
     public function checkCustomerOTPBlockTimeOrInvalid(object|array|null $verificationData, string|null $identity): array
     {
         $maxOTPHit = getWebConfig(name: 'maximum_otp_hit') ?? 5;
-        $maxOTPHitTime = getWebConfig(name: 'otp_resend_time') ?? 60; // seconds
+        $maxOTPHitTime = app(OneTimeCodeResendInterval::class)->seconds(); // seconds
         $tempBlockTime = getWebConfig(name: 'temporary_block_time') ?? 600; // seconds
 
         $status = 0;
@@ -105,7 +75,7 @@ trait CustomerTrait
                 $time = $tempBlockTime - Carbon::parse($verificationData->temp_block_time)->DiffInSeconds();
                 $status = 1;
                 $code = 'otp_block_time';
-                $message = translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                $message = translate('please_try_again_after_') . waitingTime(seconds: $time);
             } else if ($verificationData['is_temp_blocked'] == 1 && Carbon::parse($verificationData['created_at'])->DiffInSeconds() >= $tempBlockTime) {
                 $this->phoneOrEmailVerificationRepo->updateOrCreate(params: ['phone_or_email' => $identity], value: [
                     'otp_hit_count' => 0,
@@ -124,7 +94,7 @@ trait CustomerTrait
                 $time = $tempBlockTime - Carbon::parse($verificationData['temp_block_time'])->DiffInSeconds();
                 $status = 1;
                 $code = 'otp_temp_blocked';
-                $message = translate('Too_many_attempts.') . ' ' . translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                $message = translate('Too_many_attempts.') . ' ' . translate('please_try_again_after_') . waitingTime(seconds: $time);
             }
 
             $verificationNewData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $identity]);
@@ -148,7 +118,7 @@ trait CustomerTrait
     public function checkPasswordResetOTPBlockTimeOrInvalid(object|array|null $verificationData, string|null $identity): array
     {
         $maxOTPHit = getWebConfig(name: 'maximum_otp_hit') ?? 5;
-        $maxOTPHitTime = getWebConfig(name: 'otp_resend_time') ?? 60; // seconds
+        $maxOTPHitTime = app(OneTimeCodeResendInterval::class)->seconds(); // seconds
         $tempBlockTime = getWebConfig(name: 'temporary_block_time') ?? 600; // seconds
 
         $status = 0;
@@ -159,7 +129,7 @@ trait CustomerTrait
                 $time = $tempBlockTime - Carbon::parse($verificationData->temp_block_time)->DiffInSeconds();
                 $status = 1;
                 $code = 'otp_block_time';
-                $message = translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                $message = translate('please_try_again_after_') . waitingTime(seconds: $time);
             } else if ($verificationData['is_temp_blocked'] == 1 && Carbon::parse($verificationData['created_at'])->DiffInSeconds() >= $tempBlockTime) {
                 $this->passwordResetRepo->updateOrCreate(params: ['identity' => $identity], value: [
                     'otp_hit_count' => 0,
@@ -176,7 +146,7 @@ trait CustomerTrait
                 $time = $tempBlockTime - Carbon::parse($verificationData['temp_block_time'])->DiffInSeconds();
                 $status = 1;
                 $code = 'otp_temp_blocked';
-                $message = translate('Too_many_attempts.') . ' ' . translate(' please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                $message = translate('Too_many_attempts.') . ' ' . translate(' please_try_again_after_') . waitingTime(seconds: $time);
             }
             $verificationNewData = $this->passwordResetRepo->getFirstWhere(params: ['identity' => $identity]);
             $this->passwordResetRepo->updateOrCreate(params: ['identity' => $identity], value: [

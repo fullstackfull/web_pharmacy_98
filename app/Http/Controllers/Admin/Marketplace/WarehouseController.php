@@ -3,9 +3,14 @@
 namespace App\Http\Controllers\Admin\Marketplace;
 
 use App\Http\Controllers\BaseController;
+use App\Http\Middleware\ScopeMarketplaceToStaffCountries;
 use App\Models\Product;
 use App\Models\Warehouse;
+use App\Services\Marketplace\WarehouseMarkets;
+use App\Services\Marketplace\GoodsByNumber;
+use App\Services\Marketplace\WarehousesAsBuildings;
 use App\Services\Marketplace\WarehouseService;
+use App\Services\Staff\StaffCountryScope;
 use App\Services\AuditLogger;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Contracts\View\View;
@@ -22,14 +27,31 @@ class WarehouseController extends BaseController
     public function __construct(
         private readonly WarehouseService $warehouses,
         private readonly AuditLogger $audit,
+        private readonly WarehouseMarkets $markets,
+        private readonly StaffCountryScope $staff,
+        private readonly WarehousesAsBuildings $buildings,
     ) {
+        // Slice 5 of the staff country scopes (GCC-14c): these four screens MOVE stock, so a restricted employee reaches only the
+        // products of their own countries on them -- the lists and the balances, and every write that names a product, a batch or a
+        // purchase order. Inert while the switch is off.
+        $this->middleware(ScopeMarketplaceToStaffCountries::class);
     }
 
     public function index(Request|null $request, ?string $type = null): View
     {
         $warehouses = collect();
         if (Schema::hasTable('warehouses')) {
-            $warehouses = Warehouse::ownedBy(null)->orderByDesc('is_default')->orderBy('name')->get();
+            $listing = Warehouse::ownedBy(null)->orderByDesc('is_default')->orderBy('name');
+            $bound = $this->staff->boundCountries();
+
+            // A1-18: a warehouse carries no market of its own, so a restricted employee was shown every shelf -- the one thing on these
+            // screens that was NOT narrowed. Its market is derived from what is on it, which presupposes nothing about the owner's open
+            // question of whether one warehouse may hold two markets' stock. An empty shelf names no market and is shown to everybody.
+            if ($bound !== null) {
+                $listing = $this->markets->narrow(query: $listing, countries: $bound);
+            }
+
+            $warehouses = $listing->get();
         }
 
         // Optional product-distribution lookup.
@@ -48,6 +70,9 @@ class WarehouseController extends BaseController
             'productId' => $productId,
             'product' => $product,
             'breakdown' => $breakdown,
+            'goods' => $product ? (GoodsByNumber::of(productIds: [$product->id])[$product->id] ?? null) : null,
+            'street' => $this->buildings->of(warehouses: $warehouses),
+            'waiting' => $product ? [] : $this->buildings->waitingForAPlace(most: 6),
         ]);
     }
 
@@ -61,6 +86,7 @@ class WarehouseController extends BaseController
         ]);
         $validated['seller_id'] = null;
         $validated['is_default'] = (bool) ($validated['is_default'] ?? false);
+        $validated['status'] = Warehouse::STATUS_ACTIVE;
         $validated['created_by'] = auth('admin')->id();
 
         // Only one default platform warehouse at a time.

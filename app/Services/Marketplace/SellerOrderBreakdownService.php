@@ -4,8 +4,11 @@ namespace App\Services\Marketplace;
 
 use App\Models\Order;
 use App\Models\OrderDetail;
+use App\Models\OrderItemCommissionEdit;
 use App\Models\OrderTransaction;
 use App\Models\VendorLedgerEntry;
+use App\Services\DiscountShares\WhoBoreTheDiscounts;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -30,6 +33,9 @@ use Illuminate\Support\Facades\Schema;
  *   settlement ran has no earning recorded, and the honest answer is to show what the order itself
  *   states and say the rest is not settled — never to compute a plausible number and present it as
  *   what the seller will receive.
+ *
+ * Every figure is in the currency the order was sold in and is shown to that currency's decimals (SellerMoney), so the
+ * commission a seller reads here is the one the order itself records.
  */
 class SellerOrderBreakdownService
 {
@@ -37,8 +43,11 @@ class SellerOrderBreakdownService
     public const SOURCE_ORDER_TRANSACTION = 'order_transaction';
     public const SOURCE_NOT_RECORDED = 'not_recorded';
 
-    public function __construct(private readonly VendorLedger $ledger)
-    {
+    public function __construct(
+        private readonly SellerRevenueCurrency $currencies,
+        private readonly SellerMoney $money,
+        private readonly WhoBoreTheDiscounts $whoBore,
+    ) {
     }
 
     /**
@@ -55,27 +64,30 @@ class SellerOrderBreakdownService
         }
 
         $order = Order::find($orderId);
-        $items = $this->itemTotals($details);
-        $commission = $this->commissionFrom($orderId, $sellerId, $details);
+        $currency = $this->currencies->codeOf($order?->{SellerRevenueCurrency::CURRENCY_COLUMN});
+        $items = $this->itemTotals($details, $currency);
+        $commission = $this->commissionFrom($orderId, $sellerId, $details, $currency);
+        $entries = $this->entriesOf($details, $sellerId);
 
         return [
             'source' => $commission['source'],
-            'currency' => $this->ledger->baseCurrency(),
+            'currency' => $currency !== '' ? $currency : null,
             'items' => $items,
             // What the seller is judged to have sold, before the marketplace takes its share.
             'commissionable_amount' => $commission['commissionable_amount'],
             'commission_amount' => $commission['commission_amount'],
             'commission_rules' => $commission['rules'],
             'reversed_amount' => $commission['reversed_amount'],
-            'seller_receives' => $commission['seller_net_amount'],
+            'seller_receives' => $this->withWhatThePlatformPays(commission: $commission, entries: $entries, currency: $currency),
+            'discounts' => $this->whoPaidForTheDiscounts($order, $currency),
             // Present so a client can say "not settled yet" rather than showing a blank where a
             // number should be.
             'is_settled' => $commission['source'] !== self::SOURCE_NOT_RECORDED,
-            'shipping' => $this->shipping($order, $details),
-            'order_total' => $order ? round((float) $order->order_amount, 2) : null,
+            'shipping' => $this->shipping($order, $currency),
+            'order_total' => $order ? $this->money->shown(amount: $order->order_amount, currency: $currency) : null,
             'payment_method' => $order?->payment_method,
             'payment_status' => $order?->payment_status,
-            'ledger' => $this->ledgerEntries($details, $sellerId),
+            'ledger' => $this->ledgerEntries($entries, $currency),
         ];
     }
 
@@ -92,25 +104,33 @@ class SellerOrderBreakdownService
         // returned with somebody else's margins in it.
         // Without the digital-file storage rows the model eager-loads by default: this reads
         // quantities and money, and nothing here ever looks at a download link.
-        return OrderDetail::withoutEagerLoads()
-            ->where(['order_id' => $orderId, 'seller_id' => $sellerId])
+        return OrderDetail::ofSeller(sellerId: $sellerId)
+            ->withoutEagerLoads()
+            ->where('order_id', $orderId)
             ->get();
     }
 
     /**
      * What the seller sold, from the order lines themselves.
      *
+     * A line stores the price of one unit, and the discount and the tax of the whole line: every writer of a line saves them that way, and
+     * Revenue::NET_LINE reads them that way. Multiplying those two by the quantity again told the seller of three units that nine units' worth of
+     * discount had been given.
+     *
      * @param  Collection<int, OrderDetail>  $details
      * @return array<string, mixed>
      */
-    private function itemTotals(Collection $details): array
+    private function itemTotals(Collection $details, string $currency): array
     {
+        $price = (float) $details->sum(fn (OrderDetail $line) => (float) $line->price * (int) $line->qty);
+        $discount = (float) $details->sum(fn (OrderDetail $line) => (float) $line->discount);
+
         return [
             'count' => $details->count(),
             'quantity' => (int) $details->sum('qty'),
-            'price' => round((float) $details->sum(fn (OrderDetail $line) => (float) $line->price * (int) $line->qty), 2),
-            'discount' => round((float) $details->sum(fn (OrderDetail $line) => (float) $line->discount * (int) $line->qty), 2),
-            'tax' => round((float) $details->sum(fn (OrderDetail $line) => (float) $line->tax * (int) $line->qty), 2),
+            'price' => $this->money->shown(amount: $price, currency: $currency),
+            'discount' => $this->money->shownDiscount(price: $price, discount: $discount, currency: $currency),
+            'tax' => $this->money->shown(amount: $details->sum(fn (OrderDetail $line) => (float) $line->tax), currency: $currency),
         ];
     }
 
@@ -120,7 +140,7 @@ class SellerOrderBreakdownService
      * @param  Collection<int, OrderDetail>  $details
      * @return array<string, mixed>
      */
-    private function commissionFrom(int|string $orderId, int|string $sellerId, Collection $details): array
+    private function commissionFrom(int|string $orderId, int|string $sellerId, Collection $details, string $currency): array
     {
         if (Schema::hasTable('order_item_commissions')) {
             $lines = DB::table('order_item_commissions')
@@ -130,19 +150,19 @@ class SellerOrderBreakdownService
             if ($lines->isNotEmpty()) {
                 return [
                     'source' => self::SOURCE_COMMISSION_LEDGER,
-                    'commissionable_amount' => round((float) $lines->sum('commissionable_amount'), 2),
-                    'commission_amount' => round((float) $lines->sum('commission_amount'), 2),
-                    'seller_net_amount' => round((float) $lines->sum('seller_net_amount'), 2),
-                    'reversed_amount' => round((float) $lines->sum('reversed_amount'), 2),
+                    'commissionable_amount' => $this->money->shown(amount: $lines->sum('commissionable_amount'), currency: $currency),
+                    'commission_amount' => $this->money->shown(amount: $lines->sum('commission_amount'), currency: $currency),
+                    'seller_net_amount' => $this->money->shown(amount: $lines->sum('seller_net_amount'), currency: $currency),
+                    'reversed_amount' => $this->money->shown(amount: $lines->sum('reversed_amount'), currency: $currency),
                     // Named, so a seller can see which rule took what rather than one lump sum.
                     'rules' => $lines->map(fn ($line) => [
-                        'label' => $line->rule_label,
+                        'label' => $line->rule_label === null ? null : translateIfKnown($line->rule_label),
                         'scope' => $line->rule_scope_type,
                         'rate_type' => $line->rate_type,
                         'percentage' => $line->percentage === null ? null : (float) $line->percentage,
                         'fixed_amount' => $line->fixed_amount === null ? null : (float) $line->fixed_amount,
-                        'commissionable_amount' => round((float) $line->commissionable_amount, 2),
-                        'commission_amount' => round((float) $line->commission_amount, 2),
+                        'commissionable_amount' => $this->money->shown(amount: $line->commissionable_amount, currency: $currency),
+                        'commission_amount' => $this->money->shown(amount: $line->commission_amount, currency: $currency),
                     ])->values()->all(),
                 ];
             }
@@ -155,9 +175,9 @@ class SellerOrderBreakdownService
         if ($transaction) {
             return [
                 'source' => self::SOURCE_ORDER_TRANSACTION,
-                'commissionable_amount' => round((float) $transaction->order_amount, 2),
-                'commission_amount' => round((float) $transaction->admin_commission, 2),
-                'seller_net_amount' => round((float) $transaction->seller_amount, 2),
+                'commissionable_amount' => $this->money->shown(amount: $transaction->order_amount, currency: $currency),
+                'commission_amount' => $this->money->shown(amount: $transaction->admin_commission, currency: $currency),
+                'seller_net_amount' => $this->money->shown(amount: $transaction->seller_amount, currency: $currency),
                 'reversed_amount' => 0.0,
                 'rules' => [],
             ];
@@ -178,43 +198,92 @@ class SellerOrderBreakdownService
     /**
      * Who pays to move the order, and how much.
      *
-     * @param  Collection<int, OrderDetail>  $details
      * @return array<string, mixed>
      */
-    private function shipping(?Order $order, Collection $details): array
+    private function shipping(?Order $order, string $currency): array
     {
         return [
-            'cost' => $order ? round((float) $order->shipping_cost, 2) : null,
+            'cost' => $order ? $this->money->shown(amount: $order->shipping_cost, currency: $currency) : null,
             // The marketplace decides who bears shipping per order; a seller reading a margin needs
             // to know whether this came out of theirs.
             'borne_by' => $order?->shipping_responsibility,
             'is_free' => (bool) ($order?->is_shipping_free),
-            'deliveryman_charge' => $order ? round((float) $order->deliveryman_charge, 2) : null,
+            'deliveryman_charge' => $order ? $this->money->shown(amount: $order->deliveryman_charge, currency: $currency) : null,
         ];
+    }
+
+    /**
+     * What the shop is paid for the order: the goods less their commission, and what the platform bore of the discounts it gave on them.
+     *
+     * @param array<string, mixed> $commission
+     * @param Collection<int, VendorLedgerEntry> $entries
+     */
+    private function withWhatThePlatformPays(array $commission, Collection $entries, string $currency): ?float
+    {
+        if ($commission['source'] !== self::SOURCE_COMMISSION_LEDGER) {
+            return $commission['seller_net_amount'];
+        }
+
+        $paidForDiscounts = $entries->where('entry_type', VendorLedgerEntry::TYPE_DISCOUNT_SHARE)
+            ->sum(fn (VendorLedgerEntry $entry): float => $entry->credit - $entry->debit);
+
+        return $this->money->shown(amount: $commission['seller_net_amount'] + $paidForDiscounts, currency: $currency);
+    }
+
+    /**
+     * Each discount of the order that has a record, with the part the platform bore and the part this shop did.
+     *
+     * @return list<array{source: string, discount: float, paid_by_the_platform: float, paid_by_the_shop: float}>
+     */
+    private function whoPaidForTheDiscounts(?Order $order, string $currency): array
+    {
+        return $order === null ? [] : collect($this->whoBore->recordedOf($order))
+            ->map(fn (array $borne, string $source): array => [
+                'source' => $source,
+                'discount' => $this->money->shown(amount: $borne['platform'] + $borne['shop'], currency: $currency),
+                'paid_by_the_platform' => $this->money->shown(amount: $borne['platform'], currency: $currency),
+                'paid_by_the_shop' => $this->money->shown(amount: $borne['shop'], currency: $currency),
+            ])->values()->all();
     }
 
     /**
      * The ledger lines this order produced, which is where the money actually moves.
      *
      * @param  Collection<int, OrderDetail>  $details
-     * @return array<int, array<string, mixed>>
+     * @return Collection<int, VendorLedgerEntry>
      */
-    private function ledgerEntries(Collection $details, int|string $sellerId): array
+    private function entriesOf(Collection $details, int|string $sellerId): Collection
     {
         if (!Schema::hasTable('vendor_ledger_entries')) {
-            return [];
+            return collect();
         }
+
+        $edits = Schema::hasTable('order_item_commission_edits')
+            ? OrderItemCommissionEdit::whereIn('order_id', $details->pluck('order_id')->unique())->pluck('id')
+            : collect();
 
         return VendorLedgerEntry::query()
             ->where('seller_id', $sellerId)
-            ->where('reference_type', 'order_details')
-            ->whereIn('reference_id', $details->pluck('id')->all())
+            ->where(fn (Builder $entries) => $entries
+                ->where(fn (Builder $sale) => $sale->where('reference_type', 'order_details')->whereIn('reference_id', $details->pluck('id')->all()))
+                ->when($edits->isNotEmpty(), fn (Builder $either) => $either->orWhere(
+                    fn (Builder $edit) => $edit->where('reference_type', OrderItemCommissionEdit::LEDGER_REFERENCE)->whereIn('reference_id', $edits->all()),
+                )))
             ->orderBy('id')
-            ->get()
+            ->get();
+    }
+
+    /**
+     * @param  Collection<int, VendorLedgerEntry>  $entries
+     * @return array<int, array<string, mixed>>
+     */
+    private function ledgerEntries(Collection $entries, string $currency): array
+    {
+        return $entries
             ->map(fn (VendorLedgerEntry $entry) => [
                 'entry_type' => $entry->entry_type,
-                'credit' => round((float) $entry->credit, 2),
-                'debit' => round((float) $entry->debit, 2),
+                'credit' => $this->money->shown(amount: $entry->credit, currency: $currency),
+                'debit' => $this->money->shown(amount: $entry->debit, currency: $currency),
                 'status' => $entry->status,
                 // When a pending earning becomes withdrawable. The single most asked question about
                 // a seller's balance, and it has never been visible per order.

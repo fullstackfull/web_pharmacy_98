@@ -4,6 +4,8 @@ use App\Http\Controllers\Admin\AdvancedSearchController;
 use App\Http\Controllers\Admin\BusinessSettings\WebsiteSetupController;
 use App\Http\Controllers\Admin\ExpenseTransactionReportController;
 use App\Http\Controllers\Admin\Order\OrderEditController;
+use App\Http\Controllers\Admin\Order\PayLaterOrderController;
+use App\Http\Controllers\Admin\Order\PayLaterPromiseController;
 use App\Http\Controllers\Admin\Promotion\ClearanceSaleController;
 use App\Http\Controllers\Admin\Promotion\ClearanceSalePrioritySetupController;
 use App\Http\Controllers\Admin\Promotion\ClearanceSaleVendorOfferController;
@@ -18,6 +20,7 @@ use App\Http\Controllers\Admin\ProfileController;
 use App\Http\Controllers\Admin\ChattingController;
 use App\Http\Controllers\Admin\POS\CartController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\DashboardFiguresController;
 use App\Http\Controllers\Admin\Auth\LoginController;
 use App\Http\Controllers\Admin\Order\OrderController;
 use App\Http\Controllers\Admin\OrderReportController;
@@ -39,8 +42,10 @@ use App\Http\Controllers\Admin\Settings\SiteMapController;
 use App\Http\Controllers\Admin\Customer\CustomerController;
 use App\Http\Controllers\Admin\Employee\EmployeeController;
 use App\Http\Controllers\Admin\Product\AttributeController;
+use App\Http\Controllers\Admin\Product\AttributeOptionValueController;
 use App\Http\Controllers\Admin\Settings\CurrencyController;
 use App\Http\Controllers\Admin\Settings\LanguageController;
+use App\Http\Requests\Admin\LanguageRequest;
 use App\Http\Controllers\Admin\TransactionReportController;
 use App\Http\Controllers\Admin\InhouseProductSaleController;
 use App\Http\Controllers\Admin\ProductStockReportController;
@@ -76,12 +81,14 @@ use App\Http\Controllers\Admin\Report\RefundTransactionController;
 use App\Http\Controllers\Admin\Settings\DatabaseSettingController;
 use App\Http\Controllers\Admin\Settings\FeaturesSectionController;
 use App\Http\Controllers\Admin\Settings\InvoiceSettingsController;
+use App\Http\Controllers\Admin\ThirdParty\GatewayAccountController;
 use App\Http\Controllers\Admin\ThirdParty\PaymentMethodController;
 use App\Http\Controllers\Admin\Notification\NotificationController;
 use App\Http\Controllers\Admin\Settings\BusinessSettingsController;
 use App\Http\Controllers\Admin\Settings\RobotsMetaContentController;
 use App\Http\Controllers\Admin\Settings\RedirectController;
 use App\Http\Controllers\Admin\Commerce\CampaignController;
+use App\Http\Controllers\Admin\Commerce\CampaignCouponController;
 use App\Http\Controllers\Admin\Commerce\SegmentController;
 use App\Http\Controllers\Admin\Commerce\CollectionController;
 use App\Http\Controllers\Admin\Commerce\ExperimentController;
@@ -91,6 +98,7 @@ use App\Http\Controllers\Admin\Settings\SeoTemplateController;
 use App\Http\Controllers\Admin\Settings\SeoTranslationController;
 use App\Http\Controllers\Admin\Settings\ThemeBuilderController;
 use App\Http\Controllers\Admin\Settings\ThemeSettingsController;
+use App\Http\Controllers\Admin\Settings\ThemeStudioController;
 use App\Http\Controllers\Admin\ThirdParty\SocialMediaChatController;
 use App\Http\Controllers\Admin\Deliveryman\EmergencyContactController;
 use App\Http\Controllers\Admin\HelpAndSupport\SupportTicketController;
@@ -107,7 +115,58 @@ use App\Http\Controllers\Admin\Deliveryman\DeliveryManCashCollectController;
 use App\Http\Controllers\Admin\Settings\StorageConnectionSettingsController;
 use App\Http\Controllers\Admin\Settings\VendorRegistrationSettingController;
 use App\Http\Controllers\Admin\Notification\PushNotificationSettingsController;
+use App\Http\Controllers\Admin\ThirdParty\MetaAppIntegrationController;
+//التكامل مع باقي المنصات////////////////////////////////////////////////////////////////// 30/8/2026
+use App\Http\Controllers\Admin\CartMarketingController;
+use App\Http\Controllers\Admin\ManualMessageController;
+use App\Http\Controllers\Admin\AppCarouselController;
+use App\Http\Controllers\Admin\ZenderSettingController;
+use App\Http\Middleware\EnsureMasterAdmin;
+use App\Http\Middleware\LeavesTheSessionAsItStands;
+use App\Services\Approvals\ApprovalAccess;
+/*
+| Lynomia/Zender OTP gateway settings, app carousel, manual messages and cart marketing.
+|
+| These routes used to sit in a bare `admin` prefix group with no authentication at all, so anyone could
+| read and change the OTP gateway configuration (including pointing its base URL at their own server and
+| pressing "test", which posts the stored API secret there), send messages through the store's messaging
+| account, and edit the app carousel. They now carry the same guard as the rest of the admin panel plus
+| the module permission of the area each belongs to. See docs/integrations/security-findings.md.
+*/
+Route::prefix('admin')->as('admin.')->middleware(['admin', 'actch:admin_panel'])->group(function () {
+    Route::middleware('module:3rd_party_setup')->group(function () {
+        Route::get('/otp/settings', [ZenderSettingController::class, 'show'])->name('zender.settings');
+        Route::put('/zender/settings', [ZenderSettingController::class, 'update'])->name('zender.settings.update')
+            ->middleware(['admin_step_up', 'second_approver:credential_change']);
+        Route::post('/zender/test', [ZenderSettingController::class, 'test'])->name('zender.test');
+        Route::post('/zender/toggle', [ZenderSettingController::class, 'toggleStatus'])->name('zender.settings.toggle')
+            ->middleware(['admin_step_up', 'second_approver:integration_switch']);
 
+        Route::prefix('integrations/manual-message')
+            ->as('integrations.manual-message.')
+            ->controller(ManualMessageController::class)
+            ->group(function () {
+                Route::get('/', 'index')->name('index');
+                Route::post('/check', 'check')->name('check');
+                Route::post('/send', 'send')->name('send');
+            });
+
+        Route::prefix('integrations/cart-marketing')
+            ->as('integrations.cart-marketing.')
+            ->controller(CartMarketingController::class)
+            ->group(function () {
+                Route::get('/', 'index')->name('index');
+                Route::post('/send', 'send')->name('send');
+            });
+    });
+
+    Route::prefix('app-carousel')->as('app-carousel.')->middleware('module:marketing')->controller(AppCarouselController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/update', 'update')->name('update');
+        Route::post('/delete-image', 'deleteImage')->name('delete-image');
+    });
+});
+/////////////////////////////////////////////////////////////////////////////
 
 Route::controller(SharedController::class)->group(function () {
     Route::post('change-language', 'changeLanguage')->name('change-language');
@@ -128,7 +187,20 @@ Route::group(['prefix' => 'login', 'middleware' => ['throttle:auth']], function 
 });
 
 Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', 'actch:admin_panel']], function () {
-    // V2 sidebar pin shortcuts (server-side persistence, per-user)
+   
+
+
+
+       Route::group(['prefix' => 'meta-app', 'as' => 'meta-app.', 'middleware' => ['module:3rd_party_setup']], function () {
+    Route::controller(MetaAppIntegrationController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('store', 'store')->name('store')->middleware(['admin_step_up', 'second_approver:credential_change']);
+    });});
+
+
+
+
+ // V2 sidebar pin shortcuts (server-side persistence, per-user)
     Route::group(['prefix' => 'v2/sidebar-pins', 'as' => 'v2.sidebar-pins.'], function () {
         Route::get('/', [\App\Http\Controllers\Admin\V2SidebarPinController::class, 'index'])->name('index');
         Route::post('toggle',  [\App\Http\Controllers\Admin\V2SidebarPinController::class, 'toggle'])->name('toggle');
@@ -154,10 +226,21 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
     Route::group(['prefix' => 'dashboard', 'as' => 'dashboard.'], function () {
         Route::controller(DashboardController::class)->group(function () {
             Route::get('', 'index')->name('index');
-            Route::post('order-status', 'getOrderStatus')->name('order-status');
-            Route::get('earning-statistics', 'getEarningStatistics')->name('earning-statistics');
-            Route::get('order-statistics', 'getOrderStatistics')->name('order-statistics');
             Route::get('real-time-activities', 'getRealTimeActivities')->name('real-time-activities');
+
+            Route::middleware('module:dashboard')->group(function () {
+                Route::post('order-status', 'getOrderStatus')->name('order-status');
+                Route::get('earning-statistics', 'getEarningStatistics')->name('earning-statistics');
+                Route::get('order-statistics', 'getOrderStatistics')->name('order-statistics');
+            });
+        });
+        Route::middleware('module:dashboard')->group(function () {
+            Route::middleware(LeavesTheSessionAsItStands::class)->group(function () {
+                Route::get('sales', [DashboardFiguresController::class, 'sales'])->name('sales');
+                Route::get('goods', [DashboardFiguresController::class, 'goods'])->name('goods');
+                Route::get('earnings', [ReportController::class, 'earningFigures'])->name('earnings');
+            });
+            Route::post('goal', [DashboardFiguresController::class, 'setGoal'])->middleware('module:system_settings')->name('goal');
         });
     });
 
@@ -181,6 +264,22 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
     });
 
     /*
+    | The approvals inbox (spec item 82): the operable surface of the reusable maker-checker engine.
+    |
+    | Its own group for the reason the audit center above is one: whoever decides a waiting change
+    | holds the module of that change and need not hold the marketplace's. Which request is whose to
+    | decide, and to see, is `ApprovalAccess`; while no setting asks for a second person the inbox is
+    | the marketplace module's alone, as it was. The URL and the route names are unchanged.
+    */
+    Route::group(['prefix' => 'marketplace/approvals', 'as' => 'marketplace.approvals.', 'middleware' => ['module:' . implode(',', ApprovalAccess::MODULES_OF_THE_INBOX)]], function () {
+        Route::controller(\App\Http\Controllers\Admin\Marketplace\ApprovalController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::post('{id}/approve', 'approve')->whereNumber('id')->name('approve');
+            Route::post('{id}/reject', 'reject')->whereNumber('id')->name('reject');
+        });
+    });
+
+    /*
     | Authentication security: the bot defence on every sign-in form, and how a customer recovers
     | their account. Both had settings rows and no writer anywhere in the admin panel.
     */
@@ -188,7 +287,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
         ->prefix('settings/authentication')->name('settings.authentication.')->middleware('module:system_settings')
         ->group(function () {
             Route::get('/', 'index')->name('index');
-            Route::post('/', 'update')->name('update');
+            Route::post('/', 'update')->name('update')->middleware(['admin_step_up', 'second_approver:credential_change']);
         });
 
     /*
@@ -203,7 +302,9 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
         ->prefix('settings/policies')->name('settings.policies.')->middleware('module:system_settings')
         ->group(function () {
             Route::get('/', 'index')->name('index');
-            Route::post('{group}', 'update')->name('update');
+            // The settings that ask for a second person live here too, so saving a group asks for the password; `SecondApproverSettings`
+            // asks for a reason and that second person where a setting that is on would change (G-14).
+            Route::post('{group}', 'update')->name('update')->middleware('admin_step_up');
             // Last, so it cannot swallow the named routes above.
             Route::get('{group}', 'index')->name('group');
         });
@@ -212,6 +313,8 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
     // system is reviewable in the real admin shell — in light/dark and LTR/RTL —
     // rather than discovered later on a production screen.
     Route::view('design-system', 'admin-views.kohl.gallery')->name('design-system');
+    // The same for the website: its parts inside the shop's own frame, in the look that is published.
+    Route::view('design-system/shop', 'admin-views.kohl.shop')->name('design-system.shop');
 
     /*
     | Developer portal: the live API surface for the app teams, the vendor app and any outside
@@ -345,20 +448,26 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
     Route::group(['prefix' => 'profile', 'as' => 'profile.'], function () {
         Route::controller(ProfileController::class)->group(function () {
             Route::get('update/{id}', 'getUpdateView')->name('update');
-            Route::post('update/{id}', 'update');
-            Route::patch('update/{id}', 'updatePassword');
+            // An employee's own password is what `admin_step_up` is proved with, and their e-mail is what it is recovered through, so a
+            // session left open must not be enough to change either (G-14). No second person: nobody else decides about them.
+            Route::post('update/{id}', 'update')->middleware('admin_step_up');
+            Route::patch('update/{id}', 'updatePassword')->middleware('admin_step_up');
         });
     });
 
-    Route::group(['prefix' => 'products', 'as' => 'products.', 'middleware' => ['module:catalog']], function () {
+    Route::group(['prefix' => 'products', 'as' => 'products.', 'middleware' => ['module:catalog', 'money.market']], function () {
         Route::controller(ProductController::class)->group(function () {
             Route::get('list/{type}', 'index')->name('list');
             Route::get('add', 'getAddView')->name('add');
             Route::post('add', 'add')->name('store');
             Route::get('view/{addedBy}/{id}', 'getView')->name('view');
+            Route::get('quick-view/{id}', 'getQuickView')->name('quick-view')->whereNumber('id');
+            Route::get('price-as-met', 'getPriceAsMet')->name('price-as-met');
             Route::post('sku-combination', 'getSkuCombinationView')->name('sku-combination');
             Route::post('digital-variation-combination', 'getDigitalVariationCombinationView')->name('digital-variation-combination');
             Route::post('digital-variation-file-delete', 'deleteDigitalVariationFile')->name('digital-variation-file-delete');
+            Route::get('digital-file/{id}/{fileName?}', 'downloadDigitalFile')->name('digital-file');
+            Route::get('digital-variation-file/{id}/{fileName?}', 'downloadDigitalVariationFile')->name('digital-variation-file');
             Route::post('featured-status', 'updateFeaturedStatus')->name('featured-status');
             Route::get('get-categories', 'getCategories')->name('get-categories');
             Route::post('status-update', 'updateStatus')->name('status-update');
@@ -372,7 +481,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
             Route::get('update/{id}', 'getUpdateView')->name('update');
             Route::post('update/{id}', 'update');
             Route::post('update-product-images/{id}', 'updateProductImages')->name('update-product-images');
-            Route::get('delete-image', 'deleteImage')->name('delete-image');
+            Route::post('delete-image', 'deleteImage')->name('delete-image');
             Route::get('get-variations', 'getVariations')->name('get-variations');
             Route::post('update-quantity', 'updateQuantity')->name('update-quantity');
             Route::get('bulk-import', 'getBulkImportView')->name('bulk-import');
@@ -382,6 +491,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
             Route::post('deny', 'deny')->name('deny');
             Route::post('approve-status', 'approveStatus')->name('approve-status');
             Route::get('product-gallery', 'getProductGalleryView')->name('product-gallery');
+            Route::post('copy-to-country/{id}', 'copyToCountry')->name('copy-to-country');
             Route::get('stock-limit-status/{type}', 'getStockLimitStatus')->name('stock-limit-status');
             Route::post('delete-preview-file', 'deletePreviewFile')->name('delete-preview-file');
             Route::get('request-restock-list', 'getRequestRestockListView')->name('request-restock-list');
@@ -392,12 +502,19 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
 
     Route::group(['prefix' => 'products', 'as' => 'products.'], function () {
         Route::controller(ProductController::class)->group(function () {
-            Route::get('multiple-product-details', 'getMultipleProductDetailsView')->name('multiple-product-details');
-            Route::get('search', 'getSearchedProductsView')->name('search-product');
-            Route::get('search-all-product', 'getSearchedAllProductsView')->name('search-all-type-product');
+            // The reviews filter (people) and the deal-of-the-day page (marketing) both search with this one.
+            Route::get('search', 'getSearchedProductsView')->middleware('module:marketing,people')->name('search-product');
+
+            Route::middleware('module:marketing')->group(function () {
+                Route::get('multiple-product-details', 'getMultipleProductDetailsView')->name('multiple-product-details');
+                Route::get('search-all-product', 'getSearchedAllProductsView')->name('search-all-type-product');
+            });
+
             // Pickers on the product form (frequently bought together): searchable, id-based.
-            Route::get('picker-options', 'getProductPickerOptions')->name('picker-options');
-            Route::get('picker-labels', 'getProductPickerLabels')->name('picker-labels');
+            Route::middleware('module:catalog')->group(function () {
+                Route::get('picker-options', 'getProductPickerOptions')->name('picker-options');
+                Route::get('picker-labels', 'getProductPickerLabels')->name('picker-labels');
+            });
         });
     });
 
@@ -405,19 +522,35 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
         Route::controller(\App\Http\Controllers\Admin\Order\DeliverySyriaDispatchController::class)->group(function () {
             Route::post('delivery-syria/dispatch', 'dispatchOrder')->name('delivery-syria.dispatch');
         });
+        // The money a buy-now-pay-later provider has promised for one order. No order has these while gcc.payments.bnpl.mode is off.
+        Route::controller(PayLaterOrderController::class)->prefix('pay-later/{id}')->name('pay-later.')->whereNumber('id')->middleware('admin_step_up')->group(function () {
+            Route::post('capture', 'capture')->name('capture');
+            Route::post('cancel', 'cancel')->name('cancel');
+            Route::post('refund', 'refund')->name('refund');
+        });
+        // The buy-now-pay-later payments that have no order to be settled at, or that nothing settles by itself. A 404 while the mode is off.
+        Route::controller(PayLaterPromiseController::class)->prefix('pay-later-promises')->name('pay-later-promises.')->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::post('{attempt}/ask-again', 'askAgain')->whereNumber('attempt')->name('ask-again');
+            Route::post('{attempt}/cancel', 'cancel')->whereNumber('attempt')->name('cancel')->middleware('admin_step_up');
+            Route::post('{attempt}/refund', 'refund')->whereNumber('attempt')->name('refund')->middleware('admin_step_up');
+        });
         Route::controller(OrderController::class)->group(function () {
             Route::get('list/{status}', 'index')->name('list');
             Route::get('export-excel/{status}', 'exportList')->name('export-excel');
-            Route::get('generate-invoice/{id}', 'generateInvoice')->name('generate-invoice')->withoutMiddleware(['module:orders']);
+            // Opened from the order screens (orders), the POS order screen (pos) and the customer and vendor views (people): the list takes the place of the group's permission.
+            Route::get('generate-invoice/{id}', 'generateInvoice')->name('generate-invoice')->withoutMiddleware(['module:orders'])->middleware('module:orders,pos,people');
             Route::get('details/{id}', 'getView')->name('details');
+            Route::get('quick-view/{id}', 'getQuickView')->name('quick-view')->whereNumber('id');
             Route::post('address-update', 'updateAddress')->name('address-update'); // update address from order details
             Route::post('update-deliver-info', 'updateDeliverInfo')->name('update-deliver-info');
-            Route::get('add-delivery-man/{order_id}/{d_man_id}', 'addDeliveryMan')->name('add-delivery-man');
+            Route::post('add-delivery-man/{order_id}/{d_man_id}', 'addDeliveryMan')->name('add-delivery-man');
             Route::post('amount-date-update', 'updateAmountDate')->name('amount-date-update');
             Route::get('customers', 'getCustomers')->name('customers');
             Route::post('payment-status', 'updatePaymentStatus')->name('payment-status');
             Route::get('inhouse-order-filter', 'filterInHouseOrder')->name('inhouse-order-filter');
             Route::post('digital-file-upload-after-sell', 'uploadDigitalFileAfterSell')->name('digital-file-upload-after-sell');
+            Route::get('digital-file/{id}/{fileName?}', 'downloadDigitalFile')->name('digital-file');
             Route::post('status', 'updateStatus')->name('status');
             // Bulk status change. Delegates per order to updateStatus, so every guard
             // and side effect of a single change applies to each one in the batch.
@@ -447,6 +580,16 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
             Route::get('get-translation-data/{id}', 'getTranslationData')->name('translation-data');
             Route::post('update/{id}', 'update');
             Route::post('delete', 'delete')->name('delete');
+        });
+
+        // The option values an attribute is offered with (B-18). Every action answers 404 while
+        // `gcc.catalog.option_values.enabled` is off or the table is absent, so an installation that has not turned it
+        // on has no screen that answers.
+        Route::controller(AttributeOptionValueController::class)->prefix('{attribute}/option-values')->name('option-values.')->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::post('store', 'store')->name('store');
+            Route::post('{value}/status', 'status')->name('status');
+            Route::post('{value}/delete', 'delete')->name('delete');
         });
     });
 
@@ -520,6 +663,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
         Route::controller(CustomerController::class)->group(function () {
             Route::get('list', 'index')->name('list');
             Route::get('view/{user_id}', 'getView')->name('view');
+            Route::get('quick-view/{id}', 'getQuickView')->name('quick-view')->whereNumber('id');
             Route::get('order-list-export/{user_id}', 'exportOrderList')->name('order-list-export');
             Route::post('status-update', 'updateStatus')->name('status-update');
             // Bulk block / unblock. Delegates per customer so each one still has their
@@ -567,7 +711,8 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
         Route::controller(VendorController::class)->group(function () {
             Route::get('list', 'index')->name('vendor-list');
             Route::get('add', 'getAddView')->name('add');
-            Route::POST('add', 'add');
+            // The form sets the password the shop signs in with, which is a credential like every other one the panel writes (G-14).
+            Route::POST('add', 'add')->middleware('admin_step_up');
             Route::get('order-list-export/{vendor_id}', 'exportOrderList')->name('order-list-export');
             Route::post('status', 'updateStatus')->name('updateStatus');
             // Bulk approve / suspend / reject. Delegates per vendor so each transition
@@ -586,32 +731,36 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
             Route::post('withdraw-status/{id}', 'withdrawStatus')->name('withdraw_status');
 
             Route::post('load-more-stores', 'loadMoreStores')->name('load-more-stores');
+                       Route::delete('{id}', 'destroy')->name('destroy');  
+
         });
 
     });
 
 
-    Route::group(['prefix' => 'employee', 'as' => 'employee.', 'middleware' => ['module:people']], function () {
+    // `admin_step_up` sits on the WRITES only: a form an employee cannot open is not a form they can confirm, and an export is a read.
+    // It passes everything through while `gcc.staff.step_up.enabled` is off, which is how it ships (G-14).
+    Route::group(['prefix' => 'employee', 'as' => 'employee.', 'middleware' => ['module:people', EnsureMasterAdmin::class]], function () {
         Route::controller(EmployeeController::class)->group(function () {
             Route::get('list', 'index')->name('list');
             Route::get('add', 'getAddView')->name('add-new');
-            Route::post('add', 'add')->name('add-new-post');
+            Route::post('add', 'add')->name('add-new-post')->middleware(['admin_step_up', 'second_approver:role_change']);
             Route::get('export', 'exportList')->name('export');
             Route::get('view/{id}', 'getView')->name('view');
             Route::get('update/{id}', 'getUpdateView')->name('update');
-            Route::post('update/{id}', 'update');
-            Route::post('status', 'updateStatus')->name('status');
+            Route::post('update/{id}', 'update')->middleware(['admin_step_up', 'second_approver:role_change']);
+            Route::post('status', 'updateStatus')->name('status')->middleware(['admin_step_up', 'second_approver:role_change']);
         });
     });
 
-    Route::group(['prefix' => 'custom-role', 'as' => 'custom-role.', 'middleware' => ['module:people']], function () {
+    Route::group(['prefix' => 'custom-role', 'as' => 'custom-role.', 'middleware' => ['module:people', EnsureMasterAdmin::class]], function () {
         Route::controller(CustomRoleController::class)->group(function () {
             Route::get('add', 'index')->name('create');
-            Route::post('add', 'add')->name('store');
+            Route::post('add', 'add')->name('store')->middleware(['admin_step_up', 'second_approver:role_change']);
             Route::get('update/{id}', 'getUpdateView')->name('update');
-            Route::post('update/{id}', 'update');
-            Route::post('employee-role-status', 'updateStatus')->name('employee-role-status');
-            Route::post('delete', 'delete')->name('delete');
+            Route::post('update/{id}', 'update')->middleware(['admin_step_up', 'second_approver:role_change']);
+            Route::post('employee-role-status', 'updateStatus')->name('employee-role-status')->middleware(['admin_step_up', 'second_approver:role_change']);
+            Route::post('delete', 'delete')->name('delete')->middleware(['admin_step_up', 'second_approver:role_change']);
             Route::get('export', 'exportList')->name('export');
         });
     });
@@ -623,11 +772,12 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
     Route::group(['prefix' => 'marketplace', 'as' => 'marketplace.', 'middleware' => ['module:marketplace']], function () {
         Route::controller(\App\Http\Controllers\Admin\Marketplace\SettlementController::class)->group(function () {
             Route::group(['prefix' => 'settlements', 'as' => 'settlements.'], function () {
-                // What the marketplace promises its sellers about when they are paid.
-                Route::post('terms', [\App\Http\Controllers\Admin\Marketplace\SettlementController::class, 'updateTerms'])->name('terms');
+                // What the marketplace promises its sellers about when they are paid. Both writes hold a second-approver setting, so
+                // each asks for the password, and `SecondApproverSettings` asks for the rest where one that is on would change (G-14).
+                Route::post('terms', [\App\Http\Controllers\Admin\Marketplace\SettlementController::class, 'updateTerms'])->name('terms')->middleware('admin_step_up');
                 Route::get('/', 'index')->name('index');
                 Route::post('calculate', 'calculate')->name('calculate');
-                Route::post('toggle-maker-checker', 'toggleMakerChecker')->name('toggle-maker-checker');
+                Route::post('toggle-maker-checker', 'toggleMakerChecker')->name('toggle-maker-checker')->middleware('admin_step_up');
                 Route::get('{id}', 'show')->whereNumber('id')->name('show');
                 Route::post('{id}/approve', 'approve')->whereNumber('id')->name('approve');
                 Route::post('{id}/mark-paid', 'markPaid')->whereNumber('id')->name('mark-paid');
@@ -647,17 +797,6 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
                 // What happens after the bank sends it back. Both are POSTs and both move money.
                 Route::post('{id}/mark-failed', 'markFailed')->whereNumber('id')->name('mark-failed');
                 Route::post('{id}/reissue', 'reissue')->whereNumber('id')->name('reissue');
-                Route::post('{id}/reject', 'reject')->whereNumber('id')->name('reject');
-            });
-        });
-
-        // The approvals inbox (spec item 82): the operable surface of the reusable maker-checker
-        // engine. The engine enforces maker != checker and one-decision-per-actor; the controller
-        // only carries the admin's identity in.
-        Route::group(['prefix' => 'approvals', 'as' => 'approvals.'], function () {
-            Route::controller(\App\Http\Controllers\Admin\Marketplace\ApprovalController::class)->group(function () {
-                Route::get('/', 'index')->name('index');
-                Route::post('{id}/approve', 'approve')->whereNumber('id')->name('approve');
                 Route::post('{id}/reject', 'reject')->whereNumber('id')->name('reject');
             });
         });
@@ -755,6 +894,9 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
                 Route::post('{id}/cancel', 'cancel')->whereNumber('id')->name('cancel');
             });
         });
+
+        // Finds a product by its name for the forms of this desk that keep it by its number.
+        Route::get('goods/find', [\App\Http\Controllers\Admin\Marketplace\GoodsController::class, 'find'])->name('goods.find');
 
         // Inventory adjustments + movement log (Stage C): reasoned stock changes with an auditable
         // history, seeded here and by purchase-order receipts.
@@ -915,6 +1057,8 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
             Route::get('order-transaction-export-excel', 'orderTransactionExportExcel')->name('order-transaction-export-excel');
             Route::get('order-transaction-summary-pdf', 'order_transaction_summary_pdf')->name('order-transaction-summary-pdf');
             Route::get('wallet-bonus', 'wallet_bonus')->name('wallet-bonus');
+            Route::get('wallet-bonus-export-excel', 'walletBonusExportExcel')->name('wallet-bonus-export-excel');
+            Route::get('wallet-bonus-pdf', 'walletBonusPdf')->name('wallet-bonus-pdf');
         });
 
         Route::controller(ExpenseTransactionReportController::class)->group(function () {
@@ -953,15 +1097,16 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
     });
 
     // Coupon
-    Route::group(['prefix' => 'coupon', 'as' => 'coupon.', 'middleware' => ['module:marketing']], function () {
+    Route::group(['prefix' => 'coupon', 'as' => 'coupon.', 'middleware' => ['module:marketing', 'money.market:coupon']], function () {
         Route::controller(CouponController::class)->group(function () {
             Route::get('add', 'getAddListView')->name('add');
             Route::post('add', 'add');
             Route::get('export', 'exportList')->name('export');
             Route::get('quick-view-details', 'quickView')->name('quick-view-details');
+            Route::get('agreements', 'agreements')->name('agreements');
             Route::get('update/{id}', 'getUpdateView')->name('update');
             Route::post('update/{id}', 'update');
-            Route::get('status/{id}/{status}', 'updateStatus')->name('status');
+            Route::post('status/{id}/{status}', 'updateStatus')->where('status', '0|1')->name('status');
             Route::post('bulk-status', 'bulkStatus')->name('bulk-status');
             Route::post('ajax-get-vendor', 'getVendorList')->name('ajax-get-vendor');
             Route::delete('delete/{id}', 'delete')->name('delete');
@@ -1059,7 +1204,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
         });
     });
 
-    Route::group(['prefix' => 'messages', 'as' => 'messages.'], function () {
+    Route::group(['prefix' => 'messages', 'as' => 'messages.', 'middleware' => ['module:people']], function () {
         Route::controller(ChattingController::class)->group(function () {
             Route::get('index/{type}', 'index')->name('index');
             Route::get('message', 'getMessageByUser')->name('message');
@@ -1083,11 +1228,12 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
         Route::controller(DeliveryManController::class)->group(function () {
             Route::get('list', 'index')->name('list');
             Route::get('add', 'getAddView')->name('add');
-            Route::post('add', 'add');
+            // Both forms set the password the courier's own app signs in with (G-14).
+            Route::post('add', 'add')->middleware('admin_step_up');
             Route::post('status-update', 'updateStatus')->name('status-update');
             Route::get('export', 'exportList')->name('export');
             Route::get('update/{id}', 'getUpdateView')->name('edit');
-            Route::post('update/{id}', 'update')->name('update');
+            Route::post('update/{id}', 'update')->name('update')->middleware('admin_step_up');
             Route::delete('delete/{id}', 'delete')->name('delete');
             Route::get('earning-statement-overview/{id}', 'getEarningOverview')->name('earning-statement-overview');
             Route::get('order-wise-earning/{id}', 'getOrderWiseEarningView')->name('order-wise-earning');
@@ -1134,7 +1280,8 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
         });
     });
 
-    Route::group(['prefix' => 'addon', 'as' => 'addon.'], function () {
+    // The same screens as system-setup/addon below, and the same permission: an add-on is PHP that is installed, run and deleted.
+    Route::group(['prefix' => 'addon', 'as' => 'addon.', 'middleware' => ['module:themes_and_addons']], function () {
         Route::controller(AddonController::class)->group(function () {
             Route::get('', 'index')->name('index');
             Route::post('publish', 'publish')->name('publish');
@@ -1194,19 +1341,19 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
             });
 
             Route::group(['prefix' => 'language', 'as' => 'language.', 'middleware' => ['module:system_settings']], function () {
-                Route::controller(LanguageController::class)->group(function () {
+                Route::controller(LanguageController::class)->where(['lang' => LanguageRequest::CODE_PATTERN])->group(function () {
                     Route::get('/', 'index')->name('index');
                     Route::post('add', 'add')->name('add-new');
                     Route::post('update-status', 'updateStatus')->name('update-status');
                     Route::post('update-default-status', 'updateDefaultStatus')->name('update-default-status');
                     Route::post('update', 'update')->name('update');
-                    Route::get('delete/{lang}', 'delete')->name('delete');
+                    Route::post('delete/{lang}', 'delete')->name('delete');
                     Route::get('translate/{lang}', 'getTranslateView')->name('translate');
                     Route::get('translate-list/{lang}', 'getTranslateList')->name('translate.list');
                     Route::post('translate-submit/{lang}', 'updateTranslate')->name('translate-submit');
                     Route::post('remove-key/{lang}', 'deleteTranslateKey')->name('remove-key');
-                    Route::any('auto-translate/{lang}', 'getAutoTranslate')->name('auto-translate');
-                    Route::any('auto-translate-all/{lang}', 'getAutoTranslateAllMessages')->name('auto-translate-all');
+                    Route::post('auto-translate/{lang}', 'getAutoTranslate')->name('auto-translate');
+                    Route::post('auto-translate-all/{lang}', 'getAutoTranslateAllMessages')->name('auto-translate-all');
                 });
             });
 
@@ -1227,7 +1374,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
 
             Route::controller(DatabaseSettingController::class)->group(function () {
                 Route::get('db-index', 'index')->name('db-index');
-                Route::post('db-clean', 'delete')->name('clean-db');
+                Route::post('db-clean', 'delete')->name('clean-db')->middleware('admin_step_up');
             });
 
             Route::group(['prefix' => 'login-settings', 'as' => 'login-settings.'], function () {
@@ -1250,6 +1397,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
                     Route::get('/' . '/{type}' . '/{tab}', 'getView')->name('view');
                     Route::post('update/{type}' . '/{tab}', 'update')->name('update');
                     Route::post( 'update-status/{type}' . '/{tab}', 'updateStatus')->name('update-status');
+                    Route::post('forget-market/{type}' . '/{tab}', 'forgetMarketTemplate')->name('forget-market');
                 });
             });
 
@@ -1268,31 +1416,121 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
             Route::group(['prefix' => 'payment-method', 'as' => 'payment-method.'], function () {
                 Route::controller(PaymentMethodController::class)->group(function () {
                     Route::get('/', 'index')->name('index');
-                    Route::put('addon-payment-set', 'UpdatePaymentConfig')->name('addon-payment-set');
-                    Route::post('payment-status', 'UpdateStatus')->name('payment-status');
+                    // G-14: the credentials of every payment gateway, in one settings row each, so a write here is a write to every market's
+                    // merchant account at once. `admin_step_up` asks the employee to prove who they are again; inert while the switch is off.
+                    // Every write of a credential in the panel carries both of these, and `EveryCredentialWriteOfThePanelAsksAgainTest` lists them.
+                    Route::put('addon-payment-set', 'UpdatePaymentConfig')->name('addon-payment-set')->middleware(['admin_step_up', 'second_approver:credential_change']);
+                    Route::post('payment-status', 'UpdateStatus')->name('payment-status')->middleware(['admin_step_up', 'second_approver:integration_switch']);
+                    // D2-V1: the refusal of a currency a gateway cannot take, which had no screen and so could only be
+                    // switched on by a hand-written settings row.
+                    Route::post('currency-refusal', 'UpdateCurrencyRefusal')->name('currency-refusal');
                 });
-            });
+
+                // D2-08: each company's own account at a gateway. The controller judges every action by the account's country and company, and a
+                // write asks the employee to prove who they are again, as the platform's own gateway credentials above do.
+                Route::group(['prefix' => 'accounts', 'as' => 'accounts.'], function () {
+                    Route::controller(GatewayAccountController::class)->group(function () {
+                        Route::get('/', 'index')->name('index');
+                        Route::post('/', 'store')->name('store')->middleware(['admin_step_up', 'second_approver:credential_change']);
+                        Route::put('{account}', 'update')->name('update')->whereNumber('account')->middleware(['admin_step_up', 'second_approver:credential_change']);
+                        Route::put('{account}/status', 'updateStatus')->name('status')->whereNumber('account')->middleware(['admin_step_up', 'second_approver:credential_change']);
+                        Route::put('{account}/agreement', 'updateAgreement')->name('agreement')->whereNumber('account')->middleware(['admin_step_up', 'second_approver:credential_change']);
+                    });
+                });
+
+                /*
+                 * MyFatoorah has its own page because the shared gateway form cannot hold separate
+                 * sandbox and production keys (it writes the same values into both blobs) and stores
+                 * what it is given in the clear. The on/off switch stays on the shared page with every
+                 * other gateway; this is where the credentials, the connection test, the webhook URL
+                 * and the payment monitor live.
+                 */
+                Route::group(['prefix' => 'myfatoorah', 'as' => 'myfatoorah.'], function () {
+                    Route::controller(\App\Http\Controllers\Admin\MyFatoorah\SettingsController::class)->group(function () {
+                        Route::get('/', 'index')->name('index');
+                        Route::put('settings', 'update')->name('settings')->middleware(['admin_step_up', 'second_approver:credential_change']);
+                        Route::post('test-connection', 'testConnection')->name('test-connection');
+                        Route::post('refresh-methods', 'refreshMethods')->name('refresh-methods');
+                        Route::post('reconcile', 'reconcile')->name('reconcile');
+                        Route::post('attempts/{attempt}/reverify', 'reverify')->name('attempts.reverify')->whereNumber('attempt');
+                        Route::post('attempts/{attempt}/never-created', 'confirmNeverCreated')->name('attempts.never-created')->whereNumber('attempt');
+                        Route::post('attempts/{attempt}/rerun-hook', 'rerunHook')->name('attempts.rerun-hook')->whereNumber('attempt');
+                        // Money leaves here for a customer, so it asks again; above its currency's amount `RefundApproval` asks a second person.
+                        Route::post('attempts/{attempt}/refund', 'refund')->name('attempts.refund')->whereNumber('attempt')->middleware('admin_step_up');
+                        Route::post('refunds/{refund}/executed', 'markRefundExecuted')->name('refunds.executed')->whereNumber('refund');
+                    });
+                });
+          
+
+
+     // MTN Cash
+            Route::post(
+                'mtn-cash/generate-keys',
+                [\App\Http\Controllers\Payment_Methods\MtnCashPaymentController::class, 'generateKeys']
+            )->name('mtn-cash.generate-keys')->middleware(['admin_step_up', 'second_approver:credential_change']);
+
+
+Route::get(
+    'mtn-cash/activation-precheck',
+    [\App\Http\Controllers\Payment_Methods\MtnCashPaymentController::class, 'activationPrecheck']
+)->name('mtn-cash.activation-precheck');
+
+
+Route::post(
+    'mtn-cash/activate',
+    [\App\Http\Controllers\Payment_Methods\MtnCashPaymentController::class, 'activate']
+)->name('mtn-cash.activate')->middleware(['admin_step_up', 'second_approver:credential_change']);
+
+
+Route::get(
+    'mtn-cash/auth-test',
+    [\App\Http\Controllers\Payment_Methods\MtnCashPaymentController::class, 'authTest']
+)->name('mtn-cash.auth-test');
+
+
+// It writes the gateway's keys, so it is a POST with a token like its two neighbours above and not an address that can be followed.
+Route::post(
+    'mtn-cash/import-original-keys',
+    [\App\Http\Controllers\Payment_Methods\MtnCashPaymentController::class, 'importOriginalKeys']
+)->name('mtn-cash.import-original-keys')->middleware(['admin_step_up', 'second_approver:credential_change']);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  });
 
             Route::group(['prefix' => 'offline-payment-method', 'as' => 'offline-payment-method.'], function () {
                 Route::controller(OfflinePaymentMethodController::class)->group(function () {
                     Route::get('index', 'index')->name('index');
                     Route::get('add', 'getAddView')->name('add');
-                    Route::post('add', 'add');
+                    // The account these name is where a customer transfers the money of an order to: changing it asks who is asking and, by policy, a second person.
+                    Route::post('add', 'add')->middleware(['admin_step_up', 'second_approver:settlement_destination']);
                     Route::get('update/{id}', 'getUpdateView')->name('update');
-                    Route::post('update/{id}', 'update');
-                    Route::post('delete', 'delete')->name('delete');
-                    Route::post('update-status', 'updateStatus')->name('update-status');
+                    Route::post('update/{id}', 'update')->middleware(['admin_step_up', 'second_approver:settlement_destination']);
+                    Route::post('delete', 'delete')->name('delete')->middleware(['admin_step_up', 'second_approver:settlement_destination']);
+                    Route::post('update-status', 'updateStatus')->name('update-status')->middleware(['admin_step_up', 'second_approver:settlement_destination']);
                 });
             });
 
             Route::group(['prefix' => 'firebase-configuration', 'as' => 'firebase-configuration.'], function () {
                 Route::controller(PushNotificationSettingsController::class)->group(function () {
                     Route::get('setup', 'getFirebaseConfigurationView')->name('setup');
-                    Route::post('setup', 'getFirebaseConfigurationUpdate');
+                    Route::post('setup', 'getFirebaseConfigurationUpdate')->middleware(['admin_step_up', 'second_approver:credential_change']);
                 });
                 Route::controller(FirebaseOTPVerificationController::class)->group(function () {
                     Route::get('authentication', 'index')->name('authentication');
-                    Route::post('update', 'updateAuthentication')->name('update');
+                    Route::post('update', 'updateAuthentication')->name('update')->middleware(['admin_step_up', 'second_approver:credential_change']);
                     Route::post('firebase-config-validation', 'getConfigValidation')->name('config-status-validation');
                 });
             });
@@ -1305,16 +1543,16 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
             Route::group(['prefix' => 'social-login', 'as' => 'social-login.'], function () {
                 Route::controller(SocialLoginSettingsController::class)->group(function () {
                     Route::get('view', 'index')->name('view');
-                    Route::post('update/{service}', 'update')->name('update');
-                    Route::post('update-apple/{service}', 'updateAppleLogin')->name('update-apple');
+                    Route::post('update/{service}', 'update')->name('update')->middleware(['admin_step_up', 'second_approver:credential_change']);
+                    Route::post('update-apple/{service}', 'updateAppleLogin')->name('update-apple')->middleware(['admin_step_up', 'second_approver:credential_change']);
                 });
             });
 
             Route::group(['prefix' => 'storage-connection-settings', 'as' => 'storage-connection-settings.'], function () {
                 Route::controller(StorageConnectionSettingsController::class)->group(function () {
                     Route::get('index', 'index')->name('index');
-                    Route::post('update-storage-type', 'updateStorageType')->name('update-storage-type');
-                    Route::post('s3-credential', 'updateS3Credential')->name('s3-credential');
+                    Route::post('update-storage-type', 'updateStorageType')->name('update-storage-type')->middleware(['admin_step_up', 'second_approver:integration_switch']);
+                    Route::post('s3-credential', 'updateS3Credential')->name('s3-credential')->middleware(['admin_step_up', 'second_approver:credential_change']);
                 });
             });
 
@@ -1327,27 +1565,28 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
             Route::group(['prefix' => 'mail', 'as' => 'mail.'], function () {
                 Route::controller(MailController::class)->group(function () {
                     Route::get('', 'index')->name('index');
-                    Route::post('update', 'update')->name('update');
-                    Route::post('update-sendgrid', 'updateSendGrid')->name('update-sendgrid');
+                    Route::post('update', 'update')->name('update')->middleware(['admin_step_up', 'second_approver:credential_change']);
+                    Route::post('update-sendgrid', 'updateSendGrid')->name('update-sendgrid')->middleware(['admin_step_up', 'second_approver:credential_change']);
                     Route::post('send', 'send')->name('send');
                 });
             });
 
             Route::controller(SMSModuleController::class)->group(function () {
                 Route::get('sms-module', 'index')->name('sms-module');
-                Route::put('addon-sms-set', 'update')->name('addon-sms-set');
+                // G-14: the same for an SMS gateway's credentials, which are the platform's one account with that provider.
+                Route::put('addon-sms-set', 'update')->name('addon-sms-set')->middleware(['admin_step_up', 'second_approver:credential_change']);
                 Route::post('send-test-sms', 'sendSMS')->name('send-test-sms');
             });
 
 
             Route::controller(GoogleMapAPIController::class)->group(function () {
                 Route::get('map-api', 'index')->name('map-api');
-                Route::post('map-api', 'update');
+                Route::post('map-api', 'update')->middleware(['admin_step_up', 'second_approver:credential_change']);
             });
 
             Route::controller(\App\Http\Controllers\Admin\ThirdParty\DeliverySyriaController::class)->group(function () {
                 Route::get('delivery-syria', 'index')->name('delivery-syria');
-                Route::post('delivery-syria', 'update');
+                Route::post('delivery-syria', 'update')->middleware(['admin_step_up', 'second_approver:credential_change']);
                 Route::post('delivery-syria/verify-sync', 'verifySync')->name('delivery-syria.verify-sync');
             });
 
@@ -1377,7 +1616,8 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
             });
 
             Route::controller(BusinessSettingsController::class)->group(function () {
-                Route::post('maintenance-mode', 'updateSystemMode')->name('maintenance-mode');
+                // It closes every store at once, so it asks like the state of a single one does (G-14).
+                Route::post('maintenance-mode', 'updateSystemMode')->name('maintenance-mode')->middleware(['admin_step_up', 'second_approver:store_switch']);
             });
 
 
@@ -1482,8 +1722,10 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
             Route::controller(InhouseShopController::class)->group(function () {
                 Route::get('inhouse-shop', 'index')->name('inhouse-shop');
                 Route::post('inhouse-shop', 'update');
-                Route::post('inhouse-shop-temporary-close', 'getTemporaryClose')->name('inhouse-shop-temporary-close');
-                Route::post('vacation-update', 'updateVacation')->name('inhouse-shop-vacation-update');
+                Route::post('inhouse-shop-temporary-close', 'getTemporaryClose')->name('inhouse-shop-temporary-close')
+                    ->middleware(['admin_step_up', 'second_approver:store_switch']);
+                Route::post('vacation-update', 'updateVacation')->name('inhouse-shop-vacation-update')
+                    ->middleware(['admin_step_up', 'second_approver:store_switch']);
 
                 Route::get('inhouse-shop/setup', 'getSetupView')->name('inhouse-shop-setup');
                 Route::post('inhouse-shop/setup', 'updateSetup');
@@ -1492,9 +1734,12 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
 
         Route::group(['prefix' => 'priority-setup', 'as' => 'priority-setup.'], function () {
             Route::controller(PrioritySetupController::class)->group(function () {
-                Route::get('', 'index')->name('index');
-                Route::post('', 'update');
-                Route::post('update-by-type', 'updateByType')->name('update-by-type');
+                Route::middleware('module:business_settings')->group(function () {
+                    Route::get('', 'index')->name('index');
+                    Route::post('', 'update');
+                });
+                // Posted by the priority modals of the flash-deal and featured-deal pages, so it asks for the permission of those pages.
+                Route::post('update-by-type', 'updateByType')->middleware('module:marketing')->name('update-by-type');
             });
         });
     });
@@ -1524,6 +1769,11 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
             Route::post('campaigns/store', 'store')->name('campaigns.store');
             Route::post('campaigns/update', 'update')->name('campaigns.update');
             Route::post('campaigns/delete', 'delete')->name('campaigns.delete');
+        });
+        // Beside the campaign's own permission, the coupon screens': a link opens and closes a coupon of a market.
+        Route::controller(CampaignCouponController::class)->middleware('module:marketing')->group(function () {
+            Route::get('campaigns/{id}/coupons', 'index')->name('campaigns.coupons.index');
+            Route::post('campaigns/{id}/coupons', 'update')->name('campaigns.coupons.update');
         });
         Route::controller(SegmentController::class)->group(function () {
             Route::get('segments', 'index')->name('segments.index');
@@ -1563,6 +1813,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
             Route::post('store', 'store')->name('store');
             Route::post('delete', 'delete')->name('delete');
             Route::post('activate', 'activate')->name('activate');
+            Route::post('return-to-shared', 'returnToTheShared')->name('return-to-shared');
             Route::post('version/publish', 'publishVersion')->name('version.publish');
             Route::post('version/schedule', 'scheduleVersion')->name('version.schedule');
             Route::post('version/duplicate', 'duplicateVersion')->name('version.duplicate');
@@ -1570,6 +1821,9 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
             Route::get('version/export', 'exportVersion')->name('version.export');
             Route::get('example', 'downloadExample')->name('example');
             Route::post('import', 'importTheme')->name('import');
+            // F-11: one market's theme becomes another market's DRAFT, with fresh section identities,
+            // its own banner rows and its own asset files.
+            Route::post('copy-to-market', 'copyToMarket')->name('copy-to-market');
             Route::post('import-preset', 'importPreset')->name('import-preset');
             Route::post('asset/upload', 'uploadAsset')->name('asset.upload');
             // POST, not GET: deleting is state-changing, and a GET delete is reachable by any
@@ -1585,11 +1839,32 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
             });
         });
 
+        // Theme Studio: the look of a draft, and its undo and redo.
+        Route::group(['prefix' => 'studio', 'as' => 'studio.'], function () {
+            Route::controller(ThemeStudioController::class)->group(function () {
+                Route::post('look', 'saveLook')->name('look');
+                Route::post('undo', 'undo')->name('undo');
+                Route::post('redo', 'redo')->name('redo');
+                Route::post('sections/copy', 'copySections')->name('sections.copy');
+                Route::get('parts', 'parts')->name('parts');
+                Route::get('parts/take', 'takeParts')->name('parts.take');
+                Route::post('parts/keep', 'keepPart')->name('parts.keep');
+                Route::post('parts/put', 'putPart')->name('parts.put');
+                Route::post('parts/forget', 'forgetPart')->name('parts.forget');
+                Route::post('pictures', 'guidePictures')->name('pictures');
+                Route::post('media/describe', 'describeMedia')->name('media.describe');
+                Route::post('media/crop', 'cropMedia')->name('media.crop');
+                Route::post('media/exchange', 'exchangeMedia')->name('media.exchange');
+                Route::post('media/adopt', 'adoptMedia')->name('media.adopt');
+            });
+        });
+
         // Visual Theme Builder (Phase 1.2) — all mutations target a DRAFT version.
         Route::group(['prefix' => 'builder', 'as' => 'builder.'], function () {
             Route::controller(ThemeBuilderController::class)->group(function () {
                 Route::get('', 'index')->name('index');
                 Route::get('section-schema', 'sectionSchema')->name('section-schema');
+                Route::get('components', 'components')->name('components');
                 // Pickers: which category / brand / product / flash deal a section shows.
                 Route::get('resources', 'resources')->name('resources');
                 Route::get('resource-labels', 'resourceLabels')->name('resource-labels');
@@ -1638,7 +1913,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
                 Route::controller(RobotsMetaContentController::class)->group(function () {
                     Route::get('', 'index')->name('index');
                     Route::post('add-page', 'addPage')->name('add-page');
-                    Route::get('delete-page', 'getPageDelete')->name('delete-page');
+                    Route::post('delete-page', 'getPageDelete')->name('delete-page');
                     Route::get('page-content-view', 'getPageAddContentView')->name('page-content-view');
                     Route::post('page-content-update', 'getPageContentUpdate')->name('page-content-update');
                 });
@@ -1648,7 +1923,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
                 Route::controller(SeoTranslationController::class)->group(function () {
                     Route::get('', 'index')->name('index');
                     Route::post('save', 'save')->name('save');
-                    Route::get('delete', 'delete')->name('delete');
+                    Route::post('delete', 'delete')->name('delete');
                 });
             });
 
@@ -1656,7 +1931,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
                 Route::controller(SeoTemplateController::class)->group(function () {
                     Route::get('', 'index')->name('index');
                     Route::post('save', 'save')->name('save');
-                    Route::get('delete', 'delete')->name('delete');
+                    Route::post('delete', 'delete')->name('delete');
                     Route::get('preview', 'preview')->name('preview');
                 });
             });
@@ -1666,8 +1941,8 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
                     Route::get('', 'index')->name('index');
                     Route::post('store', 'store')->name('store');
                     Route::post('update/{id}', 'update')->name('update');
-                    Route::get('status', 'updateStatus')->name('status');
-                    Route::get('delete', 'delete')->name('delete');
+                    Route::post('status', 'updateStatus')->name('status');
+                    Route::post('delete', 'delete')->name('delete');
                 });
             });
 
@@ -1676,11 +1951,11 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
 
             Route::controller(SiteMapController::class)->group(function () {
                 Route::get('sitemap', 'index')->name('sitemap');
-                Route::get('sitemap-generate-download', 'getGenerateAndDownload')->name('sitemap-generate-download');
-                Route::get('sitemap-generate-upload', 'getGenerateAndUpload')->name('sitemap-generate-upload');
+                Route::post('sitemap-generate-download', 'getGenerateAndDownload')->name('sitemap-generate-download');
+                Route::post('sitemap-generate-upload', 'getGenerateAndUpload')->name('sitemap-generate-upload');
                 Route::post('sitemap-manual-upload', 'getUpload')->name('sitemap-manual-upload');
                 Route::get('sitemap-download', 'getDownload')->name('sitemap-download');
-                Route::get('sitemap-delete', 'getDelete')->name('sitemap-delete');
+                Route::post('sitemap-delete', 'getDelete')->name('sitemap-delete');
             });
 
             Route::group(['prefix' => 'error-logs', 'as' => 'error-logs.'], function () {
@@ -1699,12 +1974,13 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
             Route::controller(PagesController::class)->group(function () {
                 Route::get('list', 'index')->name('list');
                 Route::get('add', 'getAddView')->name('add');
-                Route::post('add', 'getAdd');
+                // What these write is what customers are told their rights are: it asks who is asking and, by policy, a second person.
+                Route::post('add', 'getAdd')->middleware(['admin_step_up', 'second_approver:legal_page']);
                 Route::get('update', 'getUpdateView')->name('update');
-                Route::post('update', 'getUpdate');
+                Route::post('update', 'getUpdate')->middleware(['admin_step_up', 'second_approver:legal_page']);
                 Route::post('delete-image', 'getDeleteImage')->name('delete.image');
-                Route::post('delete', 'getDelete')->name('delete');
-                Route::post('update-status', 'updateStatus')->name('update-status');
+                Route::post('delete', 'getDelete')->name('delete')->middleware(['admin_step_up', 'second_approver:legal_page']);
+                Route::post('update-status', 'updateStatus')->name('update-status')->middleware(['admin_step_up', 'second_approver:legal_page']);
             });
 
             Route::controller(FeaturesSectionController::class)->group(function () {
@@ -1778,6 +2054,7 @@ Route::group(['prefix' => 'admin', 'as' => 'admin.', 'middleware' => ['admin', '
                 Route::get('list/{status}', 'index')->name('list');
                 Route::get('export/{status}', 'exportList')->name('export');
                 Route::get('details/{id}', 'getDetailsView')->name('details');
+                Route::get('quick-view/{id}', 'getQuickView')->name('quick-view')->whereNumber('id');
                 Route::post('refund-status-update', 'updateRefundStatus')->name('refund-status-update');
             });
         });

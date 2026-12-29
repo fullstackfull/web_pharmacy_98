@@ -5,15 +5,28 @@ namespace App\Services;
 
 use App\Events\RestockProductNotificationEvent;
 use App\Models\Color;
+use App\Services\Catalog\BulkImportCountry;
+use App\Services\Catalog\ProductSheet;
+use App\Services\Catalogue\PostedProductFigures;
+use App\Services\Marketplace\SellerMarketScope;
+use App\Services\Storefront\HomeCountry;
+use App\Services\Storefront\LegalEntityRegistry;
+use App\Services\Storefront\ProductCountry;
+use App\Services\Storefront\StorefrontCatalog;
 use App\Traits\FileManagerTrait;
+use App\Utils\PlainFileName;
 use Illuminate\Support\Str;
 use Rap2hpoutre\FastExcel\FastExcel;
+use App\Services\Catalog\ProductCodeScope;
 class ProductService
 {
     use FileManagerTrait;
 
-    public function __construct(private readonly Color $color)
-    {
+    public function __construct(
+        private readonly Color $color,
+        private readonly DigitalProductFileService $digitalFiles,
+        private readonly SellerMarketScope $sellerMarkets,
+    ) {
     }
 
     public function getProcessedImages(object $request): array
@@ -121,7 +134,7 @@ class ProductService
 
             foreach ($inputColors as $color) {
                 $image = 'color_image_' . $color;
-                if (!in_array($color, $dbColorImageFinal)) {
+                if (!in_array($color, $dbColorImageFinal, strict: true)) {
                     if ($request->file($image)) {
                         $imageName = $this->upload(dir: 'product/', format: 'webp', image: $request->file($image));
                         $productImages[] = [
@@ -135,10 +148,10 @@ class ProductService
                         ];
                         $colorImageArray[] = $colorImages;
                     }
-                } else if ($dbColorImage && in_array($color, $dbColorImageFinal) && $request->has($image) && $request->file($image)) {
+                } else if ($dbColorImage && in_array($color, $dbColorImageFinal, strict: true) && $request->has($image) && $request->file($image)) {
                     $dbColorFilterImages = [];
                     foreach ($dbColorImage as $colorImage) {
-                        if ($colorImage['color'] == $color) {
+                        if ($colorImage['color'] === $color) {
                             $this->delete(filePath: 'product/' . $colorImage['image_name']);
                             $imageName = $this->upload(dir: 'product/', format: 'webp', image: $request->file($image));
 
@@ -160,7 +173,7 @@ class ProductService
                             ];
 
                             $colorImageArray = collect($colorImageArray)->filter(function ($colorItem) use ($color, $colorImage) {
-                                return $colorItem['color'] != $color && $colorItem['image_name'] != $colorImage['image_name'];
+                                return $colorItem['color'] !== $color && $colorItem['image_name'] !== $colorImage['image_name'];
                             })->values()->toArray();
 
                             $colorImages = [
@@ -191,7 +204,7 @@ class ProductService
         }
 
         foreach ($colorImageArray as $colorImage) {
-            if (!in_array($colorImage['color'], $requestColors)) {
+            if (!in_array($colorImage['color'], $requestColors, strict: true)) {
                 $productImages[] = [
                     'image_name' => $colorImage['image_name'],
                     'storage' => $colorImage['storage'] ?? $storage,
@@ -200,7 +213,7 @@ class ProductService
         }
 
         $colorImageArray = collect($colorImageArray)->map(function ($colorImage) use ($requestColors) {
-            if (!in_array($colorImage['color'], $requestColors)) {
+            if (!in_array($colorImage['color'], $requestColors, strict: true)) {
                 $colorImage['color'] = null;
             }
             return $colorImage;
@@ -422,7 +435,7 @@ class ProductService
     {
         $colorsActive = ($request->has('colors_active') && $request->has('colors') && count($request['colors']) > 0) ? 1 : 0;
         $unitPrice = $request['unit_price'];
-        $productName = $request['name'][array_search('en', $request['lang'])];
+        $productName = $request['name'][array_search('en', $request['lang'] ?? [])];
         $options = $this->getOptions(request: $request);
         $combinations = $this->getCombinations(arrays: $options);
         $combinations = $this->generatePhysicalVariationCombination(request: $request, options: $options, combinations: $combinations, product: $product);
@@ -466,8 +479,12 @@ class ProductService
                 }
                 $item = [];
                 $item['type'] = $str;
-                $item['price'] = currencyConverter(abs($request['price_' . str_replace('.', '_', $str)]));
+                $item['price'] = $this->amountAsStored(typed: abs($request['price_' . str_replace('.', '_', $str)]));
                 $item['sku'] = $request['sku_' . str_replace('.', '_', $str)];
+                // `abs()` is left here on purpose. It is now unreachable with anything but a non-negative number --
+                // `PostedProductFigures::rules()` names every posted `qty_*` field -- so it changes no value;
+                // dropping it would change the TYPE stored in the variation JSON, from the number `abs('3')` gives to the
+                // string `'3'` that was posted, and every reader of that JSON would have to be re-measured for it.
                 $item['qty'] = abs($request['qty_' . str_replace('.', '_', $str)]);
                 $variations[] = $item;
             }
@@ -503,10 +520,12 @@ class ProductService
 
     public function deleteImages(object $product): bool
     {
+        $filePaths = [];
         foreach (json_decode($product['images'], true) as $image) {
-            $this->delete(filePath: '/product/' . (isset($image['image_name']) ? $image['image_name'] : $image));
+            $filePaths[] = '/product/' . (isset($image['image_name']) ? $image['image_name'] : $image);
         }
-        $this->delete(filePath: '/product/thumbnail/' . $product['thumbnail']);
+        $filePaths[] = '/product/thumbnail/' . $product['thumbnail'];
+        $this->deleteAll(filePaths: $filePaths);
 
         return true;
     }
@@ -519,6 +538,30 @@ class ProductService
         return true;
     }
 
+    /** The names of the image files a product holds: its gallery and its colour images. */
+    public function imageNames(object $product): array
+    {
+        $names = [];
+        foreach ((array)json_decode($product['images'] ?? '[]', true) as $image) {
+            $names[] = is_array($image) ? ($image['image_name'] ?? null) : $image;
+        }
+        foreach ((array)json_decode($product['color_image'] ?? '[]', true) as $image) {
+            $names[] = is_array($image) ? ($image['image_name'] ?? null) : null;
+        }
+
+        return array_values(array_filter($names, 'is_string'));
+    }
+
+    /**
+     * Whether a request removes a colour image: by the colour it names or by the image name it names. Both are compared as text, so two colours that are the same number
+     * (`000000` and `0E0000`) and two names that are (`10` and `1e1`) stay apart, and an entry with no colour is never matched by a request with none.
+     */
+    public function isRemovedColorImage(object $entry, mixed $color, mixed $name): bool
+    {
+        return (is_string($color) && $color !== '' && ($entry->color ?? null) === $color)
+            || (is_string($name) && $name !== '' && ($entry->image_name ?? null) === $name);
+    }
+
     public function deleteImage(object $request, object $product): array
     {
         $colors = json_decode($product['colors']);
@@ -528,7 +571,7 @@ class ProductService
         $color_images = [];
         if ($colors && $color_image) {
             foreach ($color_image as $img) {
-                if ($img->color != $request['color'] && $img?->image_name != $request['name']) {
+                if (!$this->isRemovedColorImage(entry: $img, color: $request['color'], name: $request['name'])) {
                     $imageNames[] = $img->image_name;
                     $color_images[] = [
                         'color' => $img->color != null ? $img->color : null,
@@ -540,7 +583,7 @@ class ProductService
 
             foreach (json_decode($product['images']) as $image) {
                 $imageName = $image?->image_name ?? $image;
-                if ($imageName != $request['name'] && !in_array($imageName, $imageNames)) {
+                if ($imageName !== $request['name'] && !in_array($imageName, $imageNames, strict: true)) {
                     $color_images[] = [
                         'color' => null,
                         'image_name' => $imageName,
@@ -552,7 +595,7 @@ class ProductService
 
         foreach (json_decode($product['images']) as $image) {
             $imageName = $image?->image_name ?? $image;
-            if ($imageName != $request['name']) {
+            if ($imageName !== $request['name']) {
                 $images[] = $image;
             }
         }
@@ -573,7 +616,7 @@ class ProductService
 
         $digitalFile = '';
         if ($request['product_type'] == 'digital' && $request['digital_product_type'] == 'ready_product' && $request['digital_file_ready']) {
-            $digitalFile = $this->fileUpload(dir: 'product/digital-product/', format: $request['digital_file_ready']->getClientOriginalExtension(), file: $request['digital_file_ready']);
+            $digitalFile = $this->digitalFiles->store(file: $request['digital_file_ready']);
         }
 
         $previewFile = $request['product_type'] == 'digital' && $request->existing_preview_file ? $request->existing_preview_file : '';
@@ -584,7 +627,16 @@ class ProductService
         $digitalFileOptions = $this->getDigitalVariationOptions(request: $request);
         $digitalFileCombinations = $this->getDigitalVariationCombinations(arrays: $digitalFileOptions);
 
-        return [
+        // The admin names the country on the form; a seller works in a market and the product is saved in it (K-04). A seller with
+        // no market grant adds nothing, so the insert is the one it always was and the column keeps the table's own default.
+        $countryAttributes = $addedBy == 'admin'
+            ? ProductCountry::newProductAttributes(requestedCountry: $request['storefront_country'])
+            : $this->sellerMarkets->newProductAttributes();
+        // The company that sells the product follows from its country, through the registry, so the admin chooses the country once and never types the
+        // company. Nothing while legal entities are off, before the products migration has run, or while the country has no registered company.
+        $entityAttributes = app(LegalEntityRegistry::class)->newProductAttributes(country: $countryAttributes[StorefrontCatalog::COLUMN] ?? null);
+
+        return $countryAttributes + $entityAttributes + [
             'added_by' => $addedBy,
             'user_id' => $addedBy == 'admin' ? auth('admin')->id() : auth('seller')->id(),
             'shop_id' => $shopId,
@@ -611,15 +663,19 @@ class ProductService
             'variation' => $request['product_type'] == 'physical' ? json_encode($variations) : json_encode([]),
             'digital_product_file_types' => $request->has('extensions_type') ? $request->get('extensions_type') : [],
             'digital_product_extensions' => $digitalFileCombinations,
-            'unit_price' => currencyConverter(amount: $request['unit_price']),
+            'unit_price' => $this->amountAsStored(typed: $request['unit_price']),
             'purchase_price' => 0,
-            'tax' => $request['tax_type'] == 'flat' ? currencyConverter(amount: $request['tax']) : $request['tax'],
+            'tax' => $request['tax_type'] == 'flat' ? $this->amountAsStored(typed: $request['tax']) : $request['tax'],
             'tax_type' => $request->get('tax_type', 'percent'),
             'tax_model' => $request['tax_model'],
-            'discount' => $request['discount_type'] == 'flat' ? currencyConverter(amount: $request['discount']) : $request['discount'],
+            'discount' => $request['discount_type'] == 'flat' ? $this->amountAsStored(typed: $request['discount']) : $request['discount'],
             'discount_type' => $request['discount_type'],
             'attributes' => $request['product_type'] == 'physical' ? json_encode($request['choice_attributes']) : json_encode([]),
-            'current_stock' => $request['product_type'] == 'physical' ? abs($stockCount) : 999999999,
+            // `abs()` stood here. It was reached with the posted string itself, so a variant quantity of 'banana' or '' was
+            // `abs(): Argument #1 ($num) must be of type int|float, string given` -- a 500 on the form -- and a posted -5
+            // became a shelf of +5. `PostedProductFigures::rules()` now refuses both before this line, which
+            // leaves `abs()` with nothing to do on a sum of figures that cannot be negative.
+            'current_stock' => $request['product_type'] == 'physical' ? $stockCount : 999999999,
             'minimum_order_qty' => $request['minimum_order_qty'],
             'video_provider' => 'youtube',
             'video_url' => $request['video_url'],
@@ -630,7 +686,7 @@ class ProductService
             // removes one); with no governance configured requiresModeration() returns false, so the
             // behaviour is unchanged.
             'request_status' => $addedBy == 'admin' ? 1 : ((getWebConfig(name: 'new_product_approval') == 1 || app(\App\Services\Marketplace\CategoryGovernanceService::class)->requiresModeration($request['category_id'])) ? 0 : 1),
-            'shipping_cost' => $request['product_type'] == 'physical' ? currencyConverter(amount: $request['shipping_cost']) : 0,
+            'shipping_cost' => $request['product_type'] == 'physical' ? $this->amountAsStored(typed: $request['shipping_cost']) : 0,
             'multiply_qty' => ($request['product_type'] == 'physical') ? ($request['multiply_qty'] == 'on' ? 1 : 0) : 0, //to be changed in form multiply_qty
             'color_image' => json_encode($processedImages['colored_image_names']),
             'images' => json_encode($processedImages['image_names']),
@@ -659,7 +715,7 @@ class ProductService
         }
         if ($request['product_type'] == 'digital') {
             if ($request['digital_product_type'] == 'ready_product' && $request->hasFile('digital_file_ready')) {
-                $digitalFile = $this->update(dir: 'product/digital-product/', oldImage: $product['digital_file_ready'], format: $request['digital_file_ready']->getClientOriginalExtension(), image: $request['digital_file_ready'], fileType: 'file');
+                $digitalFile = $this->digitalFiles->replace(oldName: $product['digital_file_ready'], file: $request['digital_file_ready']);
             } elseif (($request['digital_product_type'] == 'ready_after_sell') && $product['digital_file_ready']) {
                 $digitalFile = null;
                 // $this->delete(filePath: 'product/digital-product/' . $product['digital_file_ready']);
@@ -690,15 +746,19 @@ class ProductService
             'variation' => $request['product_type'] == 'physical' ? json_encode($variations) : json_encode([]),
             'digital_product_file_types' => $request->has('extensions_type') ? $request->get('extensions_type') : [],
             'digital_product_extensions' => $digitalFileCombinations,
-            'unit_price' => currencyConverter(amount: $request['unit_price']),
+            'unit_price' => $this->amountAsStored(typed: $request['unit_price']),
             'purchase_price' => 0,
-            'tax' => $request['tax_type'] == 'flat' ? currencyConverter(amount: $request['tax']) : $request['tax'],
+            'tax' => $request['tax_type'] == 'flat' ? $this->amountAsStored(typed: $request['tax']) : $request['tax'],
             'tax_type' => $request['tax_type'],
             'tax_model' => $request['tax_model'],
-            'discount' => $request['discount_type'] == 'flat' ? currencyConverter(amount: $request['discount']) : $request['discount'],
+            'discount' => $request['discount_type'] == 'flat' ? $this->amountAsStored(typed: $request['discount']) : $request['discount'],
             'discount_type' => $request['discount_type'],
             'attributes' => $request['product_type'] == 'physical' ? json_encode($request['choice_attributes']) : json_encode([]),
-            'current_stock' => $request['product_type'] == 'physical' ? abs($stockCount) : 999999999,
+            // `abs()` stood here. It was reached with the posted string itself, so a variant quantity of 'banana' or '' was
+            // `abs(): Argument #1 ($num) must be of type int|float, string given` -- a 500 on the form -- and a posted -5
+            // became a shelf of +5. `PostedProductFigures::rules()` now refuses both before this line, which
+            // leaves `abs()` with nothing to do on a sum of figures that cannot be negative.
+            'current_stock' => $request['product_type'] == 'physical' ? $stockCount : 999999999,
             'minimum_order_qty' => $request['minimum_order_qty'],
             'video_provider' => 'youtube',
             'video_url' => $request['video_url'],
@@ -731,15 +791,15 @@ class ProductService
             ];
         }
 
-        if ($updateBy == 'seller' && getWebConfig(name: 'product_wise_shipping_cost_approval') == 1 && $product->shipping_cost != currencyConverter($request->shipping_cost)) {
+        if ($updateBy == 'seller' && getWebConfig(name: 'product_wise_shipping_cost_approval') == 1 && $product->shipping_cost != $this->amountAsStored(typed: $request->shipping_cost)) {
             $dataArray += [
-                'temp_shipping_cost' => currencyConverter($request->shipping_cost),
+                'temp_shipping_cost' => $this->amountAsStored(typed: $request->shipping_cost),
                 'is_shipping_cost_updated' => 0,
                 'shipping_cost' => $product->shipping_cost,
             ];
         } else {
             $dataArray += [
-                'shipping_cost' => $request['product_type'] == 'physical' ? currencyConverter(amount: $request['shipping_cost']) : 0,
+                'shipping_cost' => $request['product_type'] == 'physical' ? $this->amountAsStored(typed: $request['shipping_cost']) : 0,
             ];
         }
         if ($updateBy == 'seller' && $product->request_status == 2) {
@@ -762,17 +822,67 @@ class ProductService
         return $dataArray;
     }
 
-    public function getUniqueProductSKUCode(): string
+    /**
+     * The file name a bulk import sheet's thumbnail cell holds: the name after the folder ("thumbnail/photo.png" is photo.png), split on a
+     * slash or a backslash, and only when it is one plain name; a cell that is anything else (a way up, a path) is the default image.
+     */
+    public static function importedFileName(mixed $cell): string
+    {
+        $parts = preg_split('/[\/\\\\]/', trim((string) $cell)) ?: [];
+
+        return PlainFileName::of($parts[1] ?? $parts[0] ?? null) ?? 'def.png';
+    }
+
+    /**
+     * A generated SKU for an imported row, free in the country that row will be saved in.
+     *
+     * The country is the caller's because only the caller knows it: B-08 gave the import screen a country CHOICE, so the rows of a sheet no
+     * longer all land in the default storefront's catalogue. While this read the table default, a sheet imported into Kuwait had its codes
+     * checked against the SAUDI catalogue -- so a generated code could be one an existing Kuwaiti product already held, which is the single
+     * thing the country-scoped codes switch promises cannot happen, and a code a Saudi product held was re-rolled for no reason.
+     *
+     * Null is the table default, which is every caller that chooses nothing and every installation with the switch off.
+     */
+    public function getUniqueProductSKUCode(?string $country = null): string
     {
         $code = strtoupper(Str::random('6'));
-        if (\App\Models\Product::where('code', $code)->exists()) {
-            return self::getUniqueProductSKUCode();
+        if (!app(ProductCodeScope::class)->generatedCodeIsFree(code: $code, country: $country ?? HomeCountry::code())) {
+            return self::getUniqueProductSKUCode(country: $country);
         }
         return $code;
     }
 
+    /**
+     * A typed amount as its row stores it: in the money of the market the row is in, which is the one in force on the forms and the one named
+     * here for a sheet, whose rows all land in one country whichever screen sent it.
+     */
+    private function amountAsStored(mixed $typed, ?string $country = null): float|int
+    {
+        return withinTheMarketOf(
+            market: $country,
+            callback: static fn (): float|int => PostedProductFigures::asStored(converted: currencyConverter(amount: $typed)),
+        );
+    }
+
     public function getImportBulkProductData(object $request, string $addedBy, int|string $shopId): array
     {
+        // The country the operator chose on the import screen, which decides both the refusal and what the rows are stamped with (B-08).
+        // Nothing chosen falls straight through to the readings this import has always taken.
+        // A seller's sheet names none and is not asked: its rows are saved where the seller's form saves a new product (K-04).
+        $importCountryChoice = $request[BulkImportCountry::FIELD] ?? null;
+        $bulkImportCountry = app(BulkImportCountry::class);
+        $importCountry = $addedBy == 'admin'
+            ? $bulkImportCountry->forRows(chosen: $importCountryChoice)
+            : ($this->sellerMarkets->newProductAttributes()[StorefrontCatalog::COLUMN] ?? null);
+        $refusal = $addedBy == 'admin' ? $bulkImportCountry->refusal(chosen: $importCountryChoice) : null;
+        if ($refusal !== null) {
+            return [
+                'status' => false,
+                'message' => translate($refusal),
+                'products' => []
+            ];
+        }
+
         try {
             $collections = (new FastExcel)->import($request->file('products_file'));
         } catch (\Exception $exception) {
@@ -783,26 +893,6 @@ class ProductService
             ];
         }
 
-        $columnKey = [
-            'name',
-            'category_id',
-            'sub_category_id',
-            'sub_sub_category_id',
-            'brand_id', 'unit',
-            'minimum_order_qty',
-            'status',
-            'refundable',
-            'youtube_video_url',
-            'unit_price',
-            'tax_ids',
-            'discount',
-            'discount_type',
-            'current_stock',
-            'details',
-            'thumbnail'
-        ];
-        $skip = ['sub_category_id', 'sub_sub_category_id', 'brand_id', 'youtube_video_url', 'details', 'thumbnail'];
-
         if (count($collections) <= 0) {
             return [
                 'status' => false,
@@ -811,31 +901,25 @@ class ProductService
             ];
         }
 
+        // The whole sheet is read before anything of it is taken, so that everything that is wrong with it is said at once and not one cell for each upload.
+        $faults = ProductSheet::faults(rows: $collections);
+        if ($faults !== []) {
+            return [
+                'status' => false,
+                'message' => $faults[0]['isKnown'] ? translate('has_to_be_filled_in_every_line') . ': ' . $faults[0]['column'] : translate('Please_upload_the_correct_format_file'),
+                'products' => [],
+                'faults' => $faults,
+            ];
+        }
+
         $products = [];
         $productsTax = [];
         foreach ($collections as $collection) {
-            foreach ($collection as $key => $value) {
-                if ($key != "" && !in_array($key, $columnKey)) {
-                    return [
-                        'status' => false,
-                        'message' => translate('Please_upload_the_correct_format_file'),
-                        'products' => []
-                    ];
-                }
+            $thumbnail = self::importedFileName(cell: $collection['thumbnail']);
 
-                if ($key != "" && $value === "" && !in_array($key, $skip)) {
-                    return [
-                        'status' => false,
-                        'message' => translate('Please fill ' . $key . ' fields'),
-                        'products' => []
-                    ];
-                }
-            }
-            $thumbnail = explode('/', $collection['thumbnail']);
+            $productCode = self::getUniqueProductSKUCode(country: $importCountry);
 
-            $productCode = self::getUniqueProductSKUCode();
-
-            $productsTax[$productCode] = $collection['tax_ids'];
+            $productsTax[] = $collection['tax_ids'];
 
             $products[] = [
                 'name' => $collection['name'],
@@ -843,15 +927,23 @@ class ProductService
                 'slug' => Str::slug($collection['name'], '-') . '-' . Str::random(6),
                 'category_ids' => json_encode([['id' => (string)$collection['category_id'], 'position' => 1], ['id' => (string)$collection['sub_category_id'], 'position' => 2], ['id' => (string)$collection['sub_sub_category_id'], 'position' => 3]]),
                 'category_id' => $collection['category_id'],
-                'sub_category_id' => $collection['sub_category_id'],
-                'sub_sub_category_id' => $collection['sub_sub_category_id'],
-                'brand_id' => $collection['brand_id'],
+                // `$skip` above lets these three cells be empty, and they are integer columns: a server with
+                // STRICT_TRANS_TABLES refuses the empty string with error 1366 and the whole import is a 500 (measured:
+                // tests/Feature/StaffScope/StaffBulkImportTest under DB_STRICT_TESTS=1 on MariaDB 10.11.14). The cast
+                // writes what a lenient server already stores for an empty cell -- 0 -- and nothing else changes. Whether an
+                // absent sub-category should be stored as NULL instead, as the form path stores it, is a data question
+                // written up in docs/gcc/audits/2026-11-30-strict-sql-staff-scope/README.md and not decided here.
+                'sub_category_id' => (int) $collection['sub_category_id'],
+                'sub_sub_category_id' => (int) $collection['sub_sub_category_id'],
+                'brand_id' => (int) $collection['brand_id'],
                 'unit' => $collection['unit'],
                 'minimum_order_qty' => $collection['minimum_order_qty'],
                 'refundable' => $collection['refundable'],
-                'unit_price' => currencyConverter(amount: $collection['unit_price']),
+                'unit_price' => $this->amountAsStored(typed: $collection['unit_price'], country: $importCountry),
                 'purchase_price' => 0,
-                'discount' => $collection['discount_type'] == 'flat' ? currencyConverter(amount: $collection['discount']) : $collection['discount'],
+                'discount' => $collection['discount_type'] == 'flat'
+                    ? $this->amountAsStored(typed: $collection['discount'], country: $importCountry)
+                    : $collection['discount'],
                 'discount_type' => $collection['discount_type'],
                 'shipping_cost' => 0,
                 'current_stock' => $collection['current_stock'],
@@ -859,7 +951,7 @@ class ProductService
                 'video_provider' => 'youtube',
                 'video_url' => $collection['youtube_video_url'],
                 'images' => json_encode(['def.png']),
-                'thumbnail' => $thumbnail[1] ?? $thumbnail[0],
+                'thumbnail' => $thumbnail,
                 'status' => $addedBy == 'admin' && $collection['status'] == 1 ? 1 : 0,
                 'request_status' => $addedBy == 'admin' ? 1 : (getWebConfig(name: 'new_product_approval') == 1 ? 0 : 1),
                 'colors' => json_encode([]),
@@ -876,8 +968,8 @@ class ProductService
 
         return [
             'status' => true,
-            'message' => count($products) . ' - ' . translate('products_imported_successfully'),
-            'products' => $products,
+            'message' => translate('products_imported_successfully') . ': ' . count($products),
+            'products' => $importCountry === null ? $products : array_map(static fn (array $row): array => $row + [StorefrontCatalog::COLUMN => $importCountry], $products),
             'productsTax' => $productsTax,
         ];
     }
@@ -895,13 +987,13 @@ class ProductService
                 $fileItem = $request->file('digital_files.' . $uniqueKey);
                 $uploadedFile = '';
                 if ($fileItem) {
-                    $uploadedFile = $this->fileUpload(dir: 'product/digital-product/', format: $fileItem->getClientOriginalExtension(), file: $fileItem);
+                    $uploadedFile = $this->digitalFiles->store(file: $fileItem);
                 }
                 $digitalFiles[] = [
                     'product_id' => $product->id,
                     'variant_key' => $request->input('digital_product_variant_key.' . $uniqueKey),
                     'sku' => $request->input('digital_product_sku.' . $uniqueKey),
-                    'price' => currencyConverter(amount: $request->input('digital_product_price.' . $uniqueKey)),
+                    'price' => $this->amountAsStored(typed: $request->input('digital_product_price.' . $uniqueKey)),
                     'file' => $uploadedFile,
                 ];
             }
@@ -911,7 +1003,7 @@ class ProductService
 
     public function getDigitalVariationCombinationView(object $request, ?object $product = null): array
     {
-        $productName = $request['name'][array_search('en', $request['lang'])];
+        $productName = $request['name'][array_search('en', $request['lang'] ?? [])];
         $unitPrice = $request['unit_price'];
         $options = $this->getDigitalVariationOptions(request: $request);
         $combinations = $this->getDigitalVariationCombinations(arrays: $options);
@@ -925,7 +1017,7 @@ class ProductService
 
     public function generatePhysicalVariationCombination(object|array $request, object|array $options, object|array $combinations, object|array|null $product): array
     {
-        $productName = $request['name'][array_search('en', $request['lang'])];
+        $productName = $request['name'][array_search('en', $request['lang'] ?? [])];
         $unitPrice = $request['unit_price'];
 
         $generateCombination = [];
@@ -988,7 +1080,7 @@ class ProductService
 
     public function generateDigitalVariationCombination(object|array $request, object|array $combinations, object|array|null $product): array
     {
-        $productName = $request['name'][array_search('en', $request['lang'])];
+        $productName = $request['name'][array_search('en', $request['lang'] ?? [])];
         $unitPrice = $request['unit_price'];
 
         $generateCombination = [];
@@ -1074,7 +1166,10 @@ class ProductService
     {
         if ($product) {
             if ($request->file('meta_image')) {
-                $metaImage = $this->update(dir: 'product/meta/', oldImage: $product['meta_image'], format: 'png', image: $request['meta_image']);
+                // getUpdateProductData replaced the product's meta image and deleted the old file before the row changed; a second delete would run after the row let go of it.
+                $metaImage = $action == 'update'
+                    ? $this->upload(dir: 'product/meta/', format: 'png', image: $request['meta_image'])
+                    : $this->update(dir: 'product/meta/', oldImage: $product['meta_image'], format: 'png', image: $request['meta_image']);
             } elseif (!$request->file('meta_image') && $request->file('image') && $action == 'add') {
                 $metaImage = $this->upload(dir: 'product/meta/', format: 'webp', image: $request['image']);
             } else {
@@ -1106,6 +1201,19 @@ class ProductService
             "created_at" => now(),
             "updated_at" => now(),
         ];
+    }
+
+    /**
+     * The attribute ids a saved product already carries. The form that edits it keeps offering them whatever the storefront mapping
+     * says (B-12), so adding a mapping later never silently strips a variation a merchant has already defined.
+     *
+     * @return list<int>
+     */
+    public function getProductAttributeIds(object|array|null $product): array
+    {
+        $attributeIds = json_decode($product['attributes'] ?? '[]', true);
+
+        return array_values(array_filter(array_map('intval', is_array($attributeIds) ? $attributeIds : [])));
     }
 
     public function getProductAuthorsInfo(object|array $product): array
@@ -1169,7 +1277,11 @@ class ProductService
 
     public function validateStockClearanceProductDiscount($stockClearanceProduct): bool
     {
-        if ($stockClearanceProduct && $stockClearanceProduct['discount_type'] == 'flat' && $stockClearanceProduct->setup && $stockClearanceProduct->setup->discount_type == 'product_wise') {
+        // `!= 'flat'` is how StockClearanceProductService asks the same question on the write side. Asking `== 'product_wise'` here
+        // meant a setup holding any third word skipped this guard while the write side treated it as product-wise and stored a flat
+        // per-product amount -- so an amount that later rose above the product's price could be activated, which is the negative
+        // selling price the write-side fix closed. The two now agree by construction, whatever the column holds.
+        if ($stockClearanceProduct && $stockClearanceProduct['discount_type'] == 'flat' && $stockClearanceProduct->setup && $stockClearanceProduct->setup->discount_type != 'flat') {
             $minimumPrice = $stockClearanceProduct->product?->unit_price;
             foreach ((json_decode($stockClearanceProduct->product?->variation, true) ?? []) as $variation) {
                 if ($variation['price'] < $minimumPrice) {

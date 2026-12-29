@@ -40,13 +40,21 @@ class BannerRepository implements BannerRepositoryInterface
     {
         $query = $this->banner->with($relations)
             ->when($searchValue, function ($query) use($searchValue){
-                return $query->orWhere('banner_type', 'like', "%$searchValue%");
+                $query->where(function ($query) use ($searchValue) {
+                    return $query->orWhere('banner_type', 'like', "%$searchValue%");
+                });
             })
             ->when(!empty($orderBy), function ($query) use ($orderBy) {
                 return $query->orderBy(array_key_first($orderBy),array_values($orderBy)[0]);
             })
             ->when(isset($filters['resource_type']) && isset($filters['resource_id']), function ($query) use($filters){
                 return $query->where(['resource_type'=>$filters['resource_type'],'resource_id'=>$filters['resource_id']]);
+            })
+            ->when(isset($filters['banner_type']), function ($query) use($filters){
+                return $query->where('banner_type', $filters['banner_type']);
+            })
+            ->when(isset($filters['published']), function ($query) use($filters){
+                return $query->where('published', $filters['published']);
             })
             ->when(isset($filters['theme']), function ($query) use($filters){
                 return $query->where('theme', $filters['theme']);
@@ -61,7 +69,9 @@ class BannerRepository implements BannerRepositoryInterface
         $query = $this->banner
             ->with($relations)
             ->when($searchValue, function ($query) use($searchValue){
-                return $query->orWhere('banner_type', 'like', "%$searchValue%");
+                $query->where(function ($query) use ($searchValue) {
+                    return $query->orWhere('banner_type', 'like', "%$searchValue%");
+                });
             })
             ->when(!empty($whereInFilters), function ($query) use ($whereInFilters) {
                 foreach ($whereInFilters as $key => $filterIndex){
@@ -85,7 +95,12 @@ class BannerRepository implements BannerRepositoryInterface
     public function update(string $id, array $data): bool
     {
         cacheRemoveByType(type: 'banners');
-        $this->banner->find($id)->update($data);
+        $banner = $this->banner->find($id);
+        if (!$banner) {
+            return false;
+        }
+
+        $banner->update($data);
         return true;
     }
 

@@ -6,6 +6,7 @@ use App\Contracts\Repositories\BrandRepositoryInterface;
 use App\Contracts\Repositories\ProductRepositoryInterface;
 use App\Contracts\Repositories\SeoMetaInfoRepositoryInterface;
 use App\Contracts\Repositories\TranslationRepositoryInterface;
+use App\Enums\PagedList;
 use App\Exports\BrandListExport;
 use App\Http\Controllers\BaseController;
 use App\Http\Requests\Admin\BrandAddRequest;
@@ -45,27 +46,34 @@ class BrandController extends BaseController
         $brands = $this->brandRepo->getListWhere(
             orderBy: ['id' => 'desc'],
             searchValue: requestString('searchValue') ?: null,
+            filters: ['with_order_lines_count' => true],
             relations: ['storage','seo'],
-            dataLimit: getWebConfig(name: 'pagination_limit')
+            dataLimit: PagedList::sizeOrTheShopsDefault()
         );
-        $language = getWebConfig(name: 'pnc_language') ?? [];
-        $defaultLanguage = $language[0];
-        return view('admin-views.brand.list', compact('brands', 'language', 'defaultLanguage'));
+        $language = webConfigList(name: 'pnc_language');
+        $defaultLanguage = $language[0] ?? getDefaultLanguage();
+        $places = $this->brandRepo->getListWhere(orderBy: ['id' => 'desc'], relations: ['storage'], dataLimit: 'all');
+        return view('admin-views.brand.list', compact('brands', 'places', 'language', 'defaultLanguage'));
     }
 
 
     public function getAddView(): View
     {
-        $language = getWebConfig(name: 'pnc_language') ?? null;
-        $defaultLanguage = $language[0];
+        $language = webConfigList(name: 'pnc_language');
+        $defaultLanguage = $language[0] ?? getDefaultLanguage();
         return view('admin-views.brand.add-new', compact('language', 'defaultLanguage'));
     }
 
     public function getUpdateView(string|int $id): View|RedirectResponse
     {
         $brand = $this->brandRepo->getFirstWhere(params: ['id' => $id], relations: ['translations', 'storage', 'seo']);
-        $language = getWebConfig(name: 'pnc_language') ?? null;
-        $defaultLanguage = $language[0];
+        if (!$brand) {
+            ToastMagic::error(translate('no_data_found'));
+
+            return redirect()->route('admin.brand.list');
+        }
+        $language = webConfigList(name: 'pnc_language');
+        $defaultLanguage = $language[0] ?? getDefaultLanguage();
         return view('admin-views.brand.edit', compact('brand', 'language', 'defaultLanguage'));
     }
 
@@ -80,11 +88,16 @@ class BrandController extends BaseController
 
     public function delete(Request $request, BrandService $brandService): RedirectResponse
     {
+        $brand = $this->brandRepo->getFirstWhere(params: ['id' => $request['id']]);
+        if (!$brand) {
+            ToastMagic::error(translate('no_data_found'));
+
+            return redirect()->back();
+        }
         $products = $this->productRepo->getListWhere(filters: ['brand_id' => $request['id']], dataLimit: 'all');
         foreach ($products as $product) {
-            $this->productRepo->updateByParams(params: ['id' => $product['id'], 'brand_id' => $request['id']], data: ['brand_id' => $request['brand_id'], 'sub_category_id' => null, 'sub_sub_category_id' => null]);
+            $this->productRepo->updateByParams(params: ['id' => $product['id'], 'brand_id' => $request['id']], data: ['brand_id' => $request['brand_id']]);
         }
-        $brand = $this->brandRepo->getFirstWhere(params: ['id' => $request['id']]);
         $brandService->deleteImage(data: $brand);
         $this->translationRepo->delete(model: 'App\Models\Brand', id: $request['id']);
         $this->brandRepo->delete(params: ['id' => $request['id']]);
@@ -132,7 +145,7 @@ class BrandController extends BaseController
 
     public function exportList(Request $request): BinaryFileResponse
     {
-        $brands = $this->brandRepo->getListWhere(searchValue: requestString('searchValue') ?: null, dataLimit: 'all');
+        $brands = $this->brandRepo->getListWhere(searchValue: requestString('searchValue') ?: null, filters: ['with_order_lines_count' => true], dataLimit: 'all');
         $active = $this->brandRepo->getListWhere(filters: ['status' => 1], dataLimit: 'all')->count();
         $inactive = $this->brandRepo->getListWhere(filters: ['status' => 0], dataLimit: 'all')->count();
         return Excel::download(new BrandListExport(

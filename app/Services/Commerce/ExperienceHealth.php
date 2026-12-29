@@ -7,10 +7,9 @@ use App\Models\ExperienceExperiment;
 use App\Models\Product;
 use App\Models\ProductCollection;
 use App\Models\ProductMetric;
-use App\Models\Theme;
 use App\Models\ThemeSection;
-use App\Models\ThemeVersion;
 use App\Services\Theme\ContentSource;
+use App\Services\Theme\StorefrontThemeResolver;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Schema;
 
@@ -68,14 +67,14 @@ class ExperienceHealth
     /** Sections on the LIVE page sourced from a collection that is gone or off — served now. */
     private function brokenCollectionReferences(): array
     {
-        $versionId = $this->publishedVersionId();
-        if ($versionId === null || !$this->collections->ready()) {
+        $versionIds = $this->liveVersionIds();
+        if ($versionIds === [] || !$this->collections->ready()) {
             return [];
         }
 
         $findings = [];
 
-        foreach (ThemeSection::query()->where('theme_version_id', $versionId)->get() as $section) {
+        foreach (ThemeSection::query()->whereIn('theme_version_id', $versionIds)->get() as $section) {
             $source = ContentSource::fromSettings($section->settings ?? []);
 
             if ($source->kind === 'collection' && $source->id !== null
@@ -84,7 +83,7 @@ class ExperienceHealth
                     'key'      => 'broken_collection_ref_' . $section->id,
                     'severity' => self::CRITICAL,
                     'label'    => 'a_live_section_is_sourced_from_a_collection_that_was_deleted_or_disabled',
-                    'detail'   => $section->page . ' · ' . $section->type . ' · #' . $section->sort_order,
+                    'detail'   => sideBySide([$section->page, $section->type, '#' . $section->sort_order]),
                 ];
             }
         }
@@ -115,7 +114,7 @@ class ExperienceHealth
                     'key'      => 'unavailable_pins_' . $collection->id,
                     'severity' => self::WARNING,
                     'label'    => 'pinned_products_are_no_longer_purchasable',
-                    'detail'   => $collection->name . ' · #' . implode(', #', $missing),
+                    'detail'   => sideBySide([$collection->name, ...array_map(static fn (int|string $id): string => '#' . $id, $missing)]),
                 ];
             }
         }
@@ -147,7 +146,7 @@ class ExperienceHealth
                     'label'    => $config['fallback']['kind'] === 'hide'
                         ? 'a_collection_is_below_its_minimum_and_its_sections_are_hidden'
                         : 'a_collection_is_below_its_minimum_and_its_fallback_is_showing',
-                    'detail'   => $collection->name . ' · ' . $resolved->count() . ' / ' . $config['min_items'],
+                    'detail'   => sideBySide([$collection->name, $resolved->count() . ' / ' . $config['min_items']]),
                 ];
             }
         }
@@ -219,18 +218,18 @@ class ExperienceHealth
         }
 
         $findings = [];
+        $servable = ExperienceCampaign::query()->whereIn('status', ExperienceCampaign::SERVABLE_STATUSES)->get();
+        $markets = app(CampaignMarkets::class)->forTheList(promotions: $servable);
 
-        foreach (ExperienceCampaign::query()
-            ->whereIn('status', ExperienceCampaign::SERVABLE_STATUSES)
-            ->get() as $campaign) {
-            $conflicts = $this->campaignRules->conflictsFor($campaign);
+        foreach ($servable as $campaign) {
+            $conflicts = $this->campaignRules->conflictsAmong(campaign: $campaign, rivals: $servable, markets: $markets);
 
             if ($conflicts !== []) {
                 $findings[] = [
                     'key'      => 'campaign_contest_' . $campaign->id,
                     'severity' => self::WARNING,
                     'label'    => 'campaigns_contest_a_slot_at_equal_priority_the_older_one_is_winning',
-                    'detail'   => $campaign->name . ' ↔ ' . implode(' · ', $conflicts),
+                    'detail'   => $campaign->name . ' ↔ ' . sideBySide($conflicts),
                 ];
                 break; // one row describes the whole contest; a row per rival would double it
             }
@@ -246,14 +245,14 @@ class ExperienceHealth
             return [];
         }
 
-        $versionId = $this->publishedVersionId();
+        $versionIds = $this->liveVersionIds();
         $findings = [];
 
         foreach (ExperienceExperiment::query()
             ->where('status', ExperienceExperiment::STATUS_RUNNING)
             ->get() as $experiment) {
-            $exists = $versionId !== null && ThemeSection::query()
-                ->where('theme_version_id', $versionId)
+            $exists = $versionIds !== [] && ThemeSection::query()
+                ->whereIn('theme_version_id', $versionIds)
                 ->where('uuid', $experiment->section_uuid)
                 ->exists();
 
@@ -270,17 +269,13 @@ class ExperienceHealth
         return $findings;
     }
 
-    private function publishedVersionId(): ?int
+    /** @return list<int> */
+    private function liveVersionIds(): array
     {
         try {
-            $theme = Theme::query()->where('is_active', true)->first();
-
-            return $theme === null ? null : ThemeVersion::query()
-                ->where('theme_id', $theme->id)
-                ->where('status', ThemeVersion::STATUS_PUBLISHED)
-                ->value('id');
+            return array_column(app(StorefrontThemeResolver::class)->versionsServedToCustomers(), 'id');
         } catch (\Throwable) {
-            return null;
+            return [];
         }
     }
 

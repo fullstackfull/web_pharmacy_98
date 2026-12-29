@@ -6,11 +6,14 @@ use App\Contracts\Repositories\DeliveryManRepositoryInterface;
 use App\Contracts\Repositories\ReviewRepositoryInterface;
 use App\Contracts\Repositories\VendorRepositoryInterface;
 use App\Enums\ExportFileNames\Admin\DeliveryMan as DeliveryManExport;
+use App\Enums\PagedList;
 use App\Enums\ViewPaths\Vendor\Dashboard;
 use App\Exports\DeliveryManListExport;
 use App\Http\Controllers\BaseController;
 use App\Http\Requests\Vendor\DeliveryManRequest;
 use App\Http\Requests\Vendor\DeliveryManUpdateRequest;
+use App\Services\Delivery\RidersOfAShop;
+use App\Services\Delivery\RidersOnTheRoad;
 use App\Services\DeliveryManService;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Contracts\View\View;
@@ -29,12 +32,14 @@ class DeliveryManController extends BaseController
      * @param ReviewRepositoryInterface $reviewRepo
      * @param DeliveryManService $deliveryManService
      * @param VendorRepositoryInterface $vendorRepo
+     * @param RidersOfAShop $riders
      */
     public function __construct(
         private readonly DeliveryManRepositoryInterface $deliveryManRepo,
         private readonly ReviewRepositoryInterface      $reviewRepo,
         private readonly DeliveryManService             $deliveryManService,
         private readonly VendorRepositoryInterface      $vendorRepo,
+        private readonly RidersOfAShop                  $riders,
     )
     {
     }
@@ -86,29 +91,50 @@ class DeliveryManController extends BaseController
     public function getListView(Request $request): RedirectResponse|View
     {
         $searchValue = $request['search'];
-        $relations = ['rating'];
-        if ($request['sort_by'] == 'rating') {
-            $relations = ['deliveredOrders', 'rating', 'review'];
-        }
+        $vendorId = (int) auth('seller')->id();
         $deliveryMen = $this->deliveryManRepo->getListWhere(
             searchValue: $searchValue,
-            filters: ['seller_id' => auth('seller')->id(), 'sort_by' => $request['sort_by'] ?? 'latest'],
-            relations: $relations,
-            dataLimit: getWebConfig(name: 'pagination_limit'),
+            filters: $this->askedOfTheRiders(request: $request),
+            relations: ['rating', 'wallet'],
+            dataLimit: PagedList::sizeOrTheShopsDefault(),
         );
 
-        return view('vendor-views.delivery-man.list', compact('deliveryMen', 'searchValue'));
+        return view('vendor-views.delivery-man.list', [
+            'deliveryMen' => $deliveryMen,
+            'searchValue' => $searchValue,
+            'glance' => $this->riders->atAGlance(sellerId: $vendorId),
+            'each' => $this->riders->each(riders: $deliveryMen->getCollection(), sellerId: $vendorId),
+        ]);
+    }
+
+    /** @return array<string, mixed> what the page and its export narrow the riders of this shop to */
+    private function askedOfTheRiders(Request $request): array
+    {
+        return [
+            'seller_id' => auth('seller')->id(),
+            'sort_by' => $request['sort_by'] ?? 'latest',
+            'stands' => requestString('stands') === RidersOnTheRoad::ROAD ? RidersOnTheRoad::ROAD : null,
+            'holds' => requestString('holds') === '1',
+        ];
     }
 
     /**
-     * @param string|int $id
-     * @return RedirectResponse|View
-     * @function updateView ,showing the deliveryMan update view
+     * The edit form of one of this seller's delivery men, or a refusal if the seller has no such man.
+     *
+     * The return type already read `RedirectResponse|View` and no redirect was ever written. The row was handed to
+     * the view whatever the ownership clause answered, and `vendor-views.delivery-man.update-view` reads
+     * `$deliveryMan['id']` on its first line, so another seller's id -- or a stale link to a man since deleted -- was
+     * a 500 instead of the refusal `update()`, `updateStatus()` and `delete()` in this same file all make.
      */
     public function getUpdateView(string|int $id): RedirectResponse|View
     {
-        $telephoneCodes = TELEPHONE_CODES;
         $deliveryMan = $this->deliveryManRepo->getFirstWhere(params: ['seller_id' => auth('seller')->id(), 'id' => $id]);
+        if (!$deliveryMan) {
+            ToastMagic::error(translate('delivery_man_not_found') . '!');
+            return redirect()->route('vendor.delivery-man.list');
+        }
+
+        $telephoneCodes = TELEPHONE_CODES;
         return view('vendor-views.delivery-man.update-view', compact('deliveryMan', 'telephoneCodes'));
     }
 
@@ -166,7 +192,7 @@ class DeliveryManController extends BaseController
         // Ownership guard: the delete below keyed off the raw $id, so a seller could delete another
         // seller's delivery man. Fail closed and scope the delete to this seller.
         if (!$deliveryMan) {
-            ToastMagic::error(translate('delivery-man_not_found') . '!');
+            ToastMagic::error(translate('delivery_man_not_found') . '!');
             return redirect()->back();
         }
         $this->deliveryManService->deleteImages(deliveryMan: $deliveryMan);
@@ -187,27 +213,29 @@ class DeliveryManController extends BaseController
             ToastMagic::warning(translate('invalid_review') . '!');
             return redirect()->route('vendor.delivery-man.list');
         }
-        $searchValue = $request['search'];
+        $searchValue = requestString('search') ?: null;
         $filters = [
             'delivery_man_id' => $id,
-            'from' => $request['from_date'],
-            'to' => $request['to_date'],
-            'rating' => $request['rating'],
+            'from' => requestString('from_date'),
+            'to' => requestString('to_date'),
+            'rating' => requestString('rating') ?: null,
         ];
 
-        $reviews = $this->reviewRepo->getListWhere(
+        $everyReview = $this->reviewRepo->getListWhere(
+            orderBy: ['updated_at' => 'desc'],
             searchValue: $searchValue,
             filters: $filters,
-            relations: ['order'],
-            dataLimit: getWebConfig(name: 'pagination_limit'));
+            relations: ['customer'],
+            dataLimit: 'all');
 
-        $total = $reviews->total();
-        $averageRatting = $reviews->avg('rating');
-        $one = $reviews->where('rating', 1)->count();
-        $two = $reviews->where('rating', 2)->count();
-        $three = $reviews->where('rating', 3)->count();
-        $four = $reviews->where('rating', 4)->count();
-        $five = $reviews->where('rating', 5)->count();
+        $total = $everyReview->count();
+        $averageRatting = $everyReview->avg('rating');
+        $one = $everyReview->where('rating', 1)->count();
+        $two = $everyReview->where('rating', 2)->count();
+        $three = $everyReview->where('rating', 3)->count();
+        $four = $everyReview->where('rating', 4)->count();
+        $five = $everyReview->where('rating', 5)->count();
+        $reviews = $everyReview->paginate(PagedList::sizeOrTheShopsDefault());
         return view('vendor-views.delivery-man.rating', compact(
             'deliveryMan',
             'searchValue',
@@ -228,17 +256,11 @@ class DeliveryManController extends BaseController
     {
         $vendorId = auth('seller')->id();
         $vendor = $this->vendorRepo->getFirstWhere(params: ['id' => $vendorId]);
-        $searchValue = $request['search'];
-        $relations = [];
-        if ($request['sort_by'] == 'rating') {
-            $relations = ['deliveredOrders', 'rating', 'review'];
-        }
         $deliveryMens = $this->deliveryManRepo->getListWhere(
-            orderBy: ['id' => 'desc'],
-            searchValue: $searchValue,
-            filters: ['seller_id' => $vendorId, 'sort_by' => $request['sort_by'] ?? 'latest'],
-            relations: $relations,
-            dataLimit: getWebConfig(name: 'pagination_limit')
+            searchValue: $request['search'],
+            filters: $this->askedOfTheRiders(request: $request),
+            relations: ['rating'],
+            dataLimit: 'all',
         );
         $active = $deliveryMens->where('is_active', 1)->count();
         $inactive = $deliveryMens->where('is_active', 0)->count();

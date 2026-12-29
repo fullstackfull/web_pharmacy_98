@@ -3,6 +3,7 @@
 namespace Modules\Blog\app\Models;
 
 use App\Traits\StorageTrait;
+use App\Utils\RequestArea;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -48,6 +49,14 @@ class Blog extends Model
         'draft_image_storage_type' => 'string',
     ];
 
+    /** @return array<string, mixed> what the draft holds; a draft saved before it was written once is JSON within JSON */
+    public function draft(): array
+    {
+        $draft = $this->draft_data;
+
+        return (array) (is_string($draft) ? json_decode($draft, associative: true) : $draft);
+    }
+
     protected $appends = ['thumbnail_full_url', 'draft_thumbnail_full_url'];
 
     public function scopeActive($query)
@@ -79,14 +88,14 @@ class Blog extends Model
 
     public function getTitleAttribute($title): string|null
     {
-        if (strpos(url()->current(), '/admin') || strpos(url()->current(), '/vendor') || strpos(url()->current(), '/seller')) {
+        if (RequestArea::isPanel()) {
             return $title;
         }
         $translation = $this->translations()->where(['key' => 'title', 'is_draft' => 0])
-            ->when(strpos(url()->current(), '/api'), function ($query) {
+            ->when(RequestArea::isApi(), function ($query) {
                 return $query->where('locale', App::getLocale());
             })
-            ->when(!strpos(url()->current(), '/api'), function ($query) {
+            ->when(!RequestArea::isApi(), function ($query) {
                 return $query->where('locale', getDefaultLanguage());
             })
             ->first();
@@ -96,14 +105,14 @@ class Blog extends Model
 
     public function getDescriptionAttribute($description): string|null
     {
-        if (strpos(url()->current(), '/admin') || strpos(url()->current(), '/vendor') || strpos(url()->current(), '/seller')) {
+        if (RequestArea::isPanel()) {
             return $description;
         }
         $translation = $this->translations()->where(['key' => 'description', 'is_draft' => 0])
-            ->when(strpos(url()->current(), '/api'), function ($query) {
+            ->when(RequestArea::isApi(), function ($query) {
                 return $query->where('locale', App::getLocale());
             })
-            ->when(!strpos(url()->current(), '/api'), function ($query) {
+            ->when(!RequestArea::isApi(), function ($query) {
                 return $query->where('locale', getDefaultLanguage());
             })
             ->first();
@@ -148,7 +157,7 @@ class Blog extends Model
 
         static::addGlobalScope('translate', function (Builder $builder) {
             $builder->with(['translations' => function ($query) {
-                if (strpos(url()->current(), '/api')) {
+                if (RequestArea::isApi()) {
                     return $query->where('locale', App::getLocale());
                 } else {
                     return $query->where('locale', getDefaultLanguage());

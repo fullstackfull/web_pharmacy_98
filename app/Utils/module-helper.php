@@ -1,86 +1,179 @@
 <?php
 
+use App\Services\Payments\PricesAPaymentStartedWith;
+use App\Enums\Address\AddressChannel;
 use App\Events\AddFundToWalletEvent;
 use App\Models\AdminWallet;
+use App\Services\Marketplace\PlatformWalletChain;
 use App\Models\Order;
 use App\Models\OrderEditHistory;
 use App\Models\ShippingAddress;
 use App\Models\User;
+use App\Services\Address\OrderAddressService;
+use App\Services\Checkout\BundleOffers;
+use App\Services\Checkout\OrderRefused;
+use App\Services\Identity\CustomerPhone;
+use App\Services\Identity\RegisteredCustomer;
+use App\Services\Marketing\MarketingConsentChoice;
+use App\Services\Notification\MessageLanguage;
+use App\Services\Payments\AuctionCommissionRegister;
+use App\Services\Payments\OneAccountPerRegistration;
+use App\Services\Payments\PaymentSettlementScope;
+use App\Services\Payments\WhatWasPaidMatchesTheOrder;
+use App\Services\Payments\WalletTopUpRegister;
+use App\Services\Payments\WhatAPaymentCovered;
+use App\Services\Payments\WhatAPaymentIsWorth;
+use App\Services\Settings\StoredCredentials;
+use App\Services\Settlement\MoneyHeldUntilDelivery;
+use App\Services\Storefront\AcceptedLegalTexts;
+use App\Services\Storefront\LedgerOrigin;
+use App\Services\Storefront\PaymentStorefront;
+use App\Services\Storefront\StorefrontTax;
 use App\Utils\Convert;
-use App\Utils\CustomerManager;
 use App\Utils\OrderManager;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Modules\TaxModule\app\Models\SystemTaxSetup;
 use Modules\TaxModule\app\Models\Tax;
+use App\Services\Customer\CustomerWalletWriter;
+use App\Services\Customer\WalletPosting;
 
 if (!function_exists('digital_payment_success')) {
+    /** The gateway reports back in a request that names no storefront, so the order is built in the storefront the payment was started in. */
     function digital_payment_success($paymentData): void
     {
-        if (isset($paymentData) && $paymentData['is_paid'] == 1) {
-            $additionalData = json_decode($paymentData['additional_data'], true);
+        PaymentStorefront::ofThePayment(payment: $paymentData, callback: static fn () => digital_payment_place_orders($paymentData));
+    }
+}
 
-            $addCustomer = null;
-            $newCustomerInfo = $additionalData['new_customer_info'] ?? null;
+if (!function_exists('digital_payment_place_orders')) {
+    function digital_payment_place_orders($paymentData): void
+    {
+        if (!isset($paymentData) || $paymentData['is_paid'] != 1) {
+            return;
+        }
 
-            if ($newCustomerInfo) {
-                $checkCustomer = User::where(['email' => $newCustomerInfo['email']])->orWhere(['phone' => $newCustomerInfo['phone']])->first();
-                if (!$checkCustomer) {
-                    $addCustomer = User::create([
-                        'name' => $newCustomerInfo['name'],
-                        'f_name' => $newCustomerInfo['name'],
-                        'l_name' => $newCustomerInfo['l_name'],
-                        'email' => $newCustomerInfo['email'],
-                        'phone' => $newCustomerInfo['phone'],
-                        'is_active' => 1,
-                        'password' => bcrypt($newCustomerInfo['password']),
-                        'referral_code' => $newCustomerInfo['referral_code'],
-                    ]);
-                } else {
-                    $addCustomer = $checkCustomer;
-                }
-                session()->put('newRegisterCustomerInfo', $addCustomer);
+        // A gateway delivers a callback more than once and a recovery asks again: one payment builds one order.
+        if (PaymentSettlementScope::hasOrderFor(transactionId: $paymentData['transaction_id'] ?? null)) {
+            return;
+        }
 
-                if ($additionalData['is_guest']) {
-                    $addressId = $additionalData['address_id'] ?? null;
-                    $billingAddressId = $additionalData['billing_address_id'] ?? null;
-                    ShippingAddress::where(['customer_id' => $additionalData['customer_id'], 'is_guest' => 1, 'id' => $addressId])
-                        ->update(['customer_id' => $addCustomer['id'], 'is_guest' => 0]);
-                    ShippingAddress::where(['customer_id' => $additionalData['customer_id'], 'is_guest' => 1, 'id' => $billingAddressId])
-                        ->update(['customer_id' => $addCustomer['id'], 'is_guest' => 0]);
-                }
+        $additionalData = json_decode($paymentData['additional_data'], true);
+
+        $newCustomer = null;
+        $holder = null;
+        $newCustomerInfo = $additionalData['new_customer_info'] ?? null;
+
+        if ($newCustomerInfo) {
+            // One guest asking to be registered while paying gets ONE account. This find-or-create sits before and outside
+            // every transaction of the settlement, so two deliveries of one callback both missed the lookup and both
+            // inserted: the orders of a payment were already single (App\Services\Payments\OneOrderPerPayment, claimed
+            // inside the order's transaction) while the customer was still double. The claim is dormant until its own
+            // migration has run.
+            $newCustomer = app(OneAccountPerRegistration::class)->registerOnce(
+                email: $newCustomerInfo['email'] ?? null,
+                phone: $newCustomerInfo['phone'] ?? null,
+                find: static fn () => RegisteredCustomer::under(email: $newCustomerInfo['email'], phone: $newCustomerInfo['phone']),
+                create: static fn () => User::create([
+                    'name' => $newCustomerInfo['name'],
+                    'f_name' => $newCustomerInfo['name'],
+                    'l_name' => $newCustomerInfo['l_name'],
+                    'email' => $newCustomerInfo['email'],
+                    'phone' => $newCustomerInfo['phone'],
+                    'is_active' => 1,
+                    'password' => bcrypt($newCustomerInfo['password']),
+                    'referral_code' => $newCustomerInfo['referral_code'],
+                ]),
+            );
+            // An account that was there before this payment keeps what its holder chose: whoever paid has not proved to be them.
+            if ($newCustomer->wasRecentlyCreated) {
+                app(MarketingConsentChoice::class)->recordTheCarriedAnswers(
+                    customerId: (int) $newCustomer->id,
+                    answers: $newCustomerInfo['marketing_consent'] ?? null,
+                );
             }
 
-            session()->put('payment_mode', $additionalData['payment_mode'] ?? 'web');
+            // An account that was there before this payment receives the order and nothing else. A number typed at a checkout does not prove whose
+            // it is, so the typed address does not join the account's address book, and what is written about the order goes to the e-mail address
+            // the ACCOUNT holds. Nobody is signed in by a settlement, whichever of the two it is.
+            $holder = CustomerPhone::isChecked() && !$newCustomer->wasRecentlyCreated ? $newCustomer : null;
 
-            if (isset($additionalData['is_guest']) && $additionalData['is_guest'] == 0) {
-                $user = User::where(['id' => $additionalData['customer_id']])->first();
-                request()->merge(['user' => $user]);
+            if ($additionalData['is_guest'] && $holder === null) {
+                foreach ([$additionalData['address_id'] ?? null, $additionalData['billing_address_id'] ?? null] as $guestAddressId) {
+                    ShippingAddress::where(['customer_id' => $additionalData['customer_id'], 'is_guest' => 1, 'id' => $guestAddressId])
+                        ->update(['customer_id' => $newCustomer['id'], 'is_guest' => 0]);
+                }
             }
+        }
 
-            $requestObj = [
-                'customer_id' => $additionalData['customer_id'],
-                'is_guest' => $additionalData['is_guest'] ?? 0,
-                'guest_id' => ($additionalData['is_guest_in_order'] ?? 0) ? $additionalData['customer_id'] : null,
-                'payment_request_from' => $additionalData['payment_mode'] ?? 'web',
-            ];
-            request()->merge($requestObj);
+        session()->put('payment_mode', $additionalData['payment_mode'] ?? 'web');
 
+        $customerId = $additionalData['customer_id'] ?? null;
+        $isGuestInOrder = ($additionalData['is_guest_in_order'] ?? 0) == 1;
+
+        // Some gateways call back once the session is gone, and a guest's customer_id can then be missing from the payment.
+        // The address of a guest keeps the id the cart was made under.
+        if ($isGuestInOrder && empty($customerId) && !empty($additionalData['address_id'])) {
+            $customerId = ShippingAddress::where('id', $additionalData['address_id'])->value('customer_id');
+        }
+
+        if ($isGuestInOrder && empty($customerId)) {
+            throw new \RuntimeException('Guest customer ID could not be resolved for digital payment.');
+        }
+
+        // Who pays comes from the stored payment alone. The request that delivers the callback names nobody: it can be a gateway's
+        // server call, a replay, the browser of another customer, or one of many payments a recovery settles in one process.
+        $registeredPayer = isset($additionalData['is_guest']) && $additionalData['is_guest'] == 0
+            ? User::where(['id' => $customerId])->first()
+            : null;
+        $guestId = $registeredPayer === null && !empty($customerId) ? $customerId : null;
+
+        $requestObj = [
+            'customer_id' => $customerId,
+            'is_guest' => $additionalData['is_guest'] ?? 0,
+            'guest_id' => $guestId,
+            'payment_request_from' => $additionalData['payment_mode'] ?? 'web',
+            // Set even when the payment kept none: like the payer, what was accepted comes from the payment and never from the request that delivers the callback.
+            AcceptedLegalTexts::FIELD => $additionalData[AcceptedLegalTexts::FIELD] ?? [],
+        ];
+        request()->merge($requestObj + ['user' => $registeredPayer]);
+
+        $settlement = new PaymentSettlementScope(
+            registeredPayer: $registeredPayer,
+            guestId: $guestId,
+            addressId: $additionalData['address_id'] ?? null,
+            billingAddressId: $additionalData['billing_address_id'] ?? null,
+            newCustomer: $newCustomer,
+            bundleOffers: $additionalData[BundleOffers::KEPT_WITH_A_PAYMENT_AS] ?? [],
+            prices: new PricesAPaymentStartedWith(lines: $additionalData[PricesAPaymentStartedWith::KEPT_WITH_A_PAYMENT_AS] ?? []),
+        );
+        $settlement->run(function () use ($additionalData, $paymentData, $newCustomer, $holder, $customerId, $isGuestInOrder, $requestObj) {
             $orderIds = OrderManager::generateOrder(data: [
-                'is_guest' => $additionalData['is_guest_in_order'] ?? 0,
-                'guest_id' => ($additionalData['is_guest_in_order'] ?? 0) ? $additionalData['customer_id'] : null,
-                'customer_id' => $additionalData['customer_id'],
+                'is_guest' => $isGuestInOrder && $holder === null ? 1 : 0,
+                'guest_id' => $isGuestInOrder ? $customerId : null,
+                // Somebody who asked for an account while paying was a guest, so the payment names them by a GUEST id. That id is never looked up
+                // among the customers, where the same number is another person's account: the new customer is named below.
+                'customer_id' => $newCustomer === null ? $customerId : $holder?->getKey(),
                 'order_status' => 'confirmed',
                 'payment_method' => $paymentData['payment_method'],
                 'payment_status' => 'paid',
                 'transaction_ref' => $paymentData['transaction_id'],
-                'new_customer_id' => $addCustomer ? $addCustomer['id'] : ($additionalData['new_customer_id'] ?? null),
-                'newCustomerRegister' => $addCustomer,
+
+                // The payment's own row, whose lock is what stops two deliveries of this callback building two orders
+                // (App\Services\Payments\OneOrderPerPayment, claimed inside the order's transaction).
+                'payment_record_id' => $paymentData['id'] ?? null,
+                'new_customer_id' => $newCustomer ? $newCustomer['id'] : ($additionalData['new_customer_id'] ?? null),
+                'newCustomerRegister' => $newCustomer,
 
                 'order_note' => $additionalData['order_note'],
                 'coupon_code' => $additionalData['coupon_code'] ?? null,
                 'address_id' => $additionalData['address_id'] ?? null,
                 'billing_address_id' => $additionalData['billing_address_id'] ?? null,
                 'requestObj' => $requestObj,
+
+                // Paid already: the order is never refused over its address. It only never keeps an address that is not the customer's.
+                'enforce_address_rules' => false,
+                'address_channel' => $requestObj['payment_request_from'] === 'app' ? AddressChannel::Api : AddressChannel::Web,
 
                 // The gateway has already taken the money by the time this runs. Refusing the order
                 // for want of stock would leave the customer paid with nothing to show for it —
@@ -89,10 +182,35 @@ if (!function_exists('digital_payment_success')) {
                 'stock_policy' => 'allow_oversell',
             ]);
 
+            // Nothing built AND an order carrying this reference exists: another delivery of this callback built it while this one was
+            // waiting on the payment's row, which is the guard doing its job and not a failure. Without this distinction the critical
+            // log would fire on every simultaneous delivery and the one case it was written for -- a paid payment whose order could not
+            // be built at all -- would be lost among them.
+            if ($orderIds === [] && !PaymentSettlementScope::hasOrderFor(transactionId: $paymentData['transaction_id'] ?? null)) {
+                Log::critical('A paid payment was settled without building an order.', [
+                    'transaction_id' => $paymentData['transaction_id'],
+                    'customer_id' => $customerId,
+                    // Which rule refused it, where the order writer named one (I1-14). This path never refuses over a coupon -- the money
+                    // has already moved, so an exhausted coupon is reported and allowed -- so a reason here is a refusal of another kind
+                    // and the one thing worth knowing about a paid payment with no order.
+                    'refusal' => OrderRefused::reason(),
+                ]);
+            }
+            // What the gateway took against what the orders add up to (D2). Nothing compared them, so a basket that moved
+            // between the payment starting and the callback arriving produced an order whose total is not the figure the
+            // customer was charged, with both records saying `paid`. It REPORTS and never refuses: the money has already
+            // moved, and refusing would leave the customer paid with nothing to show for it.
+            app(WhatWasPaidMatchesTheOrder::class)->report(
+                paymentId: $paymentData['id'] ?? null,
+                paymentAmount: $paymentData['payment_amount'] ?? null,
+                currencyCode: isset($paymentData['currency_code']) ? (string) $paymentData['currency_code'] : null,
+                orderIds: $orderIds,
+            );
+
             foreach ($orderIds as $orderId) {
                 OrderManager::generateReferBonusForFirstOrder(orderId: $orderId);
             }
-        }
+        });
     }
 }
 
@@ -112,13 +230,8 @@ if (!function_exists('digital_payment_fail')) {
     function digital_payment_fail($payment_data): void
     {
         try {
-            // ArrayAccess, NOT (array). This hook is handed a PaymentRequest model, and casting an
-            // Eloquent model to an array returns its internal properties under null-byte-mangled
-            // keys — `payment_amount` and `payment_method` are simply absent from the result. Every
-            // failure was therefore recorded as `gateway=unknown, amount=0`, which is a row that
-            // proves a payment failed and cannot say whose or for how much. The success hook beside
-            // this one reads `$paymentData['is_paid']` directly; this now matches it, and the same
-            // subscript works whether an array or a model is passed.
+            // Read as an array and never cast to one: this hook is handed a PaymentRequest, and a cast model keeps its columns under names nobody reads, so
+            // every failure was recorded against the gateway `unknown` for nothing.
             $data = $payment_data;
             $additional = json_decode((string) ($data['additional_data'] ?? '{}'), true) ?: [];
 
@@ -130,6 +243,7 @@ if (!function_exists('digital_payment_fail')) {
                 // The gateway's own reason when it gave one. Never the raw callback payload: it
                 // carries card data on some gateways, and analytics never stores that.
                 failureReason: \Illuminate\Support\Str::limit((string) ($data['failure_reason'] ?? 'declined_or_abandoned'), 60, ''),
+                currency: $data['currency_code'] ?? null,
             );
 
             app(\App\Services\Analytics\Analytics::class)->flush();
@@ -141,9 +255,21 @@ if (!function_exists('digital_payment_fail')) {
 }
 if (!function_exists('customer_order_edit_pay_due_amount_success')) {
     /**
+     * The customer paid what an edit of their order added: the order is written and the seller is told, in the storefront the payment was
+     * started in.
+     *
      * @throws Throwable
      */
     function customer_order_edit_pay_due_amount_success($payment_data): void
+    {
+        PaymentStorefront::ofThePayment(payment: $payment_data, callback: static fn () => customer_order_edit_record_due_payment($payment_data));
+    }
+}
+if (!function_exists('customer_order_edit_record_due_payment')) {
+    /**
+     * @throws Throwable
+     */
+    function customer_order_edit_record_due_payment($payment_data): void
     {
         if (!isset($payment_data) || ($payment_data['is_paid'] ?? 0) != 1) {
             return;
@@ -153,7 +279,10 @@ if (!function_exists('customer_order_edit_pay_due_amount_success')) {
             return;
         }
         $order = Order::where('id', $additionalData['order_id'])->first();
-        DB::transaction(function () use ($additionalData, $payment_data, $order) {
+        // What this payment adds to what has been paid for the order. A confirmation that arrives again adds nothing. Two floats are taken from
+        // each other here, and twelve places is what the amount was stored with.
+        $due = round(($additionalData['order_amount'] ?? 0) - $order['order_amount'], 12);
+        DB::transaction(function () use ($additionalData, $payment_data, $order, $due) {
             $order->update([
                 'edit_due_amount' => 0,
                 'order_amount' => $additionalData['order_amount'] ?? 0,
@@ -168,9 +297,16 @@ if (!function_exists('customer_order_edit_pay_due_amount_success')) {
                     'order_due_transaction_ref' => $payment_data['transaction_id'] ?? '',
                     'order_due_payment_note' => $payment_data['order_due_payment_note'] ?? '',
                 ]);
+            app(WhatAPaymentCovered::class)->ofADue(
+                orderId: $order['id'],
+                due: $due,
+                paidBy: WhatAPaymentCovered::GATEWAY,
+                paymentId: $payment_data['id'] ?? null,
+                reference: $payment_data['transaction_id'] ?? null,
+            );
+            app(MoneyHeldUntilDelivery::class)->add(order: $order, amount: $due);
         });
         OrderManager::sendPushNotificationAfterDuePayment(order: $order);
-        AdminWallet::where(['admin_id' => 1])->increment('pending_amount', $additionalData['order_amount']);
     }
 }
 if (!function_exists('customer_order_edit_pay_due_amount_failed')) {
@@ -195,27 +331,83 @@ if (!function_exists('customer_order_edit_pay_due_amount_failed')) {
 
 // Add Fund To Wallet - Success
 if (!function_exists('add_fund_to_wallet_success')) {
+    /** The credit, its ledger row and the customer's e-mail are written in the storefront the top-up was started in. */
     function add_fund_to_wallet_success($payment_data): void
+    {
+        PaymentStorefront::ofThePayment(payment: $payment_data, callback: static fn () => add_fund_to_wallet_credit($payment_data));
+    }
+}
+
+if (!function_exists('add_fund_to_wallet_credit')) {
+    function add_fund_to_wallet_credit($payment_data): void
     {
         if (isset($payment_data) && $payment_data['is_paid'] == 1) {
             $additional_data = json_decode($payment_data['additional_data'], true);
             session()->put('payment_mode', ($additional_data['payment_mode'] ?? 'web'));
 
-            $paymentAmount = Convert::usdPaymentModule(floatval($payment_data['payment_amount']), $payment_data['currency_code']);
-            $paymentAmount = usdToDefaultCurrency(amount: $paymentAmount);
-            $wallet_transaction = CustomerManager::create_wallet_transaction($payment_data['payer_id'], $paymentAmount, 'add_fund', 'add_funds_to_wallet', $payment_data);
+            // What a payment is worth is already in the unit the wallet is kept in, so it is handed over as it is (e:396).
+            //
+            // It used to be multiplied by the default currency's rate for the writer to divide it again, and the pair was not the nothing it
+            // looks like. Multiplied through `usdToDefaultCurrency()`, it was cut to the decimals the operator chose to SHOW amounts with: a
+            // customer charged 100.50 riyals was credited 100 in a shop that shows none. Multiplied by `defaultCurrencyRate()`, it cancelled
+            // only while both halves read one rate, and they read two: that function keeps the rate the customer's session began with and the
+            // writer reads the row, so after an operator moved the riyal from 3.75 to 4.00 a payment worth 25 was credited 23.4375.
+            //
+            // `alreadyInTheStoredUnit()` is NOT the answer here: it also settles the balance to two decimals, which is right for a checkout
+            // debit of an exact minor-unit figure and wrong for a top-up, whose stored figure is 26.666667 of a unit for a 100 riyal payment
+            // under the correction of E-V2 -- WhatAPaymentIsWorthTest reads that back as 100 riyals and settling it would read 100.01.
+            //
+            // And the figure is asked for through the guard, not through `Convert::usdPaymentModule` directly: under
+            // `multi_currency` that conversion reads a payment made in the store's own currency as though it were already dollars
+            // (E-V1), and a credit must not be written at a figure nobody has decided. The guard answers today's figure wherever the
+            // two readings agree -- every configuration this platform runs in -- and refuses instead of crediting where they do not.
+            //
+            // A payment whose conversion finds no rate has no figure at all, so that is asked before a figure is asked for. The payment has been taken by now: it
+            // stays paid and is credited once the rate is back (HookOfASettledPayment).
+            WhatAPaymentIsWorth::assertTheCurrencyPaidHasARate(
+                amount: floatval($payment_data['payment_amount']),
+                currency: $payment_data['currency_code'],
+                path: 'wallet_top_up_credit',
+            );
+            $worthOfThePayment = WhatAPaymentIsWorth::storedUnitsWhereMoneyMoves(
+                amount: floatval($payment_data['payment_amount']),
+                currency: $payment_data['currency_code'],
+                path: 'wallet_top_up_credit',
+            );
+            $wallet_transaction = app(WalletTopUpRegister::class)->creditOnce(
+                paymentId: (string) $payment_data['id'],
+                customerId: (int) $payment_data['payer_id'],
+                credit: fn () => CustomerWalletWriter::write(
+                    customerId: $payment_data['payer_id'],
+                    posting: WalletPosting::ofAStoredFigure(
+                        transactionType: 'add_fund',
+                        amount: $worthOfThePayment,
+                        reference: 'add_funds_to_wallet',
+                        paymentData: $payment_data,
+                    ),
+                    origin: LedgerOrigin::payment(id: $payment_data['id']),
+                ),
+            );
 
             if ($wallet_transaction) {
                 try {
+                    $email = $wallet_transaction->user['email'];
+                    // The two lines written here travel with the event, so they are written as the customer reads: the request belongs to
+                    // the gateway, and its language is nobody's choice.
+                    $title = app(MessageLanguage::class)->asTheRecipientReads(
+                        userType: 'customer',
+                        sentTo: $email,
+                        callback: static fn (): string => translate('add_fund_to_wallet'),
+                    );
                     $data = [
                         'walletTransaction' => $wallet_transaction,
                         'userName' => $wallet_transaction->user['f_name'],
                         'userType' => 'customer',
                         'templateName' => 'add-fund-to-wallet',
-                        'subject' => translate('add_fund_to_wallet'),
-                        'title' => translate('add_fund_to_wallet'),
+                        'subject' => $title,
+                        'title' => $title,
                     ];
-                    event(new AddFundToWalletEvent(email: $wallet_transaction->user['email'], data: $data));
+                    event(new AddFundToWalletEvent(email: $email, data: $data));
                 } catch (Exception $ex) {
                     info($ex);
                 }
@@ -234,7 +426,15 @@ if (!function_exists('add_fund_to_wallet_fail')) {
 
 // Auction Entry Fee - Success
 if (!function_exists('auction_entry_fee_success')) {
+    /** The entry fee of a bidder, recorded in the storefront it was paid in. */
     function auction_entry_fee_success($payment_data): void
+    {
+        PaymentStorefront::ofThePayment(payment: $payment_data, callback: static fn () => auction_entry_fee_record($payment_data));
+    }
+}
+
+if (!function_exists('auction_entry_fee_record')) {
+    function auction_entry_fee_record($payment_data): void
     {
         if (!getCheckAddonPublishedStatus(moduleName: 'Auction')) {
             return;
@@ -317,9 +517,27 @@ if (!function_exists('auction_entry_fee_fail')) {
     }
 }
 
+// The address a claim was paid with. The claim page (a view of this repository) still posts the old fields, a typed city and ZIP, to the auction module's own
+// route, which is not in this repository, so a claim keeps exactly the keys it was given; only one that already names a city of the list is turned into
+// a copy that also carries the names of its region and city.
+if (!function_exists('auction_address_snapshot')) {
+    function auction_address_snapshot(mixed $addressInfo): mixed
+    {
+        return is_array($addressInfo) && !empty($addressInfo['city_id']) ? (app(OrderAddressService::class)->snapshot(address: $addressInfo) ?? $addressInfo) : $addressInfo;
+    }
+}
+
 // Auction Claim Payment - Success
 if (!function_exists('auction_claim_payment_success')) {
+    /** What the winner of an auction paid, recorded in the storefront it was paid in. */
     function auction_claim_payment_success($payment_data): void
+    {
+        PaymentStorefront::ofThePayment(payment: $payment_data, callback: static fn () => auction_claim_payment_record($payment_data));
+    }
+}
+
+if (!function_exists('auction_claim_payment_record')) {
+    function auction_claim_payment_record($payment_data): void
     {
         if (!getCheckAddonPublishedStatus(moduleName: 'Auction')) {
             return;
@@ -364,9 +582,9 @@ if (!function_exists('auction_claim_payment_success')) {
         );
 
         $shippingAddressId = $additionalData['shipping_address_id'] ?? null;
-        $shippingAddressInfo = $additionalData['shipping_address_info'] ?? null;
+        $shippingAddressInfo = auction_address_snapshot($additionalData['shipping_address_info'] ?? null);
         $billingAddressId = $additionalData['billing_address_id'] ?? null;
-        $billingAddressInfo = $additionalData['billing_address_info'] ?? null;
+        $billingAddressInfo = auction_address_snapshot($additionalData['billing_address_info'] ?? null);
 
         DB::transaction(function () use (
             $userId, $auctionProduct, $eligibleBid, $payment_data, $additionalData, $commission,
@@ -418,9 +636,39 @@ if (!function_exists('auction_claim_payment_fail')) {
     }
 }
 
+// Whether this payment is the one commission an auction product owes. The product is held while it is asked, so two payments are asked one after the other.
+if (!function_exists('auction_commission_is_settled_by')) {
+    function auction_commission_is_settled_by($payment_data, int $auctionProductId, float $commission): bool
+    {
+        if (!getCheckAddonPublishedStatus(moduleName: 'Auction')) {
+            return false;
+        }
+
+        $isGiven = (bool) \Modules\Auction\app\Models\AuctionProduct::where('id', $auctionProductId)->lockForUpdate()->value('admin_commission_given');
+        $recorded = \Modules\Auction\app\Models\AuctionCommissionPayment::where('auction_product_id', $auctionProductId)
+            ->where('payment_status', \Modules\Auction\app\Enums\CommissionPaymentStatus::PAID);
+
+        return app(AuctionCommissionRegister::class)->settles(
+            payment: $payment_data,
+            auctionProductId: $auctionProductId,
+            commission: $commission,
+            isGivenAlready: $isGiven,
+            referenceGiven: $isGiven ? $recorded->value('transaction_ref') : null,
+        );
+    }
+}
+
 // Auction COD Commission Payment - Success (digital gateway callback)
 if (!function_exists('auction_cod_commission_success')) {
+    /** The commission an auction's owner paid, recorded in the storefront it was paid in. */
     function auction_cod_commission_success($payment_data): void
+    {
+        PaymentStorefront::ofThePayment(payment: $payment_data, callback: static fn () => auction_cod_commission_record($payment_data));
+    }
+}
+
+if (!function_exists('auction_cod_commission_record')) {
+    function auction_cod_commission_record($payment_data): void
     {
         if (!getCheckAddonPublishedStatus(moduleName: 'Auction')) {
             return;
@@ -442,11 +690,18 @@ if (!function_exists('auction_cod_commission_success')) {
             return;
         }
 
-        DB::transaction(function () use ($userId, $auctionProductId, $auctionProduct, $payment_data) {
+        $isTheCommission = DB::transaction(function () use ($userId, $auctionProductId, $auctionProduct, $payment_data): bool {
+            // The claim is the first write and decides everything after it: a payment reported again, and a second payment, move no money here.
+            if (!auction_commission_is_settled_by($payment_data, (int) $auctionProductId, (float) $auctionProduct['admin_commission'])) {
+                return false;
+            }
+
             OrderManager::getCheckOrCreateAdminWallet();
-            $adminWallet = AdminWallet::where('admin_id', 1)->first();
-            $adminWallet->commission_earned += (float)$auctionProduct['admin_commission'];
-            $adminWallet->save();
+            // Added to the row by the database, not worked out in PHP from a read above it: the commissions of two products confirmed at the
+            // same instant would each read the same `commission_earned`, and the second would write its own total over the first.
+            PlatformWalletChain::theBaseChain()
+                ->rowOf(AdminWallet::where('admin_id', 1))
+                ->increment('commission_earned', (float) $auctionProduct['admin_commission']);
 
             \Modules\Auction\app\Models\AuctionTransaction::updateOrCreate(
                 [
@@ -478,9 +733,13 @@ if (!function_exists('auction_cod_commission_success')) {
 
             \Modules\Auction\app\Models\AuctionProduct::where('id', $auctionProductId)
                 ->update(['admin_commission_given' => true]);
+
+            return true;
         });
 
-        \Modules\Auction\app\Events\AuctionCommissionPaymentVerifiedEvent::dispatch($auctionProduct);
+        if ($isTheCommission) {
+            \Modules\Auction\app\Events\AuctionCommissionPaymentVerifiedEvent::dispatch($auctionProduct);
+        }
     }
 }
 
@@ -503,19 +762,26 @@ if (!function_exists('auction_cod_commission_fail')) {
             return;
         }
 
-        \Modules\Auction\app\Models\AuctionTransaction::updateOrCreate(
-            [
-                'auction_product_id' => $auctionProductId,
-                'user_id' => $userId,
-                'type' => \Modules\Auction\app\Enums\TransactionType::COMMISSION_PAYMENT,
-            ],
-            [
+        $try = [
+            'auction_product_id' => $auctionProductId,
+            'user_id' => $userId,
+            'type' => \Modules\Auction\app\Enums\TransactionType::COMMISSION_PAYMENT,
+        ];
+
+        DB::transaction(function () use ($auctionProductId, $try, $additionalData, $payment_data): void {
+            // One row stands for every try. Once a payment settled the commission, a try that failed beside it does not call that row denied.
+            $isGiven = (bool) \Modules\Auction\app\Models\AuctionProduct::where('id', $auctionProductId)->lockForUpdate()->value('admin_commission_given');
+            if ($isGiven || app(AuctionCommissionRegister::class)->isSettled(auctionProductId: (int) $auctionProductId)) {
+                return;
+            }
+
+            \Modules\Auction\app\Models\AuctionTransaction::updateOrCreate($try, [
                 'amount' => $additionalData['base_amount'] ?? 0,
                 'payment_method' => $payment_data['payment_method'] ?? null,
                 'payment_status' => \Modules\Auction\app\Enums\PaymentStatus::DENIED,
                 'transaction_ref' => $payment_data['transaction_id'] ?? null,
-            ]
-        );
+            ]);
+        });
     }
 }
 
@@ -539,6 +805,10 @@ if (!function_exists('auction_commission_payment_success')) {
         }
 
         DB::transaction(function () use ($sellerId, $auctionProductId, $payment_data, $additionalData) {
+            if (!auction_commission_is_settled_by($payment_data, (int) $auctionProductId, (float) ($additionalData['base_amount'] ?? 0))) {
+                return;
+            }
+
             \Modules\Auction\app\Models\AuctionCommissionPayment::updateOrCreate(
                 [
                     'auction_product_id' => $auctionProductId,
@@ -575,7 +845,7 @@ if (!function_exists('config_settings')) {
         } catch (Exception $exception) {
             return null;
         }
-        return (isset($config)) ? $config : null;
+        return app(StoredCredentials::class)->row(row: $config);
     }
 }
 
@@ -604,7 +874,8 @@ if (!function_exists('getCheckAddonPublishedStatus')) {
 if (!function_exists('getTaxModuleSystemTypesConfig')) {
     function getTaxModuleSystemTypesConfig($getTaxVatList = true, $tax_payer = 'vendor'): array
     {
-        $cacheKey = "tax_system_type_{$tax_payer}_" . ($getTaxVatList ? 'with_vat' : 'no_vat');
+        $storefrontTax = app(StorefrontTax::class);
+        $cacheKey = $storefrontTax->cacheKey(payer: $tax_payer, withVat: $getTaxVatList);
 
         $cacheKeys = Cache::get('cache_tax_system_types_and_config', []);
         if (!in_array($cacheKey, $cacheKeys)) {
@@ -612,15 +883,9 @@ if (!function_exists('getTaxModuleSystemTypesConfig')) {
             Cache::put('cache_tax_system_types_and_config', $cacheKeys, 60 * 60 * 24 * 7);
         }
 
-        return Cache::remember($cacheKey, now()->addMinutes(30), function () use ($getTaxVatList, $tax_payer) {
+        return Cache::remember($cacheKey, now()->addMinutes(30), function () use ($getTaxVatList, $tax_payer, $storefrontTax) {
             if (getCheckAddonPublishedStatus('TaxModule')) {
-                $systemTaxVat = SystemTaxSetup::where('is_active', 1)
-                    ->with(['additionalData' => function ($query) {
-                        return $query->where('is_active', 1);
-                    }])
-                    ->where('tax_payer', $tax_payer)
-                    ->where('is_default', 1)
-                    ->first();
+                $systemTaxVat = $storefrontTax->setupInForce(payer: $tax_payer);
 
                 if (!$systemTaxVat) {
                     $systemTaxVat = SystemTaxSetup::create([

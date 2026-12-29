@@ -62,6 +62,27 @@ final class SellerPrincipal
         return new self($seller, $staff, array_values(array_unique($permissions)));
     }
 
+    /**
+     * The same principal, holding what it may do in one market (K-09).
+     *
+     * A copy rather than a mutation: the market of a request decides the set, so a principal resolved once must not carry one
+     * market's authority into the next request of the same worker. Everything else is kept, so the shop, the person, the key,
+     * the audit actor and every query that scopes on `sellerId()` keep meaning exactly what they meant.
+     *
+     * The owner is never permission-checked, so nothing changes for them; it is the staff member whose role differs per market, and
+     * a key follows the person who issued it.
+     *
+     * @param  array<int, string>  $permissions
+     */
+    public function withPermissions(array $permissions): self
+    {
+        if ($this->isOwner()) {
+            return $this;
+        }
+
+        return new self($this->seller, $this->staff, array_values(array_unique($permissions)), $this->apiKey);
+    }
+
     /** The shop. Not the person — this is what every query scopes on. */
     public function sellerId(): int
     {
@@ -81,6 +102,12 @@ final class SellerPrincipal
     public function staffId(): ?int
     {
         return $this->staff?->id;
+    }
+
+    /** The staff member who issued the key that is acting, or null for a person and for a key of the owner's own. */
+    public function issuedByStaffId(): ?int
+    {
+        return $this->apiKey?->created_by_staff_id === null ? null : (int) $this->apiKey->created_by_staff_id;
     }
 
     /**

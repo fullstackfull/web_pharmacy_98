@@ -7,8 +7,13 @@ use App\Contracts\Repositories\VendorRepositoryInterface;
 use App\Contracts\Repositories\VendorWalletRepositoryInterface;
 use App\Contracts\Repositories\WithdrawalMethodRepositoryInterface;
 use App\Contracts\Repositories\WithdrawRequestRepositoryInterface;
+use App\Enums\PagedList;
 use App\Exports\VendorWithdrawRequest;
 use App\Http\Controllers\BaseController;
+use App\Models\VendorWithdrawMethodInfo;
+use App\Services\Marketplace\PayoutService;
+use App\Services\Marketplace\VendorLedger;
+use App\Services\Money\WhatABalanceIsCountedIn;
 use App\Services\VendorWalletService;
 use Exception;
 use Illuminate\Database\Eloquent\Collection;
@@ -17,6 +22,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -31,6 +37,9 @@ class WithdrawController extends BaseController
      * @param VendorRepositoryInterface $vendorRepo
      * @param VendorWithdrawMethodInfoRepositoryInterface $vendorWithdrawMethodInfoRepo
      * @param WithdrawalMethodRepositoryInterface $withdrawalMethodRepo
+     * @param WhatABalanceIsCountedIn $countedIn
+     * @param VendorLedger $ledger
+     * @param PayoutService $payouts
      */
     public function __construct(
         private readonly WithdrawRequestRepositoryInterface          $withdrawRequestRepo,
@@ -39,6 +48,9 @@ class WithdrawController extends BaseController
         private readonly VendorRepositoryInterface                   $vendorRepo,
         private readonly VendorWithdrawMethodInfoRepositoryInterface $vendorWithdrawMethodInfoRepo,
         private readonly WithdrawalMethodRepositoryInterface         $withdrawalMethodRepo,
+        private readonly WhatABalanceIsCountedIn                     $countedIn,
+        private readonly VendorLedger                                $ledger,
+        private readonly PayoutService                               $payouts,
     )
     {
 
@@ -65,7 +77,7 @@ class WithdrawController extends BaseController
             searchValue: requestString('search') ?: null ?? null,
             filters: array_merge(['vendorId' => $vendorId], $filters ?? []),
             relations: ['seller'],
-            dataLimit: getWebConfig('pagination_limit')
+            dataLimit: PagedList::sizeOrTheShopsDefault()
         );
 
         $defaultMethods = $this->vendorWithdrawMethodInfoRepo->getListWhere(
@@ -75,17 +87,9 @@ class WithdrawController extends BaseController
             dataLimit: 'all'
         );
 
-        if (count($defaultMethods) > 1) {
-            if ($defaultMethods->count() > 1) {
-                $keepDefaultId = $defaultMethods->first()->id;
-                foreach ($defaultMethods as $method) {
-                    if ($method->id !== $keepDefaultId) {
-                        $method->update([
-                            'is_default' => 0
-                        ]);
-                    }
-                }
-            }
+        // One default for each market an account may name, and one for the accounts that name none.
+        foreach ($defaultMethods->groupBy(static fn (VendorWithdrawMethodInfo $method): string => (string) $method->country) as $defaultsOfOneMarket) {
+            $defaultsOfOneMarket->skip(1)->each(static fn (VendorWithdrawMethodInfo $method): bool => $method->update(['is_default' => 0]));
         }
 
         $withdrawalMethods = $this->withdrawalMethodRepo->getListWhere(filters: ['is_active' => 1], dataLimit: 'all');
@@ -97,9 +101,14 @@ class WithdrawController extends BaseController
         );
 
         updateSetupGuideCacheKey(key: 'withdraw_setup', panel: 'vendor');
+        $walletMoney = $this->countedIn->theWalletOfTheShop(sellerId: $vendorId);
         return view('vendor-views.withdraw.index', [
             'vendorWallet' => $vendorWallet,
+            'walletMoney' => $walletMoney,
+            'account' => $walletMoney->addsSeveralCurrencies() ? $this->ledger->account(sellerId: $vendorId) : [],
+            'whyClosed' => $this->payouts->whyTheOldWithdrawalIsClosed(sellerId: $vendorId),
             'withdrawRequests' => $withdrawRequests,
+            'requestMoney' => $this->countedIn->theRequests(requests: $withdrawRequests),
             'withdrawalMethods' => $withdrawalMethods,
             'vendorWithdrawMethods' => $vendorWithdrawMethods,
         ]);
@@ -109,6 +118,7 @@ class WithdrawController extends BaseController
     {
         $vendorId = auth('seller')->id();
         $vendorWallet = $this->vendorWalletRepo->getFirstWhere(params: ['seller_id' => $vendorId]);
+        $walletMoney = $this->countedIn->theWalletOfTheShop(sellerId: $vendorId);
 
         $withdrawRequest = $request['current_request'] ? $this->withdrawRequestRepo->getFirstWhere(params: [
             'seller_id' => $vendorId,
@@ -125,6 +135,7 @@ class WithdrawController extends BaseController
                 'htmlView' => view('vendor-views.withdraw._withdraw-request-method-filed', [
                     'method_type' => $request['method_type'],
                     'vendorWallet' => $vendorWallet,
+                    'walletMoney' => $walletMoney,
                     'withdrawalMethod' => $withdrawalMethod,
                     'vendorWithdrawMethod' => $vendorWithdrawMethod,
                     'withdrawRequest' => $withdrawRequest,
@@ -137,6 +148,7 @@ class WithdrawController extends BaseController
                 'htmlView' => view('vendor-views.withdraw._withdraw-request-method-filed', [
                     'method_type' => $request['method_type'],
                     'vendorWallet' => $vendorWallet,
+                    'walletMoney' => $walletMoney,
                     'withdrawalMethod' => $withdrawalMethod,
                     'withdrawRequest' => $withdrawRequest,
                     'withdrawalTotalAmount' => $withdrawRequest['amount'] ?? 0,
@@ -156,13 +168,17 @@ class WithdrawController extends BaseController
         $withdrawRequests = $this->withdrawRequestRepo->getListWhere(
             filters: [
                 'vendorId' => $vendorId,
-                'status' => $request['status']
+                'status' => $request['status'],
+                'whereNull' => 'delivery_man_id',
             ],
             relations: ['seller'],
-            dataLimit: getWebConfig('pagination_limit')
+            dataLimit: PagedList::sizeOrTheShopsDefault()
         );
         return response()->json([
-            'view' => view('vendor-views.withdraw._table', compact('withdrawRequests'))->render(),
+            'view' => view('vendor-views.withdraw._table', [
+                'withdrawRequests' => $withdrawRequests,
+                'requestMoney' => $this->countedIn->theRequests(requests: $withdrawRequests),
+            ])->render(),
             'count' => $withdrawRequests->count(),
         ], 200);
     }
@@ -175,16 +191,29 @@ class WithdrawController extends BaseController
     public function closeWithdrawRequest(string|int $id): RedirectResponse
     {
         // Scope the lookup to the signed-in seller: without it, passing another seller's request id
-        // credited THIS seller's wallet with that request's amount (cross-vendor wallet theft).
-        $withdrawRequest = $this->withdrawRequestRepo->getFirstWhere(params: ['id' => $id, 'seller_id' => auth('seller')->id()]);
+        // credited THIS seller's wallet with that request's amount (cross-vendor wallet theft). A delivery man's request carries the
+        // seller's id too, but it is paid out of the driver's wallet, so it is not the seller's to close.
+        $withdrawRequest = $this->withdrawRequestRepo->getFirstWhere(params: ['id' => $id, 'seller_id' => auth('seller')->id(), 'delivery_man_id' => null]);
         if (!$withdrawRequest) {
             ToastMagic::error(message: translate('invalid_withdraw_request'));
             return redirect()->back();
         }
-        $wallet = $this->vendorWalletRepo->getFirstWhere(params: ['seller_id' => auth('seller')->id()]);
-        if ($withdrawRequest['approved'] == 0) {
-            $totalEarning = $wallet['total_earning'] + $withdrawRequest['amount'];
-            $pendingWithdraw = $wallet['pending_withdraw'] - $withdrawRequest['amount'];
+        $isClosed = $withdrawRequest['approved'] == 0 && DB::transaction(function () use ($withdrawRequest) {
+            $wallet = $this->vendorWalletRepo->getFirstWhereForUpdate(params: ['seller_id' => auth('seller')->id()]);
+            $pendingRequest = $this->withdrawRequestRepo->getFirstWhereForUpdate(
+                params: ['id' => $withdrawRequest['id'], 'seller_id' => auth('seller')->id(), 'approved' => 0]
+            );
+            if (!$pendingRequest) {
+                return false;
+            }
+            $isRequestDeleted = $this->withdrawRequestRepo->delete(
+                params: ['id' => $withdrawRequest['id'], 'seller_id' => auth('seller')->id(), 'approved' => 0]
+            );
+            if (!$isRequestDeleted) {
+                return false;
+            }
+            $totalEarning = $wallet['total_earning'] + $pendingRequest['amount'];
+            $pendingWithdraw = $wallet['pending_withdraw'] - $pendingRequest['amount'];
             $this->vendorWalletRepo->update(
                 id: $wallet['id'],
                 data: $this->vendorWalletService->getVendorWalletData(
@@ -192,7 +221,9 @@ class WithdrawController extends BaseController
                     pendingWithdraw: $pendingWithdraw
                 )
             );
-            $this->withdrawRequestRepo->delete(['id' => $withdrawRequest['id']]);
+            return true;
+        });
+        if ($isClosed) {
             ToastMagic::success(message: translate('withdraw_request_closed') . '!');
         } else {
             ToastMagic::error(message: translate('invalid_withdraw_request'));
@@ -209,7 +240,8 @@ class WithdrawController extends BaseController
             searchValue: requestString('searchValue') ?: null,
             filters: [
                 'vendorId' => $vendorId,
-                'status' => $request['status']
+                'status' => $request['status'],
+                'whereNull' => 'delivery_man_id',
             ],
             relations: ['seller'],
             dataLimit: 'all'
@@ -221,6 +253,7 @@ class WithdrawController extends BaseController
             'data-from' => 'vendor',
             'vendor' => $vendor,
             'withdraw_request' => $withdrawRequests,
+            'requestMoney' => $this->countedIn->theRequests(requests: $withdrawRequests),
             'filter' => $request['status'],
             'searchValue' => $request['searchValue'],
             'pending' => $pendingRequest,

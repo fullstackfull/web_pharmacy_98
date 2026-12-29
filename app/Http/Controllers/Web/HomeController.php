@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Contracts\Repositories\RobotsMetaContentRepositoryInterface;
 use App\Traits\CacheManagerTrait;
 use App\Traits\EmailTemplateTrait;
 use App\Traits\InHouseTrait;
@@ -23,13 +24,23 @@ class HomeController extends Controller
     use CacheManagerTrait;
 
     public function __construct(
-        private readonly Product $product,
+        private readonly Product                              $product,
+        private readonly RobotsMetaContentRepositoryInterface $robotsMetaContentRepo,
     )
     {
     }
 
 
     public function index(): View
+    {
+        return view(VIEW_FILE_NAMES['home'], [
+            'robotsMetaContentData' => $this->robotsMetaContentRepo->getFirstWhere(params: ['page_name' => 'default']),
+            'plainHome' => fn (): array => $this->plainHome(),
+        ]);
+    }
+
+    /** What the panel holds, asked for by the page only where nobody composed a home. */
+    private function plainHome(): array
     {
         $brands = $this->cachePriorityWiseBrandList();
         $homeCategories = $this->cacheHomeCategoriesList();
@@ -63,13 +74,11 @@ class HomeController extends Controller
                 return $query->active();
             }]);
         }])
+            ->running()
             ->join('products', 'products.id', '=', 'deal_of_the_days.product_id')
             ->select('deal_of_the_days.*', 'products.unit_price')
-            ->where('products.status', 1)
-            ->where('deal_of_the_days.status', 1)
+            ->latest('deal_of_the_days.id')
             ->first();
-
-        $robotsMetaContentData = \App\Models\RobotsMetaContent::where('page_name', 'default')->first();
 
         $auctionProducts = getWebConfig(name: 'auction_feature_status') ? $this->getHomePageAuctionProductsList() : null;
         if ($auctionProducts && auth('customer')->check()) {
@@ -87,13 +96,11 @@ class HomeController extends Controller
             ? collect()
             : $bannerPlacement->getHomePromoBanners();
 
-        return view(VIEW_FILE_NAMES['home'],
-            compact(
-                'flashDeal', 'featuredProductsList', 'topRatedProducts', 'bestSellProduct', 'latestProductsList', 'categories', 'brands',
-                'dealOfTheDay', 'topVendorsList', 'homeCategories', 'bannerTypeMainBanner', 'bannerTypeMainSectionBanner',
-                'current_date', 'recommendedProduct', 'bannerTypeFooterBanner', 'newArrivalProducts', 'clearanceSaleProducts', 'robotsMetaContentData', 'auctionProducts',
-                'categorySectionBanners', 'homePromoBanners'
-            )
+        return compact(
+            'flashDeal', 'featuredProductsList', 'topRatedProducts', 'bestSellProduct', 'latestProductsList', 'categories', 'brands',
+            'dealOfTheDay', 'topVendorsList', 'homeCategories', 'bannerTypeMainBanner', 'bannerTypeMainSectionBanner',
+            'current_date', 'recommendedProduct', 'bannerTypeFooterBanner', 'newArrivalProducts', 'clearanceSaleProducts', 'auctionProducts',
+            'categorySectionBanners', 'homePromoBanners'
         );
     }
 

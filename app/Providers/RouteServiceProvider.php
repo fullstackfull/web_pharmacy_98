@@ -2,7 +2,7 @@
 
 namespace App\Providers;
 
-use App\Http\Requests\Request;
+use Illuminate\Http\Request; 
 use App\Services\Platform\Policy;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
@@ -11,6 +11,12 @@ use Illuminate\Support\Facades\Route;
 
 class RouteServiceProvider extends ServiceProvider
 {
+    private const SIGN_IN_PAGES_PER_MINUTE = 60;
+
+    private const ATTEMPTS_AT_AN_ACCOUNT = 30;
+
+    private const MINUTES_OF_AN_ACCOUNT = 10;
+
     /**
      * This namespace is applied to your controller routes.
      *
@@ -51,11 +57,18 @@ class RouteServiceProvider extends ServiceProvider
         $this->mapApiv2Routes();
         $this->mapApiv3Routes();
         $this->mapDeliverySyriaRoutes();
+        $this->mapFulfillmentWebhookRoutes();
+        $this->mapMyFatoorahWebhookRoutes();
+        $this->mapPlatformAdminRoutes();
 
         //$this->mapInstallRoutes();
         //$this->mapUpdateRoutes();
 
         $this->mapBetaAdminRoutes();
+        $this->mapFulfillmentAdminRoutes();
+        $this->mapAddressAdminRoutes();
+        $this->mapStorefrontAdminRoutes();
+        $this->mapNotificationAccountAdminRoutes();
         $this->mapBetaVendorRoutes();
         $this->mapSellerCenterRoutes();
         $this->mapBetaWebRoutes();
@@ -129,6 +142,39 @@ class RouteServiceProvider extends ServiceProvider
     }
 
     /**
+     * Provider fulfillment webhooks. Under the `api` prefix but outside the `api` middleware group —
+     * see routes/rest_api/fulfillment_webhooks.php for why.
+     */
+    protected function mapFulfillmentWebhookRoutes(): void
+    {
+        Route::prefix('api')
+            ->namespace($this->namespace)
+            ->group(base_path('routes/rest_api/fulfillment_webhooks.php'));
+    }
+
+    /**
+     * The MyFatoorah payment webhook. Same reasoning as the fulfillment webhooks: under the `api`
+     * prefix, outside the `api` middleware group, authenticated by a signature in the controller.
+     */
+    protected function mapMyFatoorahWebhookRoutes(): void
+    {
+        Route::prefix('api')
+            ->namespace($this->namespace)
+            ->group(base_path('routes/rest_api/myfatoorah_webhook.php'));
+    }
+
+    /**
+     * The platform admin API (GCC-20). Under the `api` prefix but outside the `api` middleware group, which records a telemetry row and a
+     * response shape for every request; its own middleware decide whether the API exists at all.
+     */
+    protected function mapPlatformAdminRoutes(): void
+    {
+        Route::prefix('api')
+            ->namespace($this->namespace)
+            ->group(base_path('routes/rest_api/platform_admin.php'));
+    }
+
+    /**
      * Define the "beta" routes for the application.
      *
      * These routes all receive session state, CSRF protection, etc.
@@ -164,6 +210,38 @@ class RouteServiceProvider extends ServiceProvider
             ->namespace($this->namespace)
             ->group(base_path('routes/admin/routes.php'));
     }
+    /** Integration Center and the M5AZN / Torod Point admin pages. */
+    protected function mapFulfillmentAdminRoutes(): void
+    {
+        Route::middleware('web')
+            ->namespace($this->namespace)
+            ->group(base_path('routes/admin/fulfillment.php'));
+    }
+
+    /** The unified Saudi address: mode, regions, cities, the review of old addresses and the data import. */
+    protected function mapAddressAdminRoutes(): void
+    {
+        Route::middleware('web')
+            ->namespace($this->namespace)
+            ->group(base_path('routes/admin/addresses.php'));
+    }
+
+    /** The storefronts of the platform: their lifecycle and their legal texts. */
+    protected function mapStorefrontAdminRoutes(): void
+    {
+        Route::middleware('web')
+            ->namespace($this->namespace)
+            ->group(base_path('routes/admin/storefronts.php'));
+    }
+
+    /** The mail, SMS, WhatsApp and push accounts of each market, and the test send that proves one works. */
+    protected function mapNotificationAccountAdminRoutes(): void
+    {
+        Route::middleware('web')
+            ->namespace($this->namespace)
+            ->group(base_path('routes/admin/notification-accounts.php'));
+    }
+
     protected function mapBetaVendorRoutes(): void
     {
         Route::middleware('web')
@@ -172,7 +250,7 @@ class RouteServiceProvider extends ServiceProvider
     }
     protected function mapBetaWebRoutes(): void
     {
-        Route::middleware(['web', 'logUserBrowsingNavigation'])
+        Route::middleware(['web', 'storefront', 'storefront.session', 'logUserBrowsingNavigation'])
             ->namespace($this->namespace)
             ->group(base_path('routes/web/routes.php'));
     }
@@ -190,12 +268,108 @@ class RouteServiceProvider extends ServiceProvider
      */
     protected function configureRateLimiting(): void
     {
-        RateLimiter::for('global', function (Request $request) {
-            return Limit::perMinute(app(Policy::class)->int('api_requests_per_minute'));
-        });
+        // MyFatoorah retries a delivery up to five times over three minutes, and a busy store can have
+        // many invoices changing state at once, so the limit is generous: it is here to stop a flood,
+        // not to pace a provider that is behaving.
+        RateLimiter::for('myfatoorah-webhooks', static fn (Request $request): Limit => Limit::perMinute(600)->by($request->ip()));
 
-        RateLimiter::for('auth', function (Request $request) {
-            return Limit::perMinute(app(Policy::class)->int('auth_attempts_per_minute'))->by($request->ip());
+        // A company's own notification address (D2-09) gets a limiter of its own, with TWO limits.
+        //
+        // Deliveries arrive from the gateway's own hosts, so every company's address and the platform's are a handful of source addresses between them.
+        // Under one bucket keyed by address alone, one market's retry storm spends the allowance of all the others and of the platform address with it.
+        // The per-account limit gives each address its own allowance, so a storm at one is bounded to that one. Naming this limiter separately is what
+        // takes the platform address out of the shared bucket: a named limiter's key carries its own name.
+        //
+        // The per-address limit stays at 600, the same ceiling as before, and that is deliberate: it is the limit a prober would meet, and a prober
+        // chooses the token in the path. Keyed by the token ALONE, varying it would buy an unlimited number of requests from one address, so the
+        // address ceiling is kept and the token limit sits inside it. Whether that ceiling should be raised so six markets' simultaneous retries do not
+        // share one 600 is a posture number, and posture is the owner's; it is recorded on the pull request rather than chosen here.
+        RateLimiter::for('payment-account-webhooks', static fn (Request $request): array => [
+            Limit::perMinute(600)->by('account:' . (string) $request->route('account')),
+            Limit::perMinute(600)->by('ip:' . (string) $request->ip()),
+        ]);
+
+        // A buy-now-pay-later provider's notification address (D2-09). Two buckets, as the per-company address above
+        // has: one per provider, so a storm from one does not spend another's allowance, and one per source address.
+        // The route refuses every delivery while `gcc.payments.bnpl.mode` is `off`, which is how it ships, so this
+        // limit protects a path nothing reaches yet -- registered now because a limiter added at the same time as
+        // the adapter is a limiter somebody has to remember.
+        RateLimiter::for('bnpl-notifications', static fn (Request $request): array => [
+            Limit::perMinute(600)->by('bnpl:' . (string) $request->route('provider')),
+            Limit::perMinute(600)->by('ip:' . (string) $request->ip()),
+        ]);
+
+        // The payment-status endpoint the app polls. The `api` group allows the operator's figure, 3000 a
+        // minute by default, which is far too generous for a route that can cost one MyFatoorah read per
+        // request. The app's own polling tops out near ten requests per payment, so this leaves plenty of
+        // room for several customers behind one address while cutting the ceiling by a factor of thirty.
+        RateLimiter::for('myfatoorah-status', static fn (Request $request): Limit => Limit::perMinute(90)->by($request->ip()));
+
+        /*
+         * THE GATEWAY RETURN AND CALLBACK ROUTES. Forty-nine of them sit in one group in
+         * routes/web/routes.php -- one `pay`, `success`, `failed`, `cancel` or `callback` per gateway
+         * -- and NOT ONE carried a limit. Twelve are POST routes that stand the CSRF check down,
+         * because the caller is a gateway and not a browser holding a session, so they were reachable
+         * by anyone at any rate.
+         *
+         * 600 a minute per source address, the same posture number this file already uses for the
+         * MyFatoorah webhook, and for the same reason: it is here to stop a flood, not to pace a
+         * gateway that is behaving. A customer coming back from a gateway makes one or two requests; a
+         * gateway retrying a callback makes a handful. Several customers behind one carrier address
+         * stay far under it.
+         *
+         * KEYED BY SOURCE ADDRESS AND BY NOTHING THE CALLER CHOOSES. A key taken from the path or the
+         * body -- the gateway name, a payment id -- would let one prober vary it and buy an unlimited
+         * number of requests from one address, which is the opposite of a limit.
+         */
+        RateLimiter::for('public-payment-endpoints', static fn (Request $request): Limit => Limit::perMinute(600)->by($request->ip()));
+
+        /*
+         * THE API's OWN CEILING, and the operator's figure for it.
+         *
+         * `api_requests_per_minute` has been an operator setting since the policy registry was written, labelled
+         * "api_requests_allowed_per_minute_per_client" and defaulting to 3,000. Until ROUND 20 it moved NOTHING: it was
+         * read by a limiter named `global` that NO ROUTE DECLARED -- the only mention of `throttle:global` in the tree
+         * was a comment -- while the `api` middleware group carried the literal `throttle:3000,1`. An operator who
+         * lowered it to pace a noisy integration changed a number on a screen and nothing else. And had anything ever
+         * declared that limiter, it carried no `->by()` at all, so it would have been ONE BUCKET FOR THE WHOLE
+         * PLATFORM: the first client to spend the figure would have shut the API for everyone, which is the opposite of
+         * what its own label says.
+         *
+         * The `api` group now declares this limiter, so the figure a person sets is the figure the API enforces.
+         *
+         * THE PARTITION IS THE ONE LARAVEL'S OWN NUMERIC THROTTLE USED, deliberately and to the letter: the
+         * authenticated identifier where there is one, otherwise the route's domain and the source address, which is
+         * `ThrottleRequests::resolveRequestSignature()` written out. A platform on the default 3,000 therefore sees no
+         * change of any kind -- same ceiling, same buckets -- and what changed is only that the operator's figure now
+         * reaches the door. The figure cannot be set below 60 a minute per client (`PolicyRegistry`), so the tightest
+         * an operator can make this is one request a second each.
+         */
+        RateLimiter::for('api-requests', static fn (Request $request): Limit => Limit::perMinute(
+            app(Policy::class)->int('api_requests_per_minute'),
+        )->by($request->user()?->getAuthIdentifier() ?? $request->route()?->getDomain() . '|' . $request->ip()));
+
+        // Opening the form is not an attempt: counted together, a person who opened it and mistyped twice was shut out. The pages keep a limit of their own, because the address of the
+        // administration's form is itself something to be guessed.
+        //
+        // An account has a limit of its own beside that of the address, because a guess sent from many addresses is under every one of theirs.
+        RateLimiter::for('auth', function (Request $request): Limit|array {
+            $attempts = app(Policy::class)->int('auth_attempts_per_minute');
+
+            if ($request->isMethodSafe()) {
+                return Limit::perMinute(max(self::SIGN_IN_PAGES_PER_MINUTE, $attempts))->by('pages|' . $request->ip());
+            }
+
+            $account = collect(['email', 'email_or_phone', 'phone', 'user_id', 'user_identity', 'identity'])
+                ->map(static fn (string $field): mixed => $request->input($field))
+                ->first(static fn (mixed $name): bool => is_scalar($name) && $name !== '');
+            $ofTheAddress = Limit::perMinute($attempts)->by($request->ip());
+
+            return $account === null ? $ofTheAddress : [
+                $ofTheAddress,
+                Limit::perMinutes(self::MINUTES_OF_AN_ACCOUNT, self::ATTEMPTS_AT_AN_ACCOUNT)
+                    ->by('account|' . $request->path() . '|' . hash('sha256', mb_strtolower(trim((string) $account)))),
+            ];
         });
     }
 }

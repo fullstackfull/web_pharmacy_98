@@ -34,6 +34,7 @@ enum GlobalConstant
         ["name" => 'Bermuda', "code" => 'BM'],
         ["name" => 'Bhutan', "code" => 'BT'],
         ["name" => 'Bolivia', "code" => 'BO'],
+        ["name" => 'Bonaire, Sint Eustatius and Saba', "code" => 'BQ'],
         ["name" => 'Bosnia and Herzegovina', "code" => 'BA'],
         ["name" => 'Botswana', "code" => 'BW'],
         ["name" => 'Bouvet Island', "code" => 'BV'],
@@ -63,6 +64,7 @@ enum GlobalConstant
         ["name" => 'Cote D\'Ivoire', "code" => 'CI'],
         ["name" => 'Croatia', "code" => 'HR'],
         ["name" => 'Cuba', "code" => 'CU'],
+        ["name" => 'Curaçao', "code" => 'CW'],
         ["name" => 'Cyprus', "code" => 'CY'],
         ["name" => 'Czech Republic', "code" => 'CZ'],
         ["name" => 'Denmark', "code" => 'DK'],
@@ -153,6 +155,7 @@ enum GlobalConstant
         ["name" => 'Moldova, Republic of', "code" => 'MD'],
         ["name" => 'Monaco', "code" => 'MC'],
         ["name" => 'Mongolia', "code" => 'MN'],
+        ["name" => 'Montenegro', "code" => 'ME'],
         ["name" => 'Montserrat', "code" => 'MS'],
         ["name" => 'Morocco', "code" => 'MA'],
         ["name" => 'Mozambique', "code" => 'MZ'],
@@ -189,9 +192,11 @@ enum GlobalConstant
         ["name" => 'Romania', "code" => 'RO'],
         ["name" => 'Russian Federation', "code" => 'RU'],
         ["name" => 'RWANDA', "code" => 'RW'],
+        ["name" => 'Saint Barthélemy', "code" => 'BL'],
         ["name" => 'Saint Helena', "code" => 'SH'],
         ["name" => 'Saint Kitts and Nevis', "code" => 'KN'],
         ["name" => 'Saint Lucia', "code" => 'LC'],
+        ["name" => 'Saint Martin (French part)', "code" => 'MF'],
         ["name" => 'Saint Pierre and Miquelon', "code" => 'PM'],
         ["name" => 'Saint Vincent and the Grenadines', "code" => 'VC'],
         ["name" => 'Samoa', "code" => 'WS'],
@@ -199,16 +204,19 @@ enum GlobalConstant
         ["name" => 'Sao Tome and Principe', "code" => 'ST'],
         ["name" => 'Saudi Arabia', "code" => 'SA'],
         ["name" => 'Senegal', "code" => 'SN'],
+        ["name" => 'Serbia', "code" => 'RS'],
         ["name" => 'Serbia and Montenegro', "code" => 'CS'],
         ["name" => 'Seychelles', "code" => 'SC'],
         ["name" => 'Sierra Leone', "code" => 'SL'],
         ["name" => 'Singapore', "code" => 'SG'],
+        ["name" => 'Sint Maarten (Dutch part)', "code" => 'SX'],
         ["name" => 'Slovakia', "code" => 'SK'],
         ["name" => 'Slovenia', "code" => 'SI'],
         ["name" => 'Solomon Islands', "code" => 'SB'],
         ["name" => 'Somalia', "code" => 'SO'],
         ["name" => 'South Africa', "code" => 'ZA'],
         ["name" => 'South Georgia and the South Sandwich Islands', "code" => 'GS'],
+        ["name" => 'South Sudan', "code" => 'SS'],
         ["name" => 'Spain', "code" => 'ES'],
         ["name" => 'Sri Lanka', "code" => 'LK'],
         ["name" => 'Sudan', "code" => 'SD'],
@@ -467,27 +475,6 @@ enum GlobalConstant
         ["name" => 'Yemen (South)(+967)', "code" => '967'],
         ["name" => 'Zambia (+260)', "code" => '260'],
         ["name" => 'Zimbabwe (+263)', "code" => '263'],
-    ];
-
-    const THEME_RATIO = [
-        'default' => [
-            'Main Banner' => '(2400 x 996 px)',
-            'Footer Banner' => 'Ratio 2:1 (2000 x 1000 px)',
-            'Popup Banner' => 'Ratio 1:1 (1200 x 1200 px)',
-            'Main Section Banner' => 'Ratio 4:1 (2000 x 500 px)',
-            'Category Banner' => 'Ratio 4:1 (2000 x 500 px)',
-            'Category Section Banner' => 'Ratio 4:1 (2000 x 500 px)',
-            'Brand Banner' => 'Ratio 4:1 (2000 x 500 px)',
-            'Store cover Image' => 'Ratio 4:1 (2000 x 500 px)',
-            'Main website Logo' => '(1000 x 308 px)',
-            'Product Image' => 'Ratio 1:1 (500 x 500 px)',
-            'Category Image' => 'Ratio 1:1 (500 x 500 px)',
-            'Brand Image' => 'Ratio 1:1 (500 x 500 px)',
-            'Seller Image' => 'Ratio 1:1 (500 x 500 px)',
-            'Meta Thumbnail' => '(Ratio 2:1)',
-            'Theme Banner' => '(free ratio — sized by its theme section)'
-        ],
-
     ];
 
     //payment methods
@@ -1140,8 +1127,34 @@ enum GlobalConstant
         'liqpay',
         'mercadopago',
         'bkash',
-        'paymera'
+        'paymera',
+            'mtn_cash',
+        // MyFatoorah (Saudi Arabia). The key stays `fatoorah` — the name this codebase already used in
+        // every gateway list and in historical payment_requests rows — so no second card appears and no
+        // old record becomes unresolvable. The customer-facing title lives in additional_data.
+        'fatoorah',
     ];
+
+    /**
+     * The two `payment_config` keys the payment-method screen writes that are not in any gateway list.
+     *
+     * `PaymentMethodUpdateRequest::getAdditionalDataRules()` has a branch for each of them -- both asking only for `status` -- and
+     * they are the two names the detached gateway list carried beyond `GATEWAYS_PAYMENT_METHODS`. Nothing else in the repository
+     * reads a `payment_config` row under either name, so they are kept here rather than quietly dropped: the bound this list feeds
+     * is about refusing a word nothing handles, not about withdrawing one that is handled.
+     */
+    const PAYMENT_CONFIG_KEYS_THAT_ARE_NOT_GATEWAYS = [
+        'cash_after_service',
+        'digital_payment',
+    ];
+
+    /**
+     * The gateways the shared payment-method form does not configure, because each has a page and a writer of its own.
+     *
+     * MyFatoorah's row is written by `App\Services\MyFatoorah\GatewayConfigRepository` alone, which encrypts its credentials and keeps
+     * fields the shared form knows nothing of. A save of the shared form would replace that row with one its own readers cannot use.
+     */
+    const PAYMENT_GATEWAYS_WITH_A_FORM_OF_THEIR_OWN = ['fatoorah'];
 
     const DEFAULT_SMS_GATEWAYS = [
         'twilio',
@@ -1264,6 +1277,34 @@ enum GlobalConstant
         'business_settings' => 'business_settings',
         'system_settings' => 'system_settings',
         '3rd_party_setup' => '3rd_party_setup',
+        'sales_channels' => 'sales_channels',
+        'operational_costs' => 'operational_costs',
         'themes_and_addons' => 'themes_and_addons',
     ];
+
+    /**
+     * The two `business_settings` rows the login-URL screen may write: the path segment that serves the admin login page and the one
+     * that serves the employee login page.
+     *
+     * The screen's own form posts one of these two in a hidden field (`login-url-setup.blade.php`), `LoginController::index()` matches
+     * the visited segment against exactly these two settings, and the installer seeds both. Named here because the request that bounds
+     * the word and the handler that writes the other of the pair must read one list.
+     */
+    const ADMIN_PANEL_LOGIN_URL_KEYS = ['admin_login_url', 'employee_login_url'];
+
+    /**
+     * Every key the payment-method screen may write a `payment_config` row for.
+     *
+     * Derived from `GATEWAYS_PAYMENT_METHODS`, the list the screen itself reads, so a gateway added there is configurable without a
+     * second list being remembered, less the gateways that have a form of their own.
+     *
+     * @return array<int, string>
+     */
+    public static function configurablePaymentGateways(): array
+    {
+        return array_values(array_diff(
+            array_unique(array_merge(array_column(GATEWAYS_PAYMENT_METHODS, 'key'), self::PAYMENT_CONFIG_KEYS_THAT_ARE_NOT_GATEWAYS)),
+            self::PAYMENT_GATEWAYS_WITH_A_FORM_OF_THEIR_OWN,
+        ));
+    }
 }

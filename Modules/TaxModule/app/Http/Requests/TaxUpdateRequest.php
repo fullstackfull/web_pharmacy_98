@@ -3,6 +3,7 @@ namespace Modules\TaxModule\app\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Modules\TaxModule\app\Models\Tax;
 
 class TaxUpdateRequest extends FormRequest
 {
@@ -22,9 +23,8 @@ class TaxUpdateRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => [
-                'required', 'max:50', Rule::unique('taxes', 'name')->ignore($this['id']),
-            ],
+            // The form shows the name and does not change it, and each market brings a "VAT" of its own, so a name that stays is not asked to be the only one.
+            'name' => ['required', 'max:50', ...($this->nameStays() ? [] : [Rule::unique('taxes', 'name')->ignore($this['id'])])],
             'country_code' => [
                 'nullable', 'max:20', Rule::unique('taxes', 'country_code')->ignore($this['id']),
             ],
@@ -32,15 +32,20 @@ class TaxUpdateRequest extends FormRequest
         ];
     }
 
+    private function nameStays(): bool
+    {
+        return Tax::whereKey($this['id'])->value('name') === $this['name'];
+    }
+
     public function messages(): array
     {
         return [
-            'name.required' => translate('name_is_required!'),
+            'name.required' => translate('name_is_required'),
             'name.max' => translate('name_must_not_exceed_50_characters!'),
             'name.unique' => translate('this_tax_name_already_exists!'),
             'country_code.max' => translate('country_code_must_not_exceed_20_characters!'),
             'country_code.unique' => translate('this_country_code_already_exists!'),
-            'tax_rate.required' => translate('tax_rate_is_required!'),
+            'tax_rate.required' => translate('tax_rate_is_required'),
             'tax_rate.numeric' => translate('tax_rate_must_be_a_valid_number!'),
             'tax_rate.min' => translate('tax_rate_must_be_at_least_0!'),
         ];

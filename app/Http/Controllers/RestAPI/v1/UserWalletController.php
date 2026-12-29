@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers\RestAPI\v1;
 
+use App\Enums\PagedList;
+use App\Enums\Wallet\MarketBalanceKind;
 use App\Http\Controllers\Controller;
 use App\Models\AddFundBonusCategories;
 use App\Models\WalletTransaction;
+use App\Services\Wallet\MarketBalanceReader;
 use App\Utils\Helpers;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -16,8 +19,10 @@ class UserWalletController extends Controller
     public function list(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
-            'limit' => 'required',
-            'offset' => 'required',
+            // How many rows and which page: PagedList::SIZE_RULES and PagedList::PAGE_RULES. Asked for alone, both reach
+            // ->paginate() unchecked, where a word is a TypeError and a page size below zero is a bare OFFSET no engine parses.
+            'limit' => PagedList::SIZE_RULES,
+            'offset' => PagedList::PAGE_RULES,
         ]);
 
         if ($validator->errors()->count() > 0) {
@@ -28,7 +33,9 @@ class UserWalletController extends Controller
 
         if ($walletStatus == 1) {
             $user = $request->user();
-            $totalWalletBalance = $user->wallet_balance;
+            // The balance of the market being served, which the app names with its storefront header; the one balance the customer's row
+            // holds for a market that has not been switched over, and for a request that names none (E-01).
+            $totalWalletBalance = app(MarketBalanceReader::class)->wallet($user);
             $types = json_decode($request->get('transaction_types', ''), true) ?? [];
             $transactionTypes = $this->getSelectTransactionTypes(types: $types);
             if (request()->has('start_date') && request()->has('end_date') && !checkDateFormatInMDY($request['start_date']) && !checkDateFormatInMDY($request['end_date'])) {
@@ -39,7 +46,11 @@ class UserWalletController extends Controller
                 $endDate = '';
             }
 
-            $walletTransactionList = WalletTransaction::where(['user_id' => $user->id])
+            // The same switch as the balance above (E-04).
+            $walletTransactionList = app(MarketBalanceReader::class)->onlyTheMarketsRows(
+                WalletTransaction::where(['user_id' => $user->id]),
+                MarketBalanceKind::Wallet,
+            )
                 ->when($request->has('filter_by') && in_array($request['filter_by'], ['debit', 'credit']), function ($query) use ($request) {
                     $query->when($request['filter_by'] == 'debit', function ($query) {
                         $query->where('debit', '!=', 0);
@@ -78,13 +89,13 @@ class UserWalletController extends Controller
                 'transaction_types' => (array)$types,
             ], 200);
         } else {
-            return response()->json(['message' => translate('access_denied!')], 422);
+            return response()->json(['message' => translate('access_Denied')], 422);
         }
     }
 
     public function bonus_list(Request $request): JsonResponse
     {
-        $addFundBonusCategories = AddFundBonusCategories::active()
+        $addFundBonusCategories = AddFundBonusCategories::active()->inTheMoneyInForce()
             ->whereDate('start_date_time', '<=', now())
             ->whereDate('end_date_time', '>=', now())
             ->get();

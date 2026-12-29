@@ -7,6 +7,10 @@ use App\Models\Theme;
 use App\Models\ThemeBlock;
 use App\Models\ThemeSection;
 use App\Models\ThemeVersion;
+use App\Services\Storefront\BannerMarkets;
+use App\Services\Storefront\StorefrontResolver;
+use App\Services\Storefront\StorefrontVisibility;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -18,11 +22,39 @@ use Illuminate\Support\Str;
  * touching the theme. And a block whose image was uploaded straight in the builder is registered
  * as a "Theme Banner" row automatically, so it shows up in Banner Setup for later editing —
  * closing the "I added a banner in the theme but Banner Setup doesn't know about it" gap.
+ *
+ * **The banners table is shared by every storefront, and a theme is not (F-02, F-15).** One table and six themes means a builder edit can
+ * reach out of the market it was made in, and both directions were wrong:
+ *
+ *  - a banner MINTED from an Emirati draft was an unassigned row, and an unassigned banner is shown by every storefront
+ *    ({@see StorefrontVisibility::MODE_ASSIGNED}) -- so a picture uploaded into a draft nobody had published appeared on the Saudi
+ *    storefront. It is now assigned to the market of the theme it was minted from, and to that market alone;
+ *  - a builder edit PUSHED into a linked row rewrote the row for every storefront that shows it. A push now happens only where the row
+ *    belongs to the market of the theme being edited, so editing the Emirati draft cannot change a banner a Saudi section shows.
+ *
+ * **The builder is a second door to a row Banner Setup guards, so it asks the same question of the employee (a:234).** A banner is changed
+ * only by staff who work with every market it runs in, and only they mint one that names no market ({@see BannerMarkets}).
+ *
+ * Neither rule about the draft's market applies while themes do not belong to storefronts
+ * ({@see StorefrontThemeResolver::keepsThemesByStorefront()}), where there is one theme and the question does not arise, and the third narrows
+ * no employee without a country scope, so the platform of today behaves exactly as it does.
  */
 class ThemeBannerLink
 {
     /** The banner_type auto-registered rows get. No built-in storefront slot renders this type. */
     public const THEME_BANNER_TYPE = 'Theme Banner';
+
+    /**
+     * The attribute of a request that may change a draft and nothing a customer is shown (F-037).
+     *
+     * A banner row is live wherever it is drawn, whatever becomes of the draft, so on such a request no row is minted, and an edit of a tile whose
+     * row a published version draws gives the draft a row of its own -- which is what already happens where the surfaces are published apart (f:71).
+     */
+    public const DRAFT_ONLY = 'theme_draft_only';
+
+    public function __construct(private readonly BannerMarkets $bannerMarkets)
+    {
+    }
 
     /** Picker choices for a `banner` schema field: every banner of the storefront theme. */
     public function choices(): array
@@ -77,10 +109,10 @@ class ThemeBannerLink
             $settings = $block->settings ?? [];
 
             if (!empty($settings['banner_id'])) {
-                $this->pushBlockEdits($settings, $previousSettings);
+                $this->pushBlockEdits($settings, $previousSettings, $block);
                 return;
             }
-            if (empty($settings['image'])) {
+            if (empty($settings['image']) || self::mayOnlyChangeTheDraft()) {
                 return;
             }
 
@@ -107,12 +139,92 @@ class ThemeBannerLink
                 'button_text'   => $settings['button_text'] ?? null,
             ]);
 
+            $this->keepTheBannerInsideItsMarket(banner: $banner, block: $block);
+
             $settings['banner_id'] = $banner->id;
             $block->settings = $settings;
             $block->save();
         } catch (\Throwable $exception) {
             report($exception);
         }
+    }
+
+    /**
+     * Assigns a newly minted Theme Banner to the market of the theme it was minted from (F-02, F-15).
+     *
+     * A banner with no assignment is shown by EVERY storefront, so without this a picture uploaded into an Emirati draft -- a draft nobody
+     * had published -- appeared on the Saudi storefront the moment the builder autosaved. The assignment is written with the same service the
+     * catalogue mapping uses, so a banner the builder minted and one an operator assigned by hand are the same kind of row.
+     *
+     * While themes do not belong to storefronts, and for a theme of the default market, the row stays unassigned: it is shown by every
+     * storefront, which for a one-market platform is the right answer and the answer it already gives. Running everywhere is a reach only an
+     * employee of every market has, so what anybody else mints there is kept to the default market, or to their own where it is not theirs.
+     */
+    private function keepTheBannerInsideItsMarket(Banner $banner, ThemeBlock $block): void
+    {
+        $market = $this->marketOfTheThemeBehind($block);
+        $markets = match (true) {
+            $market !== null => [$market],
+            $this->bannerMarkets->mayChangeWhatEveryMarketShares() => [],
+            default => $this->bannerMarkets->accepted(chosen: StorefrontResolver::fromConfig()->defaultCountry()),
+        };
+
+        if ($markets !== []) {
+            StorefrontVisibility::set(entityType: StorefrontVisibility::BANNER, entityId: $banner->id, countries: $markets);
+        }
+    }
+
+    /**
+     * Whether the market of the theme being edited is the market this banner belongs to, and so may rewrite it.
+     *
+     * While themes do not belong to storefronts there is one theme and one answer: yes, which is the platform of today. With themes per
+     * market, a draft may rewrite a row assigned to ITS market and nothing else -- not a row assigned to another market, and not an
+     * unassigned row, which every storefront shows and which is therefore nobody's to rewrite from one market's draft. The default market has
+     * its unassigned rows as well as the ones assigned to it alone, because an unassigned row is exactly what a one-market platform writes.
+     */
+    private function theDraftsMarketOwnsThisBanner(Banner $banner, ThemeBlock $block): bool
+    {
+        $resolver = app(StorefrontThemeResolver::class);
+
+        if (!$resolver->keepsThemesByStorefront() || !StorefrontVisibility::isTracked()) {
+            return true;
+        }
+
+        $assigned = StorefrontVisibility::storefrontsOf(entityType: StorefrontVisibility::BANNER, entityId: $banner->id);
+        $market = $this->marketOfTheThemeBehind($block);
+
+        return $market === null
+            ? $assigned === [] || $assigned === [StorefrontResolver::fromConfig()->defaultCountry()]
+            : $assigned === [$market];
+    }
+
+    /**
+     * The market the theme this block belongs to serves, or null when the question does not arise: themes do not belong to storefronts, the
+     * block's theme cannot be read, or the theme is the default market's -- whose rows are the unassigned ones.
+     */
+    private function marketOfTheThemeBehind(ThemeBlock $block): ?string
+    {
+        $resolver = app(StorefrontThemeResolver::class);
+
+        if (!$resolver->keepsThemesByStorefront() || !StorefrontVisibility::isTracked()) {
+            return null;
+        }
+
+        $theme = Theme::query()
+            ->whereIn('id', ThemeVersion::query()
+                ->whereIn('id', ThemeSection::query()->where('id', $block->theme_section_id)->select('theme_version_id'))
+                ->select('theme_id'))
+            ->first();
+
+        if ($theme === null) {
+            return null;
+        }
+
+        $market = $resolver->storefrontOf(theme: $theme);
+
+        // A banner of this platform is unassigned until somebody chooses its markets, and an unassigned row is what the default market has
+        // always shown -- so a theme of the default market names no market here, and its two callers say what that means to each.
+        return $market === StorefrontResolver::fromConfig()->defaultCountry() ? null : $market;
     }
 
     /**
@@ -137,14 +249,24 @@ class ThemeBannerLink
      *                                               means the caller cannot say what changed, so
      *                                               nothing is pushed
      */
-    private function pushBlockEdits(array $settings, ?array $previous): void
+    private function pushBlockEdits(array $settings, ?array $previous, ThemeBlock $block): void
     {
         if ($previous === null) {
             return;
         }
 
-        $banner = Banner::find((int) $settings['banner_id']);
+        $banner = Banner::withoutGlobalScope('storefront_visibility')->find((int) $settings['banner_id']);
         if (!$banner || $banner->banner_type !== self::THEME_BANNER_TYPE) {
+            return;
+        }
+
+        // A row another storefront shows is not this draft's to rewrite (F-02, F-15). The banners table is shared and a theme is not, so
+        // without this the Emirati draft's autosave changed the title, the link and the picture of a banner the Saudi storefront renders.
+        // Measured against the row's ASSIGNMENT rather than against the theme alone: a row assigned to this market is this market's, a row
+        // assigned to no market is every market's and so nobody's to rewrite from one draft, and the default market keeps its unassigned
+        // rows because an unassigned row is exactly what a one-market platform writes. The employee is asked as well as the draft: who may
+        // open this banner in Banner Setup is who may change it here (a:234).
+        if (!$this->theDraftsMarketOwnsThisBanner(banner: $banner, block: $block) || !$this->bannerMarkets->mayChange($banner)) {
             return;
         }
 
@@ -170,9 +292,65 @@ class ThemeBannerLink
             }
         }
 
-        if ($banner->isDirty()) {
-            $banner->save();
+        if (!$banner->isDirty()) {
+            return;
         }
+
+        if ($this->anotherVersionDraws(banner: $banner, block: $block)) {
+            $this->giveTheDraftABannerOfItsOwn(edited: $banner, block: $block);
+
+            return;
+        }
+
+        $banner->save();
+    }
+
+    /**
+     * Whether a version other than the one being edited draws this row, so that saving it would change that version too.
+     *
+     * Asked only where the website and the apps are published apart (f:71), and of a request that may change a draft alone: there an edit waits for the publish of its draft and reaches the
+     * surface that publish names. With the setting off the row is saved at once, as it always was. An archived version is served to nobody.
+     */
+    private function anotherVersionDraws(Banner $banner, ThemeBlock $block): bool
+    {
+        if (!self::mayOnlyChangeTheDraft() && !app(StorefrontThemeResolver::class)->publishesEachSurfaceApart()) {
+            return false;
+        }
+
+        $ownVersion = ThemeSection::query()->where('id', $block->theme_section_id)->value('theme_version_id');
+
+        return ThemeBlock::query()
+            ->whereIn('type', SectionRegistry::BANNER_BACKED_BLOCK_TYPES)
+            ->whereIn('settings->banner_id', [$banner->id, (string) $banner->id])
+            ->whereIn('theme_section_id', ThemeSection::query()
+                ->whereIn('theme_version_id', ThemeVersion::query()
+                    ->where('id', '!=', $ownVersion)
+                    ->where('status', '!=', ThemeVersion::STATUS_ARCHIVED)
+                    ->select('id'))
+                ->select('id'))
+            ->exists();
+    }
+
+    public static function mayOnlyChangeTheDraft(): bool
+    {
+        return request()->attributes->get(self::DRAFT_ONLY) === true;
+    }
+
+    /** Saves the edited row as a new one, in the markets of the row it came from, and links the draft's block to it. The old row is left as it was. */
+    private function giveTheDraftABannerOfItsOwn(Banner $edited, ThemeBlock $block): void
+    {
+        DB::transaction(static function () use ($edited, $block): void {
+            $copy = $edited->replicate();
+            $copy->save();
+
+            $markets = StorefrontVisibility::storefrontsOf(entityType: StorefrontVisibility::BANNER, entityId: $edited->id);
+            if ($markets !== []) {
+                StorefrontVisibility::set(entityType: StorefrontVisibility::BANNER, entityId: $copy->id, countries: $markets);
+            }
+
+            $block->settings = ['banner_id' => $copy->id] + ($block->settings ?? []);
+            $block->save();
+        });
     }
 
     /**
@@ -351,7 +529,7 @@ class ThemeBannerLink
     /** Banner-carrying sections of the active theme, published version first, then drafts. */
     private function activeThemeSections(bool $bannerOnly = false)
     {
-        $theme = Theme::query()->where('is_active', true)->first();
+        $theme = app(StorefrontThemeResolver::class)->activeTheme();
         if (!$theme) {
             return collect();
         }

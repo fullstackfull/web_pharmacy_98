@@ -4,6 +4,8 @@ namespace App\Repositories;
 
 use App\Contracts\Repositories\CouponRepositoryInterface;
 use App\Models\Coupon;
+use App\Services\Coupon\CouponsByTheirDays;
+use App\Services\Coupon\CouponsOfAShop;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -73,17 +75,25 @@ class CouponRepository implements CouponRepositoryInterface
                 });
             })
             ->when(isset($filters['added_by']) && $filters['added_by'] == 'seller', function ($query) use ($filters) {
-                return $query->whereIn('seller_id', ['0', $filters['vendorId']]);
+                return CouponsOfAShop::narrowToItsList(coupons: $query, sellerId: $filters['vendorId']);
             })
             ->when(isset($filters['added_by']) && $filters['added_by'] == 'admin', function ($query) use ($filters) {
                 return $query->where(['added_by' => $filters['added_by']]);
             })
+            ->when(array_key_exists(key: 'id', array: $filters), function ($query) use ($filters) {
+                return $query->where('id', $filters['id']);
+            })
             ->when(isset($filters['status']), function ($query) use ($filters) {
                 return $query->where('status', $filters['status']);
             })
+            ->when(in_array($filters['days'] ?? null, CouponsByTheirDays::ALL, true), function ($query) use ($filters) {
+                return CouponsByTheirDays::narrow(coupons: $query, days: $filters['days']);
+            })
             ->withCount('order')
             ->when(!empty($orderBy), function ($query) use ($orderBy) {
-                $query->orderBy(key($orderBy), current($orderBy));
+                foreach ($orderBy as $column => $direction) {
+                    $query->orderBy($column, $direction);
+                }
             });
         $filters += ['searchValue' => $searchValue];
         return $dataLimit == 'all' ? $query->get() : $query->paginate($dataLimit)->appends($filters);

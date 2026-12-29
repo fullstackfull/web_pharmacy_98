@@ -8,6 +8,7 @@ use App\Contracts\Repositories\OrderDetailsRewardsRepositoryInterface;
 use App\Contracts\Repositories\ProductRepositoryInterface;
 use App\Contracts\Repositories\PublishingHouseRepositoryInterface;
 use App\Services\CartService;
+use App\Http\Middleware\ScopeOrdersToStaffCountries;
 use App\Services\OrderEditService;
 use App\Services\ProductService;
 use App\Traits\OrderEditManager;
@@ -54,6 +55,7 @@ use App\Contracts\Repositories\DeliveryCountryCodeRepositoryInterface;
 use App\Contracts\Repositories\DeliveryManTransactionRepositoryInterface;
 use App\Contracts\Repositories\LoyaltyPointTransactionRepositoryInterface;
 use App\Contracts\Repositories\OrderExpectedDeliveryHistoryRepositoryInterface;
+use App\Services\Catalog\ProductCodeScope;
 
 class OrderEditController extends BaseController
 {
@@ -92,6 +94,7 @@ class OrderEditController extends BaseController
         private readonly OrderDetailsRewardsRepositoryInterface          $orderDetailsRewardsRepo,
     )
     {
+        $this->middleware(ScopeOrdersToStaffCountries::class);
     }
 
     public function index(?Request $request, ?string $type = null): View|Collection|LengthAwarePaginator|null|callable|RedirectResponse|JsonResponse
@@ -99,16 +102,32 @@ class OrderEditController extends BaseController
         // TODO: Implement index() method.
     }
 
+    /**
+     * The order an edit works on. The seller's twin, `sellerOwnedOrderOrFail`, refuses an order that is not theirs or is not there at all with a
+     * 404; the admin may work on any order, but an `order_id` that names none is the same refusal. Every one of these seven handlers hands what
+     * it read to `OrderEditService` and `generateEditOrderSummary`, whose own `$order` is typed `object|array`, so a null was a TypeError and a
+     * 500 on all seven -- and the product search read `$order['seller_is']` off it before that.
+     *
+     * @param array<int, string> $relations
+     */
+    private function orderOrFail(int|string|null $orderId, array $relations = [])
+    {
+        $order = $this->orderRepo->getFirstWhere(params: ['id' => $orderId], relations: $relations);
+        abort_if(!$order, 404);
+
+        return $order;
+    }
     public function getSearchEditOrderProductsView(Request $request): JsonResponse
     {
         $orderId = $request['order_id'] ?? null;
         $searchValue = $request['searchValue'] ?? null;
 
-        $order = $this->orderRepo->getFirstWhere(params: ['id' => $request['order_id']]);
+        $order = $this->orderOrFail($request['order_id']);
 
         $filters = [
             'added_by' => $order['seller_is'] == 'admin' ? 'in_house' : $order['seller_is'],
             'seller_id' => $order['seller_is'] == 'admin' ? '' : $order['seller_id'],
+            'storefront_country' => app(ProductCodeScope::class)->countryOfOrder(orderId: $order['id']),
         ];
 
         $products = $this->productRepo->getListWithScope(
@@ -131,14 +150,14 @@ class OrderEditController extends BaseController
 
         return response()->json([
             'count' => $products->count(),
-            'result' => view('admin-views.order.partials._search-product', compact('products', 'orderId'))->render(),
+            'result' => view('admin-views.order.partials._search-product', compact('products', 'orderId', 'order'))->render(),
         ]);
     }
 
     public function getEditOrderProductModalView(Request $request): JsonResponse
     {
         $productSubtotal = $cartItems['productSubtotal'] ?? 0;
-        $order = $this->orderRepo->getFirstWhere(params: ['id' => $request['order_id']]);
+        $order = $this->orderOrFail($request['order_id']);
         $product = $this->productRepo->getFirstWhereWithCount(
             params: ['id' => $request['product_id']],
             withCount: ['reviews'],
@@ -157,6 +176,7 @@ class OrderEditController extends BaseController
         return response()->json([
             'htmlView' => view('admin-views.order.partials._quick-view', [
                 'orderId' => $request['order_id'],
+                'order' => $order,
                 'product' => $product,
                 'digitalProductAuthors' => $digitalProductAuthors,
                 'productAuthorIds' => $productAuthorIds,
@@ -172,7 +192,7 @@ class OrderEditController extends BaseController
     public function checkProductVariantPrice(Request $request): JsonResponse
     {
         $variantRequest = $request->all();
-        $order = $this->orderRepo->getFirstWhere(params: ['id' => $request['order_id']]);
+        $order = $this->orderOrFail($request['order_id']);
         $product = $this->productRepo->getFirstWhereWithCount(
             params: ['id' => $request['product_id']],
             withCount: ['reviews'],
@@ -206,6 +226,7 @@ class OrderEditController extends BaseController
             'currentVariation' => $currentVariation,
             'product_quick_view_details' => view('admin-views.order.partials._quick-view-details', [
                 'orderId' => $request['order_id'],
+                'order' => $order,
                 'product' => $product,
                 'digitalProductAuthors' => $digitalProductAuthors,
                 'productAuthorIds' => $productAuthorIds,
@@ -219,13 +240,13 @@ class OrderEditController extends BaseController
                 'order' => $order,
                 'orderProductsSession' => $orderSession,
             ])->render(),
-            'edit_order_total_amount' => setCurrencySymbol(amount: usdToDefaultCurrency(amount: $editOrderSummary['order_amount']), currencyCode: getCurrencyCode()),
+            'edit_order_total_amount' => orderMoney(order: $order, amount: $editOrderSummary['order_amount']),
         ]);
     }
 
     public function addEditOrderProduct(Request $request): JsonResponse
     {
-        $order = $this->orderRepo->getFirstWhere(params: ['id' => $request['order_id']]);
+        $order = $this->orderOrFail($request['order_id']);
         $color = $this->colorRepo->getFirstWhere(params: ['code' => $request['color']]);
         $result = $this->orderEditService->addOrUpdateProductInOrderSession(request: $request, order: $order, color: $color);
 
@@ -244,13 +265,13 @@ class OrderEditController extends BaseController
                 'order' => $order,
                 'orderProductsSession' => $orderSession,
             ])->render(),
-            'edit_order_total_amount' => setCurrencySymbol(amount: usdToDefaultCurrency(amount: $editOrderSummary['order_amount']), currencyCode: getCurrencyCode()),
+            'edit_order_total_amount' => orderMoney(order: $order, amount: $editOrderSummary['order_amount']),
         ]);
     }
 
     public function removeEditOrderProduct(Request $request): JsonResponse
     {
-        $order = $this->orderRepo->getFirstWhere(params: ['id' => $request['order_id']]);
+        $order = $this->orderOrFail($request['order_id']);
         $result = $this->orderEditService->removeProductInOrderSession(request: $request, order: $order);
 
         $orderSession = $this->orderEditService->getOrderEditSession(order: $order);
@@ -267,13 +288,13 @@ class OrderEditController extends BaseController
                 'order' => $order,
                 'orderProductsSession' => $orderSession,
             ])->render(),
-            'edit_order_total_amount' => setCurrencySymbol(amount: usdToDefaultCurrency(amount: $editOrderSummary['order_amount']), currencyCode: getCurrencyCode()),
+            'edit_order_total_amount' => orderMoney(order: $order, amount: $editOrderSummary['order_amount']),
         ]);
     }
 
     public function updateEditOrderProductList(Request $request): JsonResponse
     {
-        $order = $this->orderRepo->getFirstWhere(params: ['id' => $request['order_id']], relations:['details']);
+        $order = $this->orderOrFail($request['order_id'], relations: ['details']);
         $result = $this->orderEditService->updateProductListInOrderSession(request: $request, order: $order);
 
         $orderSession = $this->orderEditService->getOrderEditSession(order: $order);
@@ -290,14 +311,14 @@ class OrderEditController extends BaseController
                 'order' => $order,
                 'orderProductsSession' => $orderSession,
             ])->render(),
-            'edit_order_total_amount' => setCurrencySymbol(amount: usdToDefaultCurrency(amount: $editOrderSummary['order_amount']), currencyCode: getCurrencyCode()),
+            'edit_order_total_amount' => orderMoney(order: $order, amount: $editOrderSummary['order_amount']),
         ]);
     }
 
 
     public function generateEditOrderByProductList(Request $request): JsonResponse
     {
-        $order = $this->orderRepo->getFirstWhere(params: ['id' => $request['order_id']], relations: [
+        $order = $this->orderOrFail($request['order_id'], relations: [
             'details.productAllStatus', 'verificationImages', 'shipping', 'seller.shop', 'offlinePayments', 'deliveryMan'
         ]);
 

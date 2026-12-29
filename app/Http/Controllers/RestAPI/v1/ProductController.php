@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\RestAPI\v1;
 
+use App\Enums\PagedList;
 use App\Contracts\Repositories\AuthorRepositoryInterface;
 use App\Contracts\Repositories\CategoryRepositoryInterface;
 use App\Contracts\Repositories\PublishingHouseRepositoryInterface;
@@ -9,6 +10,8 @@ use App\Contracts\Repositories\RestockProductCustomerRepositoryInterface;
 use App\Contracts\Repositories\RestockProductRepositoryInterface;
 use App\Http\Controllers\Controller;
 use App\Services\DeveloperPortal\ApiDoc;
+use App\Services\Theme\ContentSource;
+use App\Services\Theme\SectionDataResolver;
 use App\Services\Theme\SectionRegistry;
 use App\Http\Requests\API\v1\DeliveryManReviewSubmitRequest;
 use App\Models\Author;
@@ -24,14 +27,19 @@ use App\Models\Review;
 use App\Models\ShippingMethod;
 use App\Models\Shop;
 use App\Models\StockClearanceProduct;
+use App\Services\Storefront\StorefrontCurrency;
 use App\Models\Wishlist;
+use App\Services\Catalogue\PriceAfterDiscount;
 use App\Services\ProductService;
+use App\Services\Retention\ReviewEligibilityService;
+use App\Services\Storefront\StorefrontContext;
 use App\Traits\CacheManagerTrait;
 use App\Traits\FileManagerTrait;
 use App\Utils\CategoryManager;
 use App\Utils\Helpers;
 use App\Utils\ImageManager;
 use App\Utils\ProductManager;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -52,6 +60,7 @@ class ProductController extends Controller
         private readonly RestockProductCustomerRepositoryInterface $restockProductCustomerRepo,
         private readonly RestockProductRepositoryInterface         $restockProductRepo,
         private readonly CategoryRepositoryInterface               $categoryRepo,
+        private readonly ReviewEligibilityService                  $reviewEligibility,
     )
     {
     }
@@ -275,10 +284,10 @@ class ProductController extends Controller
             })
             ->when($request->has('sort_by') && !empty($request->sort_by), function ($query) use ($request) {
                     return $query->when($request['sort_by'] == 'low-high', function ($query) {
-                        return $query->orderBy('unit_price', 'ASC');
+                        return PriceAfterDiscount::sort(products: $query, direction: 'asc');
                     })
                     ->when($request['sort_by'] == 'high-low', function ($query) {
-                        return $query->orderBy('unit_price', 'DESC');
+                        return PriceAfterDiscount::sort(products: $query, direction: 'desc');
                     })
                     ->when($request['sort_by'] == 'a-z', function ($query) {
                         return $query->orderBy('name', 'ASC');
@@ -299,9 +308,9 @@ class ProductController extends Controller
             });
 
         if (request('offer_type') == 'clearance_sale') {
-            $products = ProductManager::getPriorityWiseClearanceSaleProductsQuery(query: $products, dataLimit: $request['limit'], offset: $request['offset']);
+            $products = ProductManager::getPriorityWiseClearanceSaleProductsQuery(query: $products, dataLimit: PagedList::sizeOrTheShopsDefault($request['limit']), offset: PagedList::pageCountedFromOne($request['offset']));
         } else {
-            $products = ProductManager::getPriorityWiseSearchedProductQuery(query: $products, keyword: implode(' ', $search), dataLimit: $request['limit'], offset: $request['offset'], type: 'searched');
+            $products = ProductManager::getPriorityWiseSearchedProductQuery(query: $products, keyword: implode(' ', $search), dataLimit: PagedList::sizeOrTheShopsDefault($request['limit']), offset: PagedList::pageCountedFromOne($request['offset']), type: 'searched');
         }
 
         return response()->json([
@@ -311,7 +320,10 @@ class ProductController extends Controller
             'min_price' => $products->min('unit_price'),
             'max_price' => $products->max('unit_price'),
             'products' => count($products) > 0 ? Helpers::product_data_formatting($products->items(), true) : [],
-        ]);
+        ]
+            // The bounds above are read from this storefront's own catalogue, so they are in this storefront's money; this says which,
+            // and with how many decimals. Absent unless a storefront trades in its own currency (GCC-05).
+            + app(StorefrontCurrency::class)->apiMoney());
     }
 
     public function get_suggestion_product(Request $request): JsonResponse
@@ -347,7 +359,7 @@ class ProductController extends Controller
     {
         $user = Helpers::getCustomerInformation($request);
 
-        $product = Product::active()->with(['reviews.customer', 'seller.shop', 'tags', 'digitalVariation', 'clearanceSale' => function ($query) {
+        $product = Product::active()->with(['reviews.customer:id,name,f_name,l_name,image', 'seller.shop', 'tags', 'digitalVariation', 'clearanceSale' => function ($query) {
                 return $query->active();
             }])
             ->withCount(['wishList' => function ($query) use ($user) {
@@ -382,6 +394,14 @@ class ProductController extends Controller
                 $product['restock_requested_list'] = [];
                 $product['is_restock_requested'] = 0;
             }
+
+            // The money this storefront states for the product: the same number and the same currency the product page prints and its
+            // JSON-LD offer carries, because all three read one service. Absent unless a storefront trades in its own currency (GCC-05).
+            $storefrontMoney = app(StorefrontCurrency::class)->apiMoney(amount: $product['unit_price']);
+
+            if ($storefrontMoney !== []) {
+                $product['storefront_money'] = $storefrontMoney['storefront_money'];
+            }
         }
         return response()->json($product, 200);
     }
@@ -400,7 +420,7 @@ class ProductController extends Controller
 
     public function get_home_categories(Request $request)
     {
-        $cacheKey = 'cache_home_categories_api_list' . (str_replace(' ', '_', strtolower(app()->getLocale())));
+        $cacheKey = StorefrontContext::current()->scopedCacheKey('cache_home_categories_api_list' . (str_replace(' ', '_', strtolower(app()->getLocale()))));
         $cacheKeys = Cache::get(CACHE_HOME_CATEGORIES_API_LIST, []);
         if (!in_array($cacheKey, $cacheKeys)) {
             $cacheKeys[] = $cacheKey;
@@ -425,7 +445,7 @@ class ProductController extends Controller
 
     public function get_related_products(Request $request, $slug)
     {
-        $product = Product::where('slug', $slug)->first();
+        $product = Product::active()->where('slug', $slug)->first();
         if ($product) {
             $products = ProductManager::get_related_products($product->id, $request);
             $products = Helpers::product_data_formatting($products, true);
@@ -438,7 +458,7 @@ class ProductController extends Controller
 
     public function get_product_reviews(Request $request, $slug)
     {
-        $product = Product::withCount('reviews')->where('slug', $slug)->first();
+        $product = Product::active()->withCount('reviews')->where('slug', $slug)->first();
         if (!$product) {
             return response()->json([
                 'errors' => ['code' => 'product-001', 'message' => translate('product_not_found')]
@@ -446,7 +466,7 @@ class ProductController extends Controller
         }
 
         $averageRating = count($product->rating) > 0 ? number_format($product->rating[0]->average, 2, '.', ' ') : 0;
-        $reviews = Review::with(['customer', 'product', 'reply'])->where(['product_id' => $product['id']])
+        $reviews = Review::with(['customer:id,f_name,l_name,image', 'reply'])->where(['product_id' => $product['id']])
             ->latest('updated_at')
             ->paginate(($request['limit'] ?? 10), ['*'], 'page', ($request['offset'] ?? 1));
 
@@ -468,7 +488,7 @@ class ProductController extends Controller
     public function getProductReviewByOrder(Request $request, $productId, $orderId): JsonResponse
     {
         $user = $request->user();
-        $reviews = Review::with('reply')->where(['product_id' => $productId, 'customer_id' => $user->id])->whereNull('delivery_man_id')->get();
+        $reviews = Review::with('reply')->writtenBy(customerId: $user->id)->where('product_id', $productId)->whereNull('delivery_man_id')->get();
         $reviewData = null;
         foreach ($reviews as $review) {
             if ($review->order_id == $orderId) {
@@ -485,9 +505,9 @@ class ProductController extends Controller
     public function deleteReviewImage(Request $request): JsonResponse
     {
         // Ownership scope: a customer may only edit their OWN review's images (route is auth:api).
-        $review = Review::where('id', $request['id'])->where('customer_id', auth('api')->id())->first();
+        $review = Review::writtenBy(customerId: auth('api')->id())->where('id', $request['id'])->first();
         if (!$review) {
-            return response()->json(['message' => translate('access_denied')], 403);
+            return response()->json(['message' => translate('access_Denied')], 403);
         }
 
         $array = [];
@@ -508,7 +528,7 @@ class ProductController extends Controller
     public function get_product_rating($id):JsonResponse
     {
         try {
-            $product = Product::find($id);
+            $product = Product::active()->find($id);
             $overallRating = getOverallRating($product?->reviews);
             return response()->json(floatval($overallRating[0]), 200);
         } catch (\Exception $e) {
@@ -519,7 +539,7 @@ class ProductController extends Controller
     public function counter($slug)
     {
         try {
-            $product = Product::where('slug', $slug)->first();
+            $product = Product::active()->where('slug', $slug)->first();
             $countOrder = OrderDetail::where('product_id', $product->id)->count();
             $countWishlist = Wishlist::where('product_id', $product->id)->count();
             return response()->json(['order_count' => $countOrder, 'wishlist_count' => $countWishlist], 200);
@@ -530,7 +550,7 @@ class ProductController extends Controller
 
     public function socialShareLink($product_id): JsonResponse
     {
-        $product = Product::where('slug', $product_id)->first();
+        $product = Product::active()->where('slug', $product_id)->first();
         try {
             $link = route('product', $product->slug);
             return response()->json($link, 200);
@@ -575,7 +595,7 @@ class ProductController extends Controller
         }
 
 
-        $reviewData = Review::where([
+        $reviewData = Review::withoutGlobalScope('active')->where([
             'delivery_man_id' => null,
             'customer_id' => $request->user()->id,
             'product_id' => $request['product_id'],
@@ -591,22 +611,16 @@ class ProductController extends Controller
             ]);
         } else {
             $reviewArray = [
+                'id' => Review::freeIdOf(orderId: $request['order_id']),
                 'customer_id' => $request->user()->id,
                 'order_id' => $request['order_id'],
                 'product_id' => $request['product_id'],
                 'comment' => $request['comment'],
                 'rating' => $request['rating'],
                 'attachment' => $image_array,
+                'status' => 1,
             ];
 
-
-            $oldReview = Review::where(['order_id' => $request['order_id']])->get();
-            if (count($oldReview) > 0) {
-                $review_id = $oldReview[0]['order_id'] . (count($oldReview) + 1);
-            } else {
-                $review_id = $request['order_id'] . '1';
-            }
-            $reviewArray['id'] = $review_id;
             Review::create($reviewArray);
         }
 
@@ -629,7 +643,7 @@ class ProductController extends Controller
         // Review::find($request['id']) was unscoped, so any authenticated customer could rewrite
         // any review in the store — comment, rating and attachments — by sending its id. A missing
         // row also fataled the request on the first property assignment below.
-        $review = Review::where(['id' => $request['id'], 'customer_id' => $request->user()->id])->first();
+        $review = Review::writtenBy(customerId: $request->user()->id)->where('id', $request['id'])->first();
         if (!$review) {
             return response()->json(['message' => translate('you_can_only_edit_your_own_review')], 403);
         }
@@ -664,11 +678,10 @@ class ProductController extends Controller
 
     public function submit_deliveryman_review(DeliveryManReviewSubmitRequest $request)
     {
-
-        $order = Order::where([
-            'id' => $request->order_id,
-            'customer_id' => $request->user()->id,
-            'payment_status' => 'paid'])->first();
+        // THEIR OWN paid order (A2-10): the fourth screen that rates a courier, asked the same way as the three in ReviewController. Read
+        // by `customer_id` alone, a GUEST's paid order of the same id answered as this customer's -- `guest_users` counts from 1 as the
+        // customers do -- so whoever held that id could rate the courier who had delivered a stranger's order, and the rating carried it.
+        $order = $this->reviewEligibility->customersPaidOrder(customerId: $request->user()->id, orderId: $request->order_id);
 
         if (!isset($order->delivery_man_id)) {
             return response()->json(['message' => translate('invalid_review')], 403);
@@ -771,7 +784,9 @@ class ProductController extends Controller
         $offset = (int)($request['offset'] ?? 1);
 
         if ($user != 'offline') {
-            $orders = $this->order->where(['customer_id' => $user->id])->with(['details'])->get();
+            // Their OWN orders (A2-10): by `customer_id` alone this read a guest's basket of the same id, so the categories a stranger
+            // had bought from steered what this customer was recommended.
+            $orders = $this->order->ownedByCustomer(customerId: $user->id)->with(['details'])->get();
 
             if ($orders) {
                 $orders = $orders?->map(function ($order) {
@@ -875,30 +890,23 @@ class ProductController extends Controller
 
     public function getDigitalProductsAuthorList(Request $request): JsonResponse
     {
-        $shop = Shop::where('slug', $request['slug'])->first();
-        $productIds = Product::active()
-            ->when($shop && $shop['author_type'] == 'admin', function ($query) {
-                return $query->where(['added_by' => 'admin']);
-            })
-            ->when($shop && $shop['author_type'] != 'admin', function ($query) use ($request, $shop) {
-                return $query->where(['added_by' => 'seller', 'user_id' => $shop['seller_id']]);
-            })->pluck('id')->toArray();
-        $authors = ProductManager::getProductAuthorList(productIds: $productIds);
-        return response()->json($authors->values());
+        return response()->json(ProductManager::getProductAuthorList(productIds: $this->productsOfTheShopAskedFor(request: $request))->values());
     }
 
     public function getDigitalPublishingHouseList(Request $request): JsonResponse
     {
+        return response()->json(ProductManager::getPublishingHouseList(productIds: $this->productsOfTheShopAskedFor(request: $request))->values());
+    }
+
+    /** @return list<int> what the named shop sells, or everything on sale where none is named */
+    private function productsOfTheShopAskedFor(Request $request): array
+    {
         $shop = Shop::where('slug', $request['slug'])->first();
-        $productIds = Product::active()
-            ->when($shop && $shop['author_type'] == 'admin', function ($query) {
-                return $query->where(['added_by' => 'admin']);
-            })
-            ->when($shop && $shop['author_type'] != 'admin', function ($query) use ($request, $shop) {
-                return $query->where(['added_by' => 'seller', 'user_id' => $shop['seller_id']]);
-            })->pluck('id')->toArray();
-        $publishingHouseList = ProductManager::getPublishingHouseList(productIds: $productIds);
-        return response()->json($publishingHouseList->values());
+
+        return Product::active()
+            ->when($shop && $shop['author_type'] == 'admin', fn ($query) => $query->where(['added_by' => 'admin']))
+            ->when($shop && $shop['author_type'] != 'admin', fn ($query) => $query->where(['added_by' => 'seller', 'user_id' => $shop['seller_id']]))
+            ->pluck('id')->toArray();
     }
 
     #[ApiDoc(
@@ -935,7 +943,7 @@ class ProductController extends Controller
         // order, and a hand-picked rail rendered in database order is not the rail the merchant
         // arranged — so the picked order is restored after the fetch.
         $products = Product::active()
-            ->with(['brand:id,name,slug', 'clearanceSale' => function ($query) {
+            ->with(['brand:id,name,slug', 'category:id,name', 'rating', 'clearanceSale' => function ($query) {
                 return $query->active();
             }])
             ->withCount(['reviews', 'wishList' => function ($query) use ($user) {
@@ -950,6 +958,35 @@ class ProductController extends Controller
             'total_size' => $products->count(),
             'products' => Helpers::product_data_formatting($products, true),
         ], 200);
+    }
+
+    #[ApiDoc(
+        summary: 'A shelf of the theme, holding what the website shows on it and in the same order',
+        description: 'The endpoint behind a theme section whose products are chosen by a rule. `source` is one of `featured`, `best_selling`, `trending`, `new_arrival`, `top_rated`, '
+            . '`category` and `brand`, the last two with a `source_id`, or a promotion: `flash_deal` with the id of the deal, `featured_deal` or `clearance_sale`. `limit` is bounded at 24. The whole shelf is one answer, so there is no second page.',
+        audience: ApiDoc::CUSTOMER_APP,
+        visibility: ApiDoc::PARTNER_VISIBLE,
+        stability: ApiDoc::STABLE,
+        since: 'v1',
+    )]
+    public function getThemeShelfProducts(Request $request, SectionDataResolver $resolver): JsonResponse
+    {
+        $user = Helpers::getCustomerInformation($request);
+        $source = ContentSource::fromSettings($request->only(['source', 'source_id', 'limit']));
+        $products = in_array($request->input('source'), SectionDataResolver::PROMOTIONS, true)
+            ? $resolver->productsOfPromotion(promotion: $request->input('source'), dealId: (int) $source->id, limit: $source->limit)
+            : $resolver->productsFrom($source);
+
+        if ($products->isNotEmpty()) {
+            $products->load(['brand:id,name,slug', 'category:id,name', 'rating', 'clearanceSale' => fn ($query) => $query->active()]);
+            $products->loadAvg('reviews', 'rating');
+            $products->loadCount(['reviews', 'wishList' => fn ($query) => $query->where('customer_id', $user != 'offline' ? $user->id : '0')]);
+        }
+
+        return response()->json([
+            'total_size' => $products->count(),
+            'products' => $products->isNotEmpty() ? Helpers::product_data_formatting($products, true) : [],
+        ]);
     }
 
     /**
@@ -968,11 +1005,10 @@ class ProductController extends Controller
             (int) ($request['limit'] ?? 10) ?: 10,
         );
 
-        // The same rating surface every sibling list carries, loaded in one query — a collection
-        // card must not render starless beside a best-sellers card that has its stars.
-        if ($products->isNotEmpty()) {
-            $products->loadCount('reviews');
-        }
+        // The same rating surface every sibling list carries — a collection card must not render
+        // starless beside a best-sellers card that has its stars. Pins and boosts come back in a
+        // plain collection, which cannot load anything.
+        EloquentCollection::make($products)->loadAvg('reviews', 'rating')->loadCount('reviews')->load('rating');
 
         // The whole composed list in one answer, never a page of one: pins are woven by
         // position, and slicing the weave would move them. total_size IS the total, and the
@@ -1002,7 +1038,7 @@ class ProductController extends Controller
             return $query->active();
         }])->withCount('reviews');
 
-        $products = ProductManager::getPriorityWiseClearanceSaleProductsQuery(query: $basedQuery, dataLimit: (int)($request['limit'] ?? 10));
+        $products = ProductManager::getPriorityWiseClearanceSaleProductsQuery(query: $basedQuery, dataLimit: (int)($request['limit'] ?? 10), offset: (int)($request['offset'] ?? 1));
 
         return response()->json([
             'total_size' => $products->total(),

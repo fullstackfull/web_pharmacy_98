@@ -3,21 +3,36 @@
 namespace App\Http\Controllers\Web;
 
 use App\Contracts\Repositories\BusinessSettingRepositoryInterface;
+use App\Enums\PagedList;
+use App\Services\Loyalty\TheOrdersLoyaltyReward;
+use App\Enums\Wallet\MarketBalanceKind;
+use App\Services\Refund\RefundClaims;
+use App\Services\Wallet\MarketBalanceReader;
+use App\Services\Loyalty\WhenARefundWouldTakePointsBelowZero;
+use App\Services\Marketing\MarketingConsentChoice;
 use App\Contracts\Repositories\OrderDetailsRewardsRepositoryInterface;
 use App\Contracts\Repositories\OrderStatusHistoryRepositoryInterface;
 use App\Contracts\Repositories\RestockProductRepositoryInterface;
 use App\Contracts\Repositories\RestockProductCustomerRepositoryInterface;
 use App\Contracts\Repositories\RobotsMetaContentRepositoryInterface;
-use App\Enums\WebConfigKey;
 use App\Events\RefundEvent;
 use App\Http\Requests\Web\CustomerProfileUpdateRequest;
-use App\Models\OfflinePaymentMethod;
 use App\Models\OrderEditHistory;
 use App\Models\OrderStatusHistory;
 use App\Models\SupportTicketConv;
+use App\Services\Address\AddressSchema;
+use App\Services\Address\StorefrontAddressService;
+use App\Services\CustomerAccountDeletionGuardService;
+use App\Services\CustomerAccountDeletionService;
+use App\Services\Fulfillment\Support\SaudiPhone;
 use App\Services\OrderStatusHistoryService;
+use App\Services\Referral\WhatAnInvitationPromises;
+use App\Services\Storefront\OrderMarketReading;
+use App\Services\Storefront\OrderOnItsRoad;
+use App\Services\Storefront\StorefrontPaymentMethods;
 use App\Traits\PdfGenerator;
 use App\Http\Controllers\Controller;
+use App\Services\Payments\OfferedOfflinePaymentMethod;
 use App\Models\Coupon;
 use App\Models\DeliveryMan;
 use App\Models\DeliveryZipCode;
@@ -28,7 +43,6 @@ use App\Models\ProductCompare;
 use App\Models\RefundRequest;
 use App\Models\Review;
 use App\Models\Seller;
-use App\Models\ShippingAddress;
 use App\Models\SupportTicket;
 use App\Models\Wishlist;
 use App\Traits\CommonTrait;
@@ -36,6 +50,7 @@ use App\Models\User;
 use App\Utils\CustomerManager;
 use App\Utils\Helpers;
 use App\Utils\ImageManager;
+use App\Services\Storefront\RefundOrderMoney;
 use App\Utils\OrderManager;
 use Brian2694\Toastr\Facades\Toastr;
 use Carbon\Carbon;
@@ -46,10 +61,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Auction\app\Services\AuctionAccountDeletionGuardService;
 use function App\Utils\payment_gateways;
+use App\Services\Storefront\StorefrontCurrency;
 
 class UserProfileController extends Controller
 {
     use CommonTrait, PdfGenerator;
+
+    public const VERIFIED_TRACKING_ORDER_SESSION_KEY = 'verified_tracking_order_id';
 
     public function __construct(
         private Order                                              $order,
@@ -66,9 +84,23 @@ class UserProfileController extends Controller
         private readonly OrderDetailsRewardsRepositoryInterface    $orderDetailsRewardsRepo,
         private readonly OrderStatusHistoryRepositoryInterface     $orderStatusHistoryRepo,
         private readonly OrderStatusHistoryService                 $orderStatusHistoryService,
+        private readonly StorefrontAddressService                  $storefrontAddresses,
+        private readonly StorefrontPaymentMethods                  $storefrontPaymentMethods,
+        private readonly CustomerAccountDeletionGuardService       $accountDeletionGuard,
+        private readonly CustomerAccountDeletionService            $customerAccountDeletionService,
+        private readonly OrderMarketReading                        $orderMarketReading,
     )
     {
+        // The address book is the signed-in customer's: nobody else can add, open, change or remove an address.
+        $this->middleware('customer')->only(['address_store', 'address_edit', 'address_update', 'address_delete']);
+    }
 
+    /** The way into the account: who this is, what is on its way to him, and every room of it. */
+    public function accountHall(): View
+    {
+        $ordersOfTheCustomer = $this->order->where(['customer_id' => auth('customer')->id(), 'is_guest' => '0']);
+
+        return view(VIEW_FILE_NAMES['account_hall'], ['orderOnItsWay' => OrderOnItsRoad::nearestToTheDoor(orders: $ordersOfTheCustomer)]);
     }
 
     public function user_account(Request $request)
@@ -94,6 +126,10 @@ class UserProfileController extends Controller
             'password' => strlen($request['password']) > 5 ? bcrypt($request['password']) : auth('customer')->user()->password,
         ]);
 
+        // The answers to the marketing boxes of the account page, a yes or a no per channel (A2-13). It writes nothing while
+        // `marketing.consent.ask_on_the_forms` is off, which is how it ships.
+        app(MarketingConsentChoice::class)->recordOnTheAccountPage(customerId: (int) $user['id'], input: $request->all(), drewTheSentence: true);
+
         Toastr::info(translate('updated_successfully'));
         return redirect()->back();
     }
@@ -116,9 +152,7 @@ class UserProfileController extends Controller
         if (auth('customer')->id() == $id) {
             $user = User::find($id);
 
-            $ongoing = ['out_for_delivery', 'processing', 'confirmed', 'pending'];
-            $order = Order::where('customer_id', $user->id)->whereIn('order_status', $ongoing)->count();
-            if ($order > 0) {
+            if (Order::onItsWayForCustomer($user->id)->exists()) {
                 Toastr::warning(translate('you_can_not_delete_account_due_ongoing_order'));
                 return redirect()->back();
             }
@@ -131,17 +165,23 @@ class UserProfileController extends Controller
                 }
             }
 
+            $moneyBlocker = $this->accountDeletionGuard->blockingReason(customer: $user);
+            if ($moneyBlocker !== null) {
+                Toastr::warning(translate($moneyBlocker));
+                return redirect()->back();
+            }
+
             auth()->guard('customer')->logout();
 
             ImageManager::delete('/profile/' . $user['image']);
             session()->forget('wish_list');
 
-            $user->delete();
+            $this->customerAccountDeletionService->closeAccount(customer: $user);
             Toastr::info(translate('Your_account_deleted_successfully!!'));
             return redirect()->route('home');
         }
 
-        Toastr::warning(translate('access_denied') . '!!');
+        Toastr::warning(translate('access_Denied') . '!!');
         return back();
     }
 
@@ -161,8 +201,10 @@ class UserProfileController extends Controller
         }
 
         if (auth('customer')->check()) {
-            $shippingAddresses = ShippingAddress::where('customer_id', auth('customer')->id())->latest()->get();
-            return view('web-views.users-profile.account-address', compact('shippingAddresses', 'country_restrict_status', 'zip_restrict_status', 'countries', 'zip_codes', 'countriesName', 'countriesCode'));
+            $shippingAddresses = $this->storefrontAddresses->addressBook();
+            $unified_address = AddressSchema::enabled();
+            $incomplete_address_ids = $this->storefrontAddresses->incompleteAddressIds($shippingAddresses);
+            return view('web-views.users-profile.account-address', compact('shippingAddresses', 'country_restrict_status', 'zip_restrict_status', 'countries', 'zip_codes', 'countriesName', 'countriesCode', 'unified_address', 'incomplete_address_ids'));
         } else {
             return redirect()->route('home');
         }
@@ -170,60 +212,12 @@ class UserProfileController extends Controller
 
     public function address_store(Request $request): RedirectResponse
     {
-        $request->validate([
-            'name' => 'required',
-            'phone' => 'required|max:20',
-            'city' => 'required',
-            // Required only when deliveries are limited to an allow-list of postcodes; markets
-            // without postcodes should never be blocked by an empty field.
-            'zip' => getWebConfig(name: 'delivery_zip_code_area_restriction') ? 'required' : 'nullable',
-            'country' => 'required',
-            'address' => 'required',
-        ]);
-
-        $numericPhoneValue = preg_replace('/[^0-9]/', '', $request['phone']);
-        $numericLength = strlen($numericPhoneValue);
-        if ($numericLength < 4 || $numericLength > 20) {
-            $request->validate([
-                'phone' => 'min:5|max:20',
-            ], [
-                'phone.min' => translate('The_phone_number_must_be_at_least_4_characters'),
-                'phone.max' => translate('The_phone_number_may_not_be_greater_than_20_characters'),
-            ]);
+        if ($refusal = $this->addressFormRefusal($request)) {
+            Toastr::error($refusal);
+            return back()->withInput();
         }
 
-        $country_restrict_status = getWebConfig(name: 'delivery_country_restriction');
-        $zip_restrict_status = getWebConfig(name: 'delivery_zip_code_area_restriction');
-
-        $country_exist = self::delivery_country_exist_check($request->country);
-        $zipcode_exist = self::delivery_zipcode_exist_check($request->zip);
-
-        if ($country_restrict_status && !$country_exist) {
-            Toastr::error(translate('Delivery_unavailable_in_this_country!'));
-            return back();
-        }
-
-        if ($zip_restrict_status && !$zipcode_exist) {
-            Toastr::error(translate('Delivery_unavailable_in_this_zip_code_area!'));
-            return back();
-        }
-
-        $address = [
-            'customer_id' => auth('customer')->check() ? auth('customer')->id() : null,
-            'contact_person_name' => $request['name'],
-            'address_type' => Str::lower($request['address_type'] ?? ''),
-            'address' => $request['address'],
-            'city' => $request['city'],
-            'zip' => $request['zip'],
-            'country' => $request['country'],
-            'phone' => $request['phone'],
-            'is_billing' => $request['is_billing'],
-            'latitude' => $request['latitude'],
-            'longitude' => $request['longitude'],
-            'created_at' => now(),
-            'updated_at' => now(),
-        ];
-        DB::table('shipping_addresses')->insert($address);
+        $this->storefrontAddresses->addToAddressBook(attributes: $this->addressAttributes($request), input: $this->structuredAddressInput($request));
 
         Toastr::success(translate('address_added_successfully!'));
 
@@ -232,7 +226,7 @@ class UserProfileController extends Controller
 
     public function address_edit(Request $request, $id)
     {
-        $shippingAddress = ShippingAddress::where('customer_id', auth('customer')->id())->find($id);
+        $shippingAddress = $this->storefrontAddresses->findInAddressBook($id);
         $country_restrict_status = getWebConfig(name: 'delivery_country_restriction');
         $zip_restrict_status = getWebConfig(name: 'delivery_zip_code_area_restriction');
 
@@ -247,19 +241,54 @@ class UserProfileController extends Controller
         }
 
         if (isset($shippingAddress)) {
-            return view(VIEW_FILE_NAMES['account_address_edit'], compact('shippingAddress', 'country_restrict_status', 'zip_restrict_status', 'delivery_countries', 'delivery_zipcodes', 'countriesName', 'countriesCode'));
+            $unified_address = AddressSchema::enabled();
+            $needs_completion = $this->storefrontAddresses->needsCompletion($shippingAddress);
+            return view(VIEW_FILE_NAMES['account_address_edit'], compact('shippingAddress', 'country_restrict_status', 'zip_restrict_status', 'delivery_countries', 'delivery_zipcodes', 'countriesName', 'countriesCode', 'unified_address', 'needs_completion'));
         } else {
-            Toastr::warning(translate('access_denied'));
+            Toastr::warning(translate('access_Denied'));
             return back();
         }
     }
 
     public function address_update(Request $request): RedirectResponse
     {
+        if ($refusal = $this->addressFormRefusal($request)) {
+            Toastr::error($refusal);
+            return back()->withInput();
+        }
+
+        $address = $this->storefrontAddresses->findInAddressBook($request->id);
+        if ($address === null) {
+            Toastr::error(translate('address_not_found!'));
+            return redirect()->route('account-address');
+        }
+
+        $this->storefrontAddresses->amendInAddressBook(address: $address, attributes: $this->addressAttributes($request), input: $this->structuredAddressInput($request));
+
+        Toastr::success(translate('address_updated_successfully!'));
+
+        return redirect()->route('account-address');
+    }
+
+    public function address_delete(Request $request)
+    {
+        $this->storefrontAddresses->removeFromAddressBook(addressId: $request->id);
+        Toastr::success(translate('address_Delete_Successfully'));
+
+        return redirect()->back();
+    }
+
+    /**
+     * Checks the address form the way the page always has and says why it was refused, or null when it may go on. A Saudi address
+     * gives its place as region, city and National Address, so the free-text city is only asked of an address that picked none from a list; the
+     * structured fields themselves are checked when the address is saved.
+     */
+    private function addressFormRefusal(Request $request): ?string
+    {
         $request->validate([
             'name' => 'required',
             'phone' => 'required|max:20',
-            'city' => 'required',
+            'city' => $this->storefrontAddresses->takesItsCityFromTheList(country: $request['country'], cityId: $request['city_id']) ? 'nullable' : 'required',
             // Required only when deliveries are limited to an allow-list of postcodes; markets
             // without postcodes should never be blocked by an empty field.
             'zip' => getWebConfig(name: 'delivery_zip_code_area_restriction') ? 'required' : 'nullable',
@@ -278,66 +307,37 @@ class UserProfileController extends Controller
             ]);
         }
 
-        $country_restrict_status = getWebConfig(name: 'delivery_country_restriction');
-        $zip_restrict_status = getWebConfig(name: 'delivery_zip_code_area_restriction');
-
-        $country_exist = self::delivery_country_exist_check($request->country);
-        $zipcode_exist = self::delivery_zipcode_exist_check($request->zip);
-
-        if ($country_restrict_status && !$country_exist) {
-            Toastr::error(translate('Delivery_unavailable_in_this_country!'));
-            return back();
+        if (getWebConfig(name: 'delivery_country_restriction') && !self::delivery_country_exist_check($request->country)) {
+            return translate('Delivery_unavailable_in_this_country!');
         }
 
-        if ($zip_restrict_status && !$zipcode_exist) {
-            Toastr::error(translate('Delivery_unavailable_in_this_zip_code_area!'));
-            return back();
+        if (getWebConfig(name: 'delivery_zip_code_area_restriction') && !self::delivery_zipcode_exist_check($request->zip)) {
+            return translate('Delivery_unavailable_in_this_zip_code_area!');
         }
 
-        $updateAddress = [
-            'contact_person_name' => $request->name,
-            'address_type' => Str::lower($request['address_type'] ?? ''),
-            'address' => $request->address,
-            'city' => $request->city,
-            'zip' => $request->zip,
-            'country' => $request->country,
-            'phone' => $request->phone,
-            'is_billing' => $request->is_billing,
-            'latitude' => $request->latitude,
-            'longitude' => $request->longitude,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ];
-        if (auth('customer')->check()) {
-            // Scope to the owner: without customer_id any logged-in customer could rewrite another
-            // customer's saved address (e.g. redirect their deliveries) by passing its id.
-            $updated = ShippingAddress::where('id', $request->id)
-                ->where('customer_id', auth('customer')->id())
-                ->update($updateAddress);
-            if ($updated) {
-                Toastr::success(translate('address_updated_successfully!'));
-            } else {
-                Toastr::error(translate('address_not_found!'));
-            }
-        } else {
-            Toastr::error(translate('Insufficient_permission!'));
-        }
-        return redirect()->route('account-address');
+        return null;
     }
 
-    public function address_delete(Request $request)
+    /** @return array<string, mixed> the old columns of the form; `zip` only when the form had the field, so an address without one keeps its postal code */
+    private function addressAttributes(Request $request): array
     {
-        if (auth('customer')->check()) {
-            // Scope to the owner: destroy() by raw id let any logged-in customer delete another
-            // customer's saved address.
-            ShippingAddress::where('id', $request->id)
-                ->where('customer_id', auth('customer')->id())
-                ->delete();
-            Toastr::success(translate('address_Delete_Successfully'));
-            return redirect()->back();
-        } else {
-            return redirect()->back();
-        }
+        return [
+            'contact_person_name' => $request['name'],
+            'address_type' => Str::lower($request['address_type'] ?? ''),
+            'address' => $request['address'],
+            'city' => $request['city'],
+            'country' => $request['country'],
+            'phone' => $request['phone'],
+            'is_billing' => $request['is_billing'],
+            'latitude' => $request['latitude'],
+            'longitude' => $request['longitude'],
+        ] + $request->only('zip');
+    }
+
+    /** @return array<string, mixed> */
+    private function structuredAddressInput(Request $request): array
+    {
+        return $request->only(['country', 'phone', 'zip', 'region_id', 'city_id', 'district', 'national_address']);
     }
 
     public function account_payment()
@@ -355,31 +355,43 @@ class UserProfileController extends Controller
     {
         $order_by = $request->order_by ?? 'desc';
         $paymentGatewayList = payment_gateways();
-        $offlinePaymentMethods = OfflinePaymentMethod::where('status', 1)->get();
+        $offlinePaymentMethods = app(OfferedOfflinePaymentMethod::class)->listForCustomers()->get();
         $offlinePaymentStatus = getWebConfig(name: 'offline_payment');
         $cashOnDeliveryStatus = getWebConfig(name: 'cash_on_delivery');
-        $orders = $this->order->with('orderEditHistory', 'details', 'seller.shop')
+        $pickedMarket = $request['storefront'];
+        $ordersOfTheCustomer = $this->order->with('orderEditHistory', 'latestEditHistory', 'details.productAllStatus', 'seller.shop')
             ->withSum('orderDetails', 'qty')
             ->where(['customer_id' => auth('customer')->id(), 'is_guest' => '0'])
-            ->orderBy('id', $order_by)
-            ->paginate(10)->appends($request->all());
+            ->when($pickedMarket, fn ($query) => $this->orderMarketReading->narrowToPickedMarket($query, $pickedMarket));
+        $orders = (clone $ordersOfTheCustomer)->orderBy('id', $order_by)->paginate(10)->appends($request->all());
+        $this->orderMarketReading->nameOn($orders);
+        // The order that is nearest to the door leads the first page, however far back in the list it stands.
+        $orderOnItsWay = $orders->currentPage() === 1 ? OrderOnItsRoad::nearestToTheDoor(orders: clone $ordersOfTheCustomer) : null;
+        $this->orderMarketReading->nameOn(collect($orderOnItsWay ? [$orderOnItsWay] : []));
+        // Empty while storefronts are off and while the customer has bought in one market only, which is what leaves the page as it is today.
+        $marketsToOffer = $this->orderMarketReading->marketsOfCustomer(customerId: auth('customer')->id());
+
         return view(VIEW_FILE_NAMES['account_orders'], compact(
             'orders',
+            'orderOnItsWay',
             'order_by',
             'paymentGatewayList',
             'offlinePaymentMethods',
             'offlinePaymentStatus',
             'cashOnDeliveryStatus',
+            'marketsToOffer',
+            'pickedMarket',
         ));
     }
 
     public function account_order_details(Request $request): View|RedirectResponse
     {
         $availablePaymentMethod = [];
-        $order = $this->order->with(['deliveryManReview', 'customer', 'offlinePayments', 'details.productAllStatus', 'details.refundRequest'])->where(['id' => $request['id'], 'customer_id' => auth('customer')->id(), 'is_guest' => '0'])->first();
+        $order = $this->order->with(['deliveryManReview', 'customer', 'offlinePayments', 'details.productAllStatus', 'details.refundRequest'])
+            ->where('id', $request['id'])->ownedByCustomer(customerId: auth('customer')->id())->first();
 
         if ($order) {
-            $offlinePaymentMethods = OfflinePaymentMethod::where('status', 1)->get();
+            $offlinePaymentMethods = app(OfferedOfflinePaymentMethod::class)->listForCustomers()->get();
             $offlinePaymentStatus = getWebConfig(name: 'offline_payment');
             $paymentGatewayList = payment_gateways();
             $isPhysicalProduct = $order->details()->whereHas('product', fn($q) => $q->where('product_type', 'physical'))->exists();;
@@ -388,7 +400,7 @@ class UserProfileController extends Controller
             if ($cashOnDeliveryStatus && $cashOnDeliveryStatus['status'] && $isPhysicalProduct) {
                 $availablePaymentMethod = ['cash_on_delivery'];
             }
-            if (getWebConfig(name: 'digital_payment') && count(payment_gateways()) > 0) {
+            if (getWebConfig(name: 'digital_payment') && !$this->storefrontPaymentMethods->isSwitchedOff(method: StorefrontPaymentMethods::DIGITAL_PAYMENT) && count(payment_gateways()) > 0) {
                 $availablePaymentMethod = ['payment_gateways'];
             }
             if ($offlinePaymentStatus && $offlinePaymentStatus['status'] == 1 && count($offlinePaymentMethods) > 0) {
@@ -400,7 +412,7 @@ class UserProfileController extends Controller
             $order?->details?->map(function ($detail) use ($order) {
                 $order['total_qty'] += $detail->qty;
 
-                $reviews = Review::where(['product_id' => $detail['product_id'], 'customer_id' => auth('customer')->id()])->whereNull('delivery_man_id')->get();
+                $reviews = Review::writtenBy(customerId: auth('customer')->id())->where('product_id', $detail['product_id'])->whereNull('delivery_man_id')->get();
                 $reviewData = null;
                 foreach ($reviews as $review) {
                     if ($review->order_id == $detail->order_id) {
@@ -416,10 +428,10 @@ class UserProfileController extends Controller
                 'refund_day_limit' => getWebConfig(name: 'refund_day_limit'),
                 'current_date' => Carbon::now(),
                 'paymentGatewayList' => $paymentGatewayList,
-                'cashOnDeliveryStatus' => getWebConfig(name: 'cash_on_delivery')['status'],
+                'cashOnDeliveryStatus' => getWebConfig(name: 'cash_on_delivery')['status'] ?? 0,
                 'isPhysicalProduct' => $isPhysicalProduct,
                 'offlinePaymentStatus' => $offlinePaymentStatus,
-                'digitalPayment' => getWebConfig(name: 'digital_payment')['status'],
+                'digitalPayment' => getWebConfig(name: 'digital_payment')['status'] ?? 0,
                 'walletStatus' => getWebConfig(name: 'wallet_status'),
                 'offlinePaymentMethods' => $offlinePaymentMethods,
                 'availablePaymentMethod' => $availablePaymentMethod,
@@ -433,12 +445,14 @@ class UserProfileController extends Controller
     public function account_order_details_seller_info(Request $request)
     {
         $paymentGatewayList = payment_gateways();
-        $offlinePaymentMethods = OfflinePaymentMethod::where('status', 1)->get();
+        $offlinePaymentMethods = app(OfferedOfflinePaymentMethod::class)->listForCustomers()->get();
         $offlinePaymentStatus = getWebConfig(name: 'offline_payment');
         $cashOnDeliveryStatus = getWebConfig(name: 'cash_on_delivery');
 
-        // Ownership: scope to the customer's own order so one customer can't read another's order/seller panel.
-        $order = $this->order->with(['seller.shop'])->where('customer_id', auth('customer')->id())->find($request->id);
+        // Ownership: scope to the customer's own order so one customer can't read another's order/seller panel. Asked through the scope,
+        // because `customer_id` alone is half the question: a guest checkout files its order under an id from `guest_users`' own counter,
+        // so the same integer names a registered customer and a guest, and `is_guest = 0` is what tells the two apart.
+        $order = $this->order->with(['seller.shop'])->ownedByCustomer(customerId: auth('customer')->id())->find($request->id);
         if (!$order) {
             Toastr::warning(translate('invalid_order'));
             return redirect()->route('account-oder');
@@ -464,14 +478,15 @@ class UserProfileController extends Controller
     public function account_order_details_delivery_man_info(Request $request)
     {
         $paymentGatewayList = payment_gateways();
-        $offlinePaymentMethods = OfflinePaymentMethod::where('status', 1)->get();
+        $offlinePaymentMethods = app(OfferedOfflinePaymentMethod::class)->listForCustomers()->get();
         $offlinePaymentStatus = getWebConfig(name: 'offline_payment');
         $cashOnDeliveryStatus = getWebConfig(name: 'cash_on_delivery');
 
-        // Ownership: scope to the customer's own order so one customer can't read another's order details.
+        // Ownership: scope to the customer's own order so one customer can't read another's order details -- a guest's order included,
+        // which `customer_id` alone does not exclude.
         $order = $this->order->with(['verificationImages', 'details.product', 'deliveryMan.rating', 'deliveryManReview', 'deliveryMan' => function ($query) {
             return $query->withCount('review');
-        }])->where('customer_id', auth('customer')->id())->find($request->id);
+        }])->ownedByCustomer(customerId: auth('customer')->id())->find($request->id);
 
         if (!$order) {
             Toastr::warning(translate('invalid_order'));
@@ -495,7 +510,7 @@ class UserProfileController extends Controller
     public function getAccountOrderDetailsReviewsView(Request $request): View|RedirectResponse
     {
         $paymentGatewayList = payment_gateways();
-        $offlinePaymentMethods = OfflinePaymentMethod::where('status', 1)->get();
+        $offlinePaymentMethods = app(OfferedOfflinePaymentMethod::class)->listForCustomers()->get();
         $offlinePaymentStatus = getWebConfig(name: 'offline_payment');
         $cashOnDeliveryStatus = getWebConfig(name: 'cash_on_delivery');
 
@@ -506,7 +521,8 @@ class UserProfileController extends Controller
             $order?->details?->map(function ($detail) use ($order) {
                 $order['total_qty'] += $detail->qty;
                 $reviews = Review::with('reply')
-                    ->where(['product_id' => $detail['product_id'], 'customer_id' => auth('customer')->id()])
+                    ->writtenBy(customerId: auth('customer')->id())
+                    ->where('product_id', $detail['product_id'])
                     ->whereNull('delivery_man_id')->get();
                 $reviewData = null;
                 foreach ($reviews as $review) {
@@ -541,7 +557,7 @@ class UserProfileController extends Controller
     public function account_tickets()
     {
         if (auth('customer')->check()) {
-            $supportTickets = SupportTicket::where('customer_id', auth('customer')->id())->latest()->paginate(10);
+            $supportTickets = SupportTicket::with('conversations:id,support_ticket_id,admin_id')->where('customer_id', auth('customer')->id())->latest()->paginate(10);
             return view(VIEW_FILE_NAMES['account_tickets'], compact('supportTickets'));
         } else {
             return redirect()->route('home');
@@ -585,10 +601,13 @@ class UserProfileController extends Controller
             'priority' => $request['ticket_priority'],
             'description' => $request['ticket_description'],
             'attachment' => json_encode($images),
+            'status' => 'open',
             'created_at' => now(),
             'updated_at' => now(),
+            ...CustomerManager::marketOfANewTicket(),
         ];
         DB::table('support_tickets')->insert($ticket);
+        Toastr::success(translate('your_letter_is_with_us_we_answer_here'));
         return back();
     }
 
@@ -720,13 +739,20 @@ class UserProfileController extends Controller
     {
         if (auth('customer')->check()) {
             $paymentGatewayList = payment_gateways();
-            $offlinePaymentMethods = OfflinePaymentMethod::where('status', 1)->get();
+            $offlinePaymentMethods = app(OfferedOfflinePaymentMethod::class)->listForCustomers()->get();
             $offlinePaymentStatus = getWebConfig(name: 'offline_payment');
             $cashOnDeliveryStatus = getWebConfig(name: 'cash_on_delivery');
 
-            $orderDetails = Order::with('orderDetails')->where('id', $request['order_id'])->whereHas('details', function ($query) {
-                $query->where('customer_id', (auth('customer')->id()));
-            })->first();
+            // THEIR OWN order (A2-10), asked through `Order::ownedByCustomer()` as the two reads below it already are. This one asked
+            // `whereHas('details', ...->where('customer_id'))`, and `order_details` carries no `customer_id` column, so SQL resolved
+            // that name outwards to `orders.customer_id`: the guest-blind half of the question, under which a guest's order of the same
+            // id was tracked as this customer's. The lines are still required -- an order with nothing in it is not a parcel to track --
+            // which is all `whereHas('details')` can honestly say.
+            $orderDetails = Order::with('orderDetails')
+                ->where('id', $request['order_id'])
+                ->ownedByCustomer(customerId: auth('customer')->id())
+                ->whereHas('details')
+                ->first();
 
             if (!$orderDetails) {
                 Toastr::warning(translate('invalid_order'));
@@ -755,19 +781,8 @@ class UserProfileController extends Controller
 
     public function track_order_result(Request $request)
     {
-        $isOrderOnlyDigital = false;
         $user = auth('customer')->user();
         $user_phone = $request['phone_number'] ?? '';
-        $order_verification_status = getWebConfig(name: 'order_verification');
-        $cashOnDeliveryStatus = getWebConfig(name: 'cash_on_delivery');
-        $isPhysicalProduct = false;
-        $offlinePaymentStatus = getWebConfig(name: 'offline_payment');
-        $offlinePaymentMethods = OfflinePaymentMethod::where('status', 1)->get();
-        $paymentGatewayList = payment_gateways();
-        $availablePaymentMethod = [];
-        $walletStatus = getWebConfig(name: 'wallet_status');
-        $digitalPayment = getWebConfig(name: 'digital_payment')['status'];
-        $orderEditPaymentHistory = OrderEditHistory::where('order_id', $request['order_id'])->get();
 
         $orderExist = null;
         $order = Order::with('shippingAddress', 'billingAddress', 'details', 'latestEditHistory')
@@ -775,122 +790,118 @@ class UserProfileController extends Controller
             ->first();
 
         if (!isset($user)) {
-            $userInfo = User::where('phone', $request['phone_number'])->orWhere('phone', 'like', "%{$request['phone_number']}%")->first();
+            if (!is_string($request['phone_number'])) {
+                return redirect()->route('track-order.index', ['order_id' => $request['order_id']])->with('Error', translate('invalid_Order_Id_or_phone_Number'));
+            }
 
             if ($order && $order->is_guest) {
-
-                $shippingAddress = (array)($order['shipping_address_data'] ?? []);
-                $billingAddress = (array)($order['billing_address_data'] ?? []);
-                if ($order && $order?->shippingAddress && $order?->shippingAddress->phone == $request['phone_number']) {
-                    $orderExist = $order;
-                } else if ($shippingAddress['phone'] == $request['phone_number']) {
-                    $orderExist = $order;
-                } else if ($order && $order?->billingAddress && $order?->billingAddress->phone == $request['phone_number']) {
-                    $orderExist = $order;
-                } else if ($billingAddress['phone'] == $request['phone_number']) {
-                    $orderExist = $order;
-                }
-
-            } elseif ($userInfo) {
-                $orderExist = Order::with('latestEditHistory')->where('id', $request['order_id'])->whereHas('details', function ($query) use ($userInfo) {
-                    $query->where('customer_id', $userInfo->id);
-                })->first();
+                $orderExist = $this->storefrontAddresses->orderWasPlacedWithPhone(order: $order, phone: $request['phone_number']) ? $order : null;
+            } elseif ($order && $this->storefrontAddresses->orderBelongsToCustomerWithPhone(order: $order, phone: $request['phone_number'])) {
+                $orderExist = Order::with('latestEditHistory')->where('id', $request['order_id'])
+                    ->ownedByCustomer(customerId: $order->customer_id)
+                    ->whereHas('details')
+                    ->first();
             } else {
-                Toastr::error(translate('invalid_Order_Id_or_phone_Number'));
-                return redirect()->route('track-order.index', ['order_id' => $request['order_id'], 'phone_number' => $request['phone_number']]);
+                return redirect()->route('track-order.index', ['order_id' => $request['order_id'], 'phone_number' => $request['phone_number']])->with('Error', translate('invalid_Order_Id_or_phone_Number'));
             }
         } else {
             $order = Order::with('details', 'latestEditHistory')->where('id', $request['order_id'])->first();
             if ($order && $order->is_guest) {
-
-                $shippingAddress = (array)($order['shipping_address_data'] ?? []);
-                $billingAddress = (array)($order['billing_address_data'] ?? []);
-                if ($order && $order?->shippingAddress && $order?->shippingAddress->phone == $request['phone_number']) {
-                    $orderExist = $order;
-                } else if ($shippingAddress['phone'] == $request['phone_number']) {
-                    $orderExist = $order;
-                } else if ($order && $order?->billingAddress && $order?->billingAddress->phone == $request['phone_number']) {
-                    $orderExist = $order;
-                } else if ($billingAddress['phone'] == $request['phone_number']) {
-                    $orderExist = $order;
-                }
-
+                $orderExist = $this->storefrontAddresses->orderWasPlacedWithPhone(order: $order, phone: $request['phone_number']) ? $order : null;
             } elseif ($user->phone == $request['phone_number']) {
-                $orderExist = Order::with('details', 'latestEditHistory')->where('id', $request['order_id'])->whereHas('details', function ($query) {
-                    $query->where('customer_id', auth('customer')->id());
-                })->first();
+                $orderExist = $this->customersOwnOrder(orderId: $request['order_id'], customerId: $user->id);
             }
 
-            if ($request['from_order_details'] == 1) {
-                $orderExist = Order::with('details', 'latestEditHistory')->where('id', $request['order_id'])->whereHas('details', function ($query) {
-                    $query->where('customer_id', auth('customer')->id());
-                })->first();
+            // Arriving from the customer's own order-details screen, where they are already signed in, so the telephone number is not asked
+            // for a second time. Only when nothing has been opened yet: a guest order the branch above opened by its telephone number is
+            // somebody's verified order and is not re-asked as this customer's.
+            if (!$orderExist && $request['from_order_details'] == 1) {
+                $orderExist = $this->customersOwnOrder(orderId: $request['order_id'], customerId: $user->id);
             }
         }
 
         if (isset($orderExist)) {
             if ($orderExist['order_type'] == 'POS') {
-                Toastr::error(translate('this_order_is_created_by_') . ($orderExist['seller_is'] == 'seller' ? 'vendor' : 'admin') . translate('_from POS') . ',' . translate('please_contact_with_') . ($orderDetails['seller_is'] == 'seller' ? 'vendor' : 'admin') . translate('_to_know_more_details') . '.');
+                Toastr::error(translate('this_order_is_created_by_') . ($orderExist['seller_is'] == 'seller' ? 'vendor' : 'admin') . translate('_from POS') . ',' . translate('please_contact_with_') . ($orderExist['seller_is'] == 'seller' ? 'vendor' : 'admin') . translate('_to_know_more_details') . '.');
                 return redirect()->back();
             }
-            if ($orderExist && $orderExist->orderDetails()->whereHas('product', fn($q) => $q->where('product_type', 'physical'))->exists()) {
-                $isPhysicalProduct = true;
-            }
-            $isOrderOnlyDigital = self::getCheckIsOrderOnlyDigital($orderExist);
-            $orderDetails = $orderExist;
-            return view(VIEW_FILE_NAMES['track_order'], compact(
-                'orderDetails',
-                'user_phone',
-                'order_verification_status',
-                'orderEditPaymentHistory',
-                'isOrderOnlyDigital',
-                'paymentGatewayList',
-                'cashOnDeliveryStatus',
-                'isPhysicalProduct',
-                'offlinePaymentStatus',
-                'digitalPayment',
-                'walletStatus',
-                'offlinePaymentMethods',
-                'availablePaymentMethod',
-            ));
+            session([self::VERIFIED_TRACKING_ORDER_SESSION_KEY => $orderExist->id]);
+
+            return $this->trackingPageOf(orderDetails: $orderExist, phone: $user_phone);
         }
 
-        Toastr::error(translate('invalid_Order_Id_or_phone_Number'));
-        return redirect()->route('track-order.index', ['order_id' => $request['order_id'], 'phone_number' => $request['phone_number']]);
+        return redirect()->route('track-order.index', ['order_id' => $request['order_id'], 'phone_number' => $request['phone_number']])->with('Error', translate('invalid_Order_Id_or_phone_Number'));
+    }
+
+    private function trackingPageOf(Order $orderDetails, ?string $phone): View
+    {
+        return view(VIEW_FILE_NAMES['track_order'], [
+            'orderDetails' => $orderDetails,
+            'user_phone' => $phone,
+            'order_verification_status' => getWebConfig(name: 'order_verification'),
+            'orderEditPaymentHistory' => OrderEditHistory::where('order_id', $orderDetails->id)->get(),
+            'isOrderOnlyDigital' => self::getCheckIsOrderOnlyDigital($orderDetails),
+            'paymentGatewayList' => payment_gateways(),
+            'cashOnDeliveryStatus' => getWebConfig(name: 'cash_on_delivery'),
+            'isPhysicalProduct' => $orderDetails->orderDetails()->whereHas('product', fn ($query) => $query->where('product_type', 'physical'))->exists(),
+            'offlinePaymentStatus' => getWebConfig(name: 'offline_payment'),
+            'digitalPayment' => getWebConfig(name: 'digital_payment')['status'] ?? 0,
+            'walletStatus' => getWebConfig(name: 'wallet_status'),
+            'offlinePaymentMethods' => app(OfferedOfflinePaymentMethod::class)->listForCustomers()->get(),
+            'availablePaymentMethod' => [],
+        ]);
     }
 
     public function track_last_order()
     {
-        $order_id = Order::where('customer_id', auth('customer')->id())->latest()->first()->id;
+        // The customer's own latest order, which is two things this read was missing: a GUEST order filed under the same id is not theirs
+        // to track, and nobody signed in -- this route carries no customer middleware -- matched no row at all, so reading the id off
+        // `first()` answered a public URL with a 500. The refusal below is what both cases now reach.
         $orderDetails = Order::with(['deliveryMan', 'orderStatusHistory' => function ($query) {
             return $query->latest();
-        }])->where(['id' => $order_id])->first();
+        }])->ownedByCustomer(customerId: auth('customer')->id())->latest()->first();
 
         if ($orderDetails != null) {
-            return view('web-views.order.tracking', compact('orderDetails'));
+            return $this->trackingPageOf(orderDetails: $orderDetails, phone: auth('customer')->user()->phone);
         } else {
             return redirect()->route('track-order.index')->with('Error', translate('invalid_Order_Id_or_phone_Number'));
         }
 
     }
 
+    /**
+     * The order of that number the signed-in customer may be shown, with its lines: their own order, never a guest's.
+     *
+     * A guest checkout files its order under an id from `guest_users`' own auto-increment counter, which starts at 1 exactly as the
+     * customers' does, so the same integer names a registered customer and a guest and `is_guest = 0` is the only thing telling the two
+     * apart -- which is what `Order::ownedByCustomer()` asks. Both reads here used to ask `whereHas('details', ...->where('customer_id'))`
+     * instead: `order_details` carries no `customer_id` column, so SQL resolved that name outwards to `orders.customer_id` and the
+     * condition became the guest-blind half of the question. The lines are still required -- an order with nothing in it is not a parcel to
+     * track -- which is all `whereHas('details')` can honestly say.
+     */
+    private function customersOwnOrder(mixed $orderId, int|string|null $customerId): ?Order
+    {
+        return Order::with('details', 'latestEditHistory')
+            ->where('id', $orderId)
+            ->ownedByCustomer(customerId: $customerId)
+            ->whereHas('details')
+            ->first();
+    }
+
     public function order_cancel($id)
     {
         // Ownership scope: a customer may only cancel their OWN order (prevents cancelling/restocking
         // arbitrary orders by guessing sequential ids).
-        $order = Order::where(['id' => $id, 'customer_id' => auth('customer')->id()])->first();
+        $order = Order::where('id', $id)->ownedByCustomer(customerId: auth('customer')->id())->first();
         if (!$order) {
             Toastr::error(translate('order_not_found'));
             return back();
         }
-        if ($order['payment_method'] == 'cash_on_delivery' && $order['order_status'] == 'pending') {
+        if (app(RefundClaims::class)->claimCancellationByItsCustomer($order['id'])) {
             OrderManager::getStockUpdateOnOrderStatusChange($order, 'canceled');
             $orderStatusHistoryData = $this->orderStatusHistoryService->getOrderHistoryData(orderId: $id, userId: auth('customer')->id(), userType: 'customer', status: 'canceled');
             $this->orderStatusHistoryRepo->add($orderStatusHistoryData);
             OrderManager::removeOldStatusHistory(orderId: $id, orderStatus: 'canceled');
-            Order::where(['id' => $id])->update([
-                'order_status' => 'canceled'
-            ]);
             Toastr::success(translate('successfully_canceled'));
         } elseif ($order['payment_method'] == 'offline_payment') {
             Toastr::error(translate('The_order_status_cannot_be_updated_as_it_is_an_offline_payment'));
@@ -906,14 +917,14 @@ class UserProfileController extends Controller
         $user = auth('customer')->user();
 
         // Ownership: the refund-request form exposes another customer's order line otherwise.
-        if (!$orderDetails || !Order::where('id', $orderDetails->order_id)->where('customer_id', $user->id)->exists()) {
+        if (!$orderDetails || !Order::where('id', $orderDetails->order_id)->ownedByCustomer(customerId: $user->id)->exists()) {
             abort(404);
         }
 
         $loyaltyPointStatus = getWebConfig(name: 'loyalty_point_status');
         if ($loyaltyPointStatus == 1) {
             $loyaltyPoint = CustomerManager::countLoyaltyPointForAmount($id);
-            if ($user['loyalty_point'] < $loyaltyPoint) {
+            if (WhenARefundWouldTakePointsBelowZero::refusesTheRefund(held: (float) app(MarketBalanceReader::class)->forTheOrder(kind: MarketBalanceKind::Loyalty, customer: $user, orderId: $orderDetails->order_id), wanted: (float) $loyaltyPoint)) {
                 Toastr::warning(translate('you_have_not_sufficient_loyalty_point_to_refund_this_order') . '!!');
                 return back();
             }
@@ -947,15 +958,21 @@ class UserProfileController extends Controller
 
         // Ownership: a customer may only file a refund against a line of their OWN order. Without this
         // a customer could refund another customer's order line by passing its order_details_id.
-        if (!$orderDetails || !Order::where('id', $orderDetails->order_id)->where('customer_id', $user->id)->exists()) {
+        if (!$orderDetails || !Order::where('id', $orderDetails->order_id)->ownedByCustomer(customerId: $user->id)->exists()) {
             Toastr::error(translate('order_not_found'));
             return back();
         }
 
-        if ($orderDetailsReward && $user->loyalty_point < $orderDetailsReward['reward_amount']) {
+        $pointsOfTheLine = app(TheOrdersLoyaltyReward::class)->pointsOfTheLine($orderDetailsReward);
+        if (WhenARefundWouldTakePointsBelowZero::refusesTheRefund(held: (float) app(MarketBalanceReader::class)->forTheOrder(kind: MarketBalanceKind::Loyalty, customer: $user, orderId: $orderDetails->order_id), wanted: $pointsOfTheLine)) {
             Toastr::warning(translate('you_have_not_sufficient_loyalty_point_to_refund_this_order') . '!!');
             return back();
         }
+        if ($orderDetails->refund_request != 0) {
+            Toastr::error(translate('already_applied_for_refund_request!!'));
+            return back();
+        }
+
         $refundRequest = new RefundRequest;
         $refundRequest->order_details_id = $request->order_details_id;
         $refundRequest->customer_id = auth('customer')->id();
@@ -964,6 +981,9 @@ class UserProfileController extends Controller
         $refundRequest->product_id = $orderDetails->product_id;
         $refundRequest->order_id = $orderDetails->order_id;
         $refundRequest->refund_reason = $request->refund_reason;
+        foreach (app(RefundOrderMoney::class)->of(order: Order::find($orderDetails->order_id), table: 'refund_requests') as $column => $value) {
+            $refundRequest->{$column} = $value;
+        }
 
         if ($request->file('images')) {
             $images = [];
@@ -975,10 +995,12 @@ class UserProfileController extends Controller
             }
             $refundRequest->images = $images;
         }
-        $refundRequest->save();
-
-        $orderDetails->refund_request = 1;
-        $orderDetails->save();
+        $isFiled = DB::transaction(fn (): bool => app(RefundClaims::class)->claimLineForARequest($orderDetails->id) && $refundRequest->save());
+        if (!$isFiled) {
+            Toastr::error(translate('already_applied_for_refund_request!!'));
+            return back();
+        }
+        $orderDetails->refresh();
 
         $order = Order::find($orderDetails->order_id);
         event(new RefundEvent(status: 'refund_request', order: $order, refund: $refundRequest, orderDetails: $orderDetails));
@@ -997,7 +1019,7 @@ class UserProfileController extends Controller
             ->where('id', $id)
             ->where(function ($query) {
                 auth('customer')->check()
-                    ? $query->where('customer_id', auth('customer')->id())
+                    ? $query->ownedByCustomer(customerId: auth('customer')->id())
                     : $query->where(['customer_id' => session('guest_id'), 'is_guest' => 1]);
             })
             ->first();
@@ -1005,19 +1027,22 @@ class UserProfileController extends Controller
             abort(404);
         }
         $invoiceSettings = getWebConfig(name: 'invoice_settings');
-        $mpdf_view = \View::make(VIEW_FILE_NAMES['order_invoice'], compact('order', 'invoiceSettings'));
-        $this->generatePdf(view: $mpdf_view, filePrefix: 'order_invoice_', filePostfix: $order['id'], pdfType: 'invoice', requestFrom: 'web');
+        app(StorefrontCurrency::class)->withinOrderCurrency(order: $order, callback: function () use ($order, $invoiceSettings): void {
+            $mpdf_view = \View::make(VIEW_FILE_NAMES['order_invoice'], compact('order', 'invoiceSettings'));
+            $this->generatePdf(view: $mpdf_view, filePrefix: 'order_invoice_', filePostfix: $order['id'], pdfType: 'invoice', requestFrom: 'web');
+        });
     }
 
     public function refund_details($id)
     {
         $order_details = OrderDetail::find($id);
         // Ownership: the order line (price/qty/discount/tax) must belong to the requesting customer.
-        if (!$order_details || !Order::where('id', $order_details->order_id)->where('customer_id', auth('customer')->id())->exists()) {
+        if (!$order_details || !Order::where('id', $order_details->order_id)->ownedByCustomer(customerId: auth('customer')->id())->exists()) {
             abort(404);
         }
         $refund = RefundRequest::with(['product', 'order'])->where('customer_id', auth('customer')->id())
             ->where('order_details_id', $order_details->id)->first();
+        abort_if($refund === null, 404);
         $product = $this->product->find($order_details->product_id);
         $order = $this->order->find($order_details->order_id);
 
@@ -1032,7 +1057,7 @@ class UserProfileController extends Controller
         }
 
         if ($product) {
-            return view(VIEW_FILE_NAMES['refund_details'], compact('order_details', 'refund', 'product', 'order'));
+            return view('web-views.users-profile.refund-details-page', compact('order_details', 'refund', 'product', 'order'));
         }
 
         Toastr::error(translate('product_not_found'));
@@ -1041,12 +1066,14 @@ class UserProfileController extends Controller
 
     public function submit_review(Request $request, $id): View|RedirectResponse
     {
+        // Whose order the line belongs to, asked by the scope that carries `is_guest = 0` (A2-10): `customer_id` alone opened the review
+        // form for a line of a guest's paid order, which the eligibility rule then refused at submit time.
         $order_details = OrderDetail::where(['id' => $id])->whereHas('order', function ($q) {
-            $q->where(['customer_id' => auth('customer')->id(), 'payment_status' => 'paid']);
+            $q->ownedByCustomer(customerId: auth('customer')->id())->where('payment_status', 'paid');
         })->first();
 
         if (!$order_details) {
-            Toastr::error(translate('invalid_order!'));
+            Toastr::error(translate('invalid_order'));
             return redirect('/');
         }
 
@@ -1068,15 +1095,18 @@ class UserProfileController extends Controller
             $customer_detail = User::where('id', auth('customer')->id())->first();
         }
 
-        return view(VIEW_FILE_NAMES['refer_earn'], compact('customer_detail'));
+        $promises = app(WhatAnInvitationPromises::class);
+
+        return view(VIEW_FILE_NAMES['refer_earn'], ['customer_detail' => $customer_detail, 'forTheFriend' => $promises->toTheFriend(), 'forMe' => $promises->toTheOneWhoInvites()]);
     }
 
     public function user_coupons(Request $request): View
     {
-        $coupons = Coupon::active()->with('seller')
+        $coupons = Coupon::active()->forStorefront()->with('seller')
             ->whereIn('customer_id', [auth('customer')->id(), '0'])
             ->whereDate('start_date', '<=', date('Y-m-d'))
             ->whereDate('expire_date', '>=', date('Y-m-d'))
+            ->orderBy('expire_date')->orderBy('id')
             ->paginate(8);
 
         return view(VIEW_FILE_NAMES['user_coupons'], compact('coupons'));
@@ -1090,8 +1120,8 @@ class UserProfileController extends Controller
             filters: ['customer_id' => auth('customer')->id()],
             relations: ['product.clearanceSale' => function ($query) {
                 return $query->active();
-            }],
-            dataLimit: getWebConfig(name: WebConfigKey::PAGINATION_LIMIT),
+            }, 'restockProductCustomers' => fn ($query) => $query->where('customer_id', auth('customer')->id())],
+            dataLimit: PagedList::sizeOrTheShopsDefault(),
         );
         $productIdsArray = $restockProducts->pluck('product_id')->toArray();
         return view(VIEW_FILE_NAMES['user_restock_requests'], compact('restockProducts', 'productIdsArray'));

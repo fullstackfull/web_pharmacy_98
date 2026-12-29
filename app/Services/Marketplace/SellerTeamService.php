@@ -2,6 +2,7 @@
 
 namespace App\Services\Marketplace;
 
+use App\Models\Seller;
 use App\Models\SellerApiKey;
 use App\Models\SellerRole;
 use App\Models\SellerStaff;
@@ -9,6 +10,7 @@ use App\Services\AuditLogger;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 
 /**
  * Who works in a shop, and what each of them may do.
@@ -26,6 +28,7 @@ class SellerTeamService
     public function __construct(
         private readonly SellerPermissionService $permissions,
         private readonly AuditLogger $audit,
+        private readonly SellerDevices $devices,
     ) {
     }
 
@@ -61,7 +64,7 @@ class SellerTeamService
 
         $role->update([
             'name' => $input['name'],
-            'permissions' => $this->grantable($input['permissions'] ?? [], $by),
+            'permissions' => $this->permissionsAfterRewrite($input['permissions'] ?? [], $role->permissions ?? [], $by),
             'status' => $input['status'] ?? SellerRole::STATUS_ACTIVE,
         ]);
 
@@ -97,7 +100,7 @@ class SellerTeamService
     /**
      * @throws ValidationException
      */
-    public function createStaff(int|string $sellerId, array $input): SellerStaff
+    public function createStaff(int|string $sellerId, array $input, ?SellerPrincipal $by = null): SellerStaff
     {
         if (SellerStaff::where(['seller_id' => $sellerId, 'email' => $input['email']])->exists()) {
             throw ValidationException::withMessages([
@@ -106,6 +109,7 @@ class SellerTeamService
         }
 
         $this->assertRoleBelongsToShop($input['seller_role_id'] ?? null, $sellerId);
+        $this->assertRoleIsWithinWhatTheWriterHolds($input['seller_role_id'] ?? null, $by);
 
         $staff = SellerStaff::create([
             'seller_id' => $sellerId,
@@ -129,16 +133,19 @@ class SellerTeamService
     /**
      * @throws ValidationException
      */
-    public function updateStaff(SellerStaff $staff, array $input): SellerStaff
+    public function updateStaff(SellerStaff $staff, array $input, ?SellerPrincipal $by = null): SellerStaff
     {
         $this->assertRoleBelongsToShop($input['seller_role_id'] ?? null, $staff->seller_id);
+        if ($this->handsOutTheMembersAuthority(staff: $staff, input: $input)) {
+            $this->assertRoleIsWithinWhatTheWriterHolds($input['seller_role_id'] ?? null, $by);
+        }
 
         $before = ['name' => $staff->name, 'seller_role_id' => $staff->seller_role_id, 'status' => $staff->status];
 
         $attributes = [
             'name' => $input['name'],
             'seller_role_id' => $input['seller_role_id'] ?? null,
-            'status' => $input['status'] ?? SellerStaff::STATUS_ACTIVE,
+            'status' => $input['status'] ?? $staff->status,
         ];
 
         if (!empty($input['password'])) {
@@ -163,6 +170,11 @@ class SellerTeamService
             $staff->forceFill(['auth_token' => null])->save();
         }
 
+        // Whoever may no longer sign in, or has to sign in again, is alerted on no phone until they do.
+        if ($attributes['status'] !== SellerStaff::STATUS_ACTIVE || !empty($input['password'])) {
+            $this->devices->letGoOfThePerson(sellerId: $staff->seller_id, staffId: $staff->id);
+        }
+
         $this->audit->record(
             action: 'seller.staff_updated',
             subject: ['type' => 'seller_staff', 'id' => $staff->id],
@@ -177,6 +189,7 @@ class SellerTeamService
     public function deleteStaff(SellerStaff $staff): void
     {
         $this->revokeKeysIssuedBy($staff);
+        $this->devices->letGoOfThePerson(sellerId: $staff->seller_id, staffId: $staff->id);
 
         $this->audit->record(
             action: 'seller.staff_removed',
@@ -197,11 +210,51 @@ class SellerTeamService
     public function signOutStaff(SellerStaff $staff): void
     {
         $staff->forceFill(['auth_token' => null])->save();
+        $this->devices->letGoOfThePhones(sellerId: $staff->seller_id, staffId: $staff->id);
 
         $this->audit->record(
             action: 'seller.staff_signed_out',
             subject: ['type' => 'seller_staff', 'id' => $staff->id],
             context: ['seller_id' => $staff->seller_id],
+        );
+    }
+
+    /**
+     * End the session the caller is in, whoever the caller is (K-12).
+     *
+     * A session on this API *is* the bearer token, so ending one means the token stops resolving —
+     * nothing else about the account changes, because signing out is not deactivating. An owner and
+     * a staff member keep that token in different tables, which is the only difference between the
+     * two halves, and an issued key is neither: a key is revoked in the key console by the person
+     * who owns the shop, never by whatever is holding it.
+     */
+    public function signOut(SellerPrincipal $principal): void
+    {
+        if ($principal->apiKey !== null) {
+            throw new InvalidArgumentException('An issued key has no session to end: revoke the key instead.');
+        }
+
+        $principal->staff !== null
+            ? $this->signOutStaff(staff: $principal->staff)
+            : $this->signOutOwner(seller: $principal->seller);
+    }
+
+    /**
+     * End an owner's API session without changing anything else about them.
+     *
+     * Written through the model rather than as a query so that the `saved` hook on {@see Seller}
+     * forgets the cached seller rows: a cached row still carrying the old token would hand a
+     * signed-out credential back to the next reader that trusts the cache.
+     */
+    public function signOutOwner(Seller $seller): void
+    {
+        $seller->forceFill(['auth_token' => null])->save();
+        $this->devices->letGoOfThePhones(sellerId: $seller->id, staffId: null);
+
+        $this->audit->record(
+            action: 'seller.signed_out',
+            subject: ['type' => 'seller', 'id' => $seller->id],
+            context: ['seller_id' => $seller->id],
         );
     }
 
@@ -246,11 +299,70 @@ class SellerTeamService
     {
         $valid = $this->permissions->sanitize($requested);
 
-        if ($by === null || $by->isOwner()) {
+        if ($this->isUnrestricted($by)) {
             return $valid;
         }
 
         return array_values(array_filter($valid, fn (string $permission) => $by->can($permission)));
+    }
+
+    /**
+     * What a role holds after it is rewritten: what the writer asked for and may hand out, and, for a writer who is not the owner, what the
+     * role already held that the writer does not hold. Rewriting a role is not a way to take permissions away from the people who hold it.
+     *
+     * @return array<int, string>
+     */
+    private function permissionsAfterRewrite(array $requested, array $existing, ?SellerPrincipal $by): array
+    {
+        $granted = $this->grantable($requested, $by);
+
+        if ($this->isUnrestricted($by)) {
+            return $granted;
+        }
+
+        $keptFromWhatWasHeld = array_filter($this->permissions->sanitize($existing), fn (string $permission) => !$by->can($permission));
+
+        return array_values(array_unique([...$granted, ...$keptFromWhatWasHeld]));
+    }
+
+    /**
+     * Giving somebody another role hands out that role, setting somebody's password hands out their account, whatever role it holds, and switching
+     * somebody on hands out their role again: all three are held to what the writer holds. Renaming or switching off a member who holds a richer role
+     * takes nothing from the writer and gives nothing to them, and a status that is left out keeps the member's own.
+     */
+    private function handsOutTheMembersAuthority(SellerStaff $staff, array $input): bool
+    {
+        $isSwitchedOn = $staff->status !== SellerStaff::STATUS_ACTIVE && ($input['status'] ?? null) === SellerStaff::STATUS_ACTIVE;
+
+        return (int) ($input['seller_role_id'] ?? 0) !== (int) $staff->seller_role_id || !empty($input['password']) || $isSwitchedOn;
+    }
+
+    /** An owner may hand out anything in the catalogue; so may a caller that names no writer, which is how a test or a job reaches the service. */
+    private function isUnrestricted(?SellerPrincipal $by): bool
+    {
+        return $by === null || $by->isOwner();
+    }
+
+    /**
+     * Giving somebody a role is handing out its permissions, so it is held to the same rule as writing one: a writer who is not the owner may
+     * only give a role that grants nothing they do not hold themselves, or a `staff.manage` credential would put itself in the owner's
+     * finance role.
+     *
+     * @throws ValidationException
+     */
+    private function assertRoleIsWithinWhatTheWriterHolds(int|string|null $roleId, ?SellerPrincipal $by): void
+    {
+        if (!$roleId || $this->isUnrestricted($by)) {
+            return;
+        }
+
+        $granted = $this->permissions->sanitize(SellerRole::find($roleId)?->permissions ?? []);
+
+        if (array_diff($granted, $this->grantable($granted, $by)) !== []) {
+            throw ValidationException::withMessages([
+                'seller_role_id' => translate('you_do_not_have_permission_for_this_action'),
+            ]);
+        }
     }
 
     /**

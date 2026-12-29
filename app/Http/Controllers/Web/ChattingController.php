@@ -54,6 +54,7 @@ class ChattingController extends BaseController
         return match ($type) {
             'delivery-man' => $this->getChatList(relation: ['deliveryMan'], columnName: 'delivery_man_id', type: $type),
             'vendor' => $this->getChatList(relation: ['seller'], columnName: 'seller_id', type: $type),
+            default => abort(404),
         };
     }
 
@@ -123,6 +124,8 @@ class ChattingController extends BaseController
         $customerId = auth('customer')->id();
         $customer = $this->customerRepo->getFirstWhere(params: ['id' => $customerId]);
         if ($request->has(key: 'delivery_man_id')) {
+            $getUser = $this->deliveryManRepo->getFirstWhere(params: ['id' => $request['delivery_man_id']]);
+            abort_if(!$getUser, 404);
             $this->chattingRepo->add(
                 data: $this->chattingService->addChattingDataForWeb(
                     request: $request,
@@ -131,7 +134,6 @@ class ChattingController extends BaseController
                     deliveryManId: $request['delivery_man_id']
                 )
             );
-            $getUser = $this->deliveryManRepo->getFirstWhere(params: ['id' => $request['delivery_man_id']]);
             $requestColumn = 'delivery_man_id';
             $requestId = $request['delivery_man_id'];
             $whereNotNull = ['user_id', 'delivery_man_id'];
@@ -155,6 +157,7 @@ class ChattingController extends BaseController
             $type = 'admin';
         } else {
             $vendorData = $this->vendorRepo->getFirstWhere(params: ['id' => $request['vendor_id']], relations: ['shop']);
+            abort_if(!$vendorData, 404);
 
             $this->chattingRepo->add(
                 data: $this->chattingService->addChattingDataForWeb(
@@ -207,7 +210,7 @@ class ChattingController extends BaseController
         }
         $allChattingUsers?->map(function ($chatting, $index) use ($allChattingUsers, $customerId) {
             $filterColumn = !is_null($chatting?->admin_id) ? 'admin_id' : (!is_null($chatting?->seller_id) ? 'seller_id' : 'delivery_man_id');
-            $filterId = $chatting?->admin_id ?? ($chatting?->seller_id ? $chatting->shop->id : $chatting->deliveryMan->id);
+            $filterId = $chatting[$filterColumn];
             $filter = [
                 'user_id' => $customerId,
                 $filterColumn => $filterId,
@@ -224,6 +227,7 @@ class ChattingController extends BaseController
             }
         });
         $lastChatUser = null;
+        $lastChatId = null;
         foreach ($allChattingUsers as $key => $value) {
             $lastChatUser = (!is_null($value->admin_id) ? ['id' => 0] : (!is_null($value->seller_id) ? $value->shop : $value->deliveryMan));
             if (!is_null($value->admin_id)) {
@@ -231,11 +235,12 @@ class ChattingController extends BaseController
                 $type = 'admin';
                 $relation = ['admin'];
             }
+            $lastChatId = $value[$columnName];
             break;
         }
         if ($lastChatUser) {
-            $this->updateAllUnseenMessageStatus(requestColumn: $columnName, requestId: $lastChatUser['id']);
-            $chattingMessages = $this->getMessage(requestColumn: $columnName, requestId: $lastChatUser['id'], whereNotNull: ['user_id', $columnName], relation: $relation);
+            $this->updateAllUnseenMessageStatus(requestColumn: $columnName, requestId: $lastChatId);
+            $chattingMessages = $this->getMessage(requestColumn: $columnName, requestId: $lastChatId, whereNotNull: ['user_id', $columnName], relation: $relation);
         } else {
             $chattingMessages = [];
         }
@@ -273,6 +278,7 @@ class ChattingController extends BaseController
             $userData = ['name' => $user['name'], 'phone' => $user['contact']];
             $userData['image'] = getStorageImages(path: $user->image_full_url, type: 'shop');
             $userData['temporary-close-status'] = (int)checkVendorAbility(type: 'vendor', status: 'temporary_close', vendor: $user);
+            $userData['vacation-status'] = (int)checkVendorAbility(type: 'vendor', status: 'vacation_status', vendor: $user);
         } elseif ($type == 'delivery-man') {
             $userData = ['name' => $user['f_name'] . ' ' . $user['l_name'], 'phone' => $user['country_code'] . $user['phone']];
             $userData['image'] = getStorageImages(path: $user->image_full_url, type: 'avatar');
@@ -281,6 +287,7 @@ class ChattingController extends BaseController
             $userData = ['name' => getInHouseShopConfig(key: 'name'), 'phone' => ''];
             $userData['image'] = getStorageImages(path: getInHouseShopConfig(key: 'image_full_url'), type: 'shop');
             $userData['temporary-close-status'] = (int)checkVendorAbility(type: 'inhouse', status: 'temporary_close');
+            $userData['vacation-status'] = (int)checkVendorAbility(type: 'inhouse', status: 'vacation_status');
         }
         return $userData;
     }

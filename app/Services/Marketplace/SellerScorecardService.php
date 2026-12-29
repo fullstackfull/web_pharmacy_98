@@ -2,8 +2,12 @@
 
 namespace App\Services\Marketplace;
 
+use App\Models\OrderDetail;
+use App\Models\Product;
 use App\Models\SellerVerificationDocument;
 use App\Services\Platform\Policy;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -39,6 +43,23 @@ class SellerScorecardService
 
     public function __construct(private readonly ?SellerVerificationService $verification = null)
     {
+    }
+
+    /**
+     * The orders, or the products, of the markets whoever is asking was granted; null for a job, the panels and everybody nothing limits (k:206).
+     */
+    private function grantedOrders(): ?Builder
+    {
+        return app(SellerMarketScope::class)->grantedOrderIds();
+    }
+
+    private function grantedProducts(int|string $sellerId): ?Builder
+    {
+        $markets = app(SellerMarketScope::class);
+
+        return $markets->boundGrant() === null
+            ? null
+            : $markets->narrowQuery(Product::ofSeller(sellerId: $sellerId))->select('products.id');
     }
 
     /**
@@ -95,50 +116,67 @@ class SellerScorecardService
             return self::TIER_NEW;
         }
 
-        $cancel = (float) ($m['cancellation_rate'] ?? 0);
-        $return = (float) ($m['return_rate'] ?? 0);
-        $refund = (float) ($m['refund_rate'] ?? 0);
-        $rating = $m['avg_rating'] !== null ? (float) $m['avg_rating'] : null;
-        $strikes = (int) ($m['moderation_strikes'] ?? 0);
-        $ratedEnough = $reviewCount >= 5; // one bad review should not sink a seller
+        $crossed = array_values($this->crossed(m: $m));
 
-        // The bands the marketplace set. They were fixed here while the SLA thresholds beside them
-        // were editable, so an operator could raise the return ceiling to 10% and still watch every
-        // seller who passed 5% — two policies about the same number, one of them invisible.
+        return match (true) {
+            in_array(self::TIER_AT_RISK, $crossed, true) => self::TIER_AT_RISK,
+            in_array(self::TIER_WATCH, $crossed, true) => self::TIER_WATCH,
+            default => self::TIER_GOOD,
+        };
+    }
+
+    /**
+     * Which of the marks lie over a line, and over which one: the reason of the tier.
+     *
+     * @return array<string, string> self::TIER_WATCH or self::TIER_AT_RISK by the name of the mark
+     */
+    public function crossed(array $m): array
+    {
+        $rating = ($m['avg_rating'] ?? null) !== null ? (float) $m['avg_rating'] : null;
+        $isRatedEnough = (int) ($m['review_count'] ?? 0) >= 5; // one bad review should not sink a seller
+        $crossed = [];
+
+        foreach ($this->lines() as $tier => $line) {
+            $crossed += array_fill_keys(array_keys(array_filter([
+                'cancellation' => (float) ($m['cancellation_rate'] ?? 0) > $line['cancellation'],
+                'return' => (float) ($m['return_rate'] ?? 0) > $line['return'],
+                'refund' => (float) ($m['refund_rate'] ?? 0) > $line['refund'],
+                'strikes' => (int) ($m['moderation_strikes'] ?? 0) >= $line['strikes'],
+                'rating' => $isRatedEnough && $rating !== null && $rating < $line['rating'],
+            ])), $tier);
+        }
+
+        return $crossed;
+    }
+
+    /**
+     * The lines the marketplace set, the graver first. They were fixed here while the SLA thresholds beside them were editable, so an operator could raise the
+     * return ceiling to 10% and still watch every seller who passed 5% — two policies about the same number, one of them invisible.
+     *
+     * @return array<string, array{cancellation: float, return: float, refund: float, rating: float, strikes: int}>
+     */
+    public function lines(): array
+    {
         $policy = app(Policy::class);
 
         // Written out rather than built by concatenation: a settings key assembled from pieces is
         // one nothing can find, and the whole point of the registry is that every rule is locatable.
-        $bands = [
+        return [
             self::TIER_AT_RISK => [
-                'cancellation' => 'health_at_risk_cancellation_rate',
-                'return' => 'health_at_risk_return_rate',
-                'refund' => 'health_at_risk_refund_rate',
-                'rating' => 'health_at_risk_rating',
-                'strikes' => 'health_at_risk_strikes',
+                'cancellation' => $policy->float('health_at_risk_cancellation_rate'),
+                'return' => $policy->float('health_at_risk_return_rate'),
+                'refund' => $policy->float('health_at_risk_refund_rate'),
+                'rating' => $policy->float('health_at_risk_rating'),
+                'strikes' => $policy->int('health_at_risk_strikes'),
             ],
             self::TIER_WATCH => [
-                'cancellation' => 'health_watch_cancellation_rate',
-                'return' => 'health_watch_return_rate',
-                'refund' => 'health_watch_refund_rate',
-                'rating' => 'health_watch_rating',
-                'strikes' => 'health_watch_strikes',
+                'cancellation' => $policy->float('health_watch_cancellation_rate'),
+                'return' => $policy->float('health_watch_return_rate'),
+                'refund' => $policy->float('health_watch_refund_rate'),
+                'rating' => $policy->float('health_watch_rating'),
+                'strikes' => $policy->int('health_watch_strikes'),
             ],
         ];
-
-        foreach ($bands as $tier => $keys) {
-            $crossed = $cancel > $policy->float($keys['cancellation'])
-                || $return > $policy->float($keys['return'])
-                || $refund > $policy->float($keys['refund'])
-                || $strikes >= $policy->int($keys['strikes'])
-                || ($ratedEnough && $rating !== null && $rating < $policy->float($keys['rating']));
-
-            if ($crossed) {
-                return $tier;
-            }
-        }
-
-        return self::TIER_GOOD;
     }
 
     // ---- the individual metrics, each from a measured column ----
@@ -152,7 +190,8 @@ class SellerScorecardService
 
         // Marketplace orders for this seller. seller_is='seller' excludes in-house/admin orders, which
         // are not a seller's performance.
-        $base = DB::table('orders')->where('seller_id', $sellerId)->where('seller_is', 'seller');
+        $base = DB::table('orders')->where('seller_id', $sellerId)->where('seller_is', 'seller')
+            ->when($this->grantedOrders(), static fn (QueryBuilder $orders, Builder $granted): QueryBuilder => $orders->whereIn('id', $granted));
 
         return [
             'total' => (clone $base)->count(),
@@ -169,7 +208,8 @@ class SellerScorecardService
             return ['items_total' => 0, 'items_refunded' => 0];
         }
 
-        $base = DB::table('order_details')->where('seller_id', $sellerId);
+        $base = OrderDetail::ofSeller(sellerId: $sellerId)
+            ->when($this->grantedOrders(), static fn (Builder $lines, Builder $granted): Builder => $lines->whereIn('order_details.order_id', $granted));
 
         return [
             'items_total' => (clone $base)->count(),
@@ -188,7 +228,9 @@ class SellerScorecardService
         $q = DB::table('reviews')
             ->join('products', 'products.id', '=', 'reviews.product_id')
             ->where('products.user_id', $sellerId)
-            ->where('reviews.status', 1);
+            ->where('products.added_by', 'seller')
+            ->where('reviews.status', 1)
+            ->when($this->grantedProducts($sellerId), static fn (QueryBuilder $reviews, Builder $granted): QueryBuilder => $reviews->whereIn('products.id', $granted));
 
         $count = (clone $q)->count();
         $avg = $count > 0 ? (clone $q)->avg('reviews.rating') : null;
@@ -206,7 +248,9 @@ class SellerScorecardService
         return DB::table('product_moderation_events')
             ->join('products', 'products.id', '=', 'product_moderation_events.product_id')
             ->where('products.user_id', $sellerId)
+            ->where('products.added_by', 'seller')
             ->whereIn('product_moderation_events.action', ['rejected', 'suspended'])
+            ->when($this->grantedProducts($sellerId), static fn (QueryBuilder $events, Builder $granted): QueryBuilder => $events->whereIn('products.id', $granted))
             ->count();
     }
 

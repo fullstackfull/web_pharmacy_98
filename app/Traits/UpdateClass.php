@@ -24,6 +24,7 @@ use App\Models\Setting;
 use App\Models\Shop;
 use App\Models\User;
 use App\Models\VendorRegistrationReason;
+use App\Services\Settings\StoredCredentials;
 use App\Utils\Helpers;
 use Exception;
 use Illuminate\Support\Facades\Artisan;
@@ -149,6 +150,18 @@ trait UpdateClass
         }
     }
 
+    /** The default theme left this folder for resources/themes in 14.1. What the platform keeps in `web-views` today is not that theme. */
+    private function removeTheThemeOfBefore141(string $views): void
+    {
+        foreach (['web-views', 'customer-view'] as $folder) {
+            foreach (array_diff(is_dir("$views/$folder") ? scandir("$views/$folder") : [], ['.', '..', 'marketing']) as $left) {
+                is_dir("$views/$folder/$left") ? File::deleteDirectory("$views/$folder/$left") : File::delete("$views/$folder/$left");
+            }
+        }
+        File::deleteDirectory("$views/layouts/front-end");
+        File::delete(["$views/home.blade.php", "$views/welcome.blade.php"]);
+    }
+
     public function getInsertDataOfVersion($versionNumber): void
     {
         if ($versionNumber == '13.0') {
@@ -217,24 +230,7 @@ trait UpdateClass
 
         if ($versionNumber == '14.1') {
             // default theme folder delete from resources/views folder start
-            $folder = base_path('resources/views');
-            $directories = glob($folder . '/*', GLOB_ONLYDIR);
-            foreach ($directories as $directory) {
-                $array = explode('/', $directory);
-                if (File::isDirectory($directory) && in_array(end($array), ['web-views', 'customer-view'])) {
-                    File::deleteDirectory($directory);
-                }
-            }
-            $front_end_dir = $folder . "/layouts/front-end";
-            if (File::isDirectory($front_end_dir)) {
-                File::deleteDirectory($front_end_dir);
-            }
-
-            foreach (['home.blade.php', 'welcome.blade.php'] as $file) {
-                if (File::exists($folder . '/' . $file)) {
-                    unlink($folder . '/' . $file);
-                }
-            }
+            $this->removeTheThemeOfBefore141(views: base_path('resources/views'));
             // default theme folder delete from resources/views folder end
 
             // Apple Login Information Insert
@@ -456,7 +452,7 @@ trait UpdateClass
                 $appleLogin = BusinessSetting::where(['type' => 'apple_login'])->first();
                 if ($socialLogin) {
                     $socialLoginUpdate = [];
-                    foreach (json_decode($socialLogin?->value, true) as $socialLoginService) {
+                    foreach (settingRowList($socialLogin) as $socialLoginService) {
                         $socialMediaForLogin[$socialLoginService['login_medium']] = (int)$socialLoginService['status'];
                         $socialLoginService['status'] = 1;
                         $socialLoginUpdate[] = $socialLoginService;
@@ -466,7 +462,7 @@ trait UpdateClass
 
                 if ($appleLogin) {
                     $appleLoginUpdate = [];
-                    foreach (json_decode($appleLogin?->value, true) as $appleLoginService) {
+                    foreach (settingRowList($appleLogin) as $appleLoginService) {
                         $socialMediaForLogin[$appleLoginService['login_medium']] = (int)$appleLoginService['status'];
                         $appleLoginService['status'] = 1;
                         $appleLoginUpdate[] = $appleLoginService;
@@ -551,7 +547,7 @@ trait UpdateClass
             $payMobAcceptConfig = Setting::where('key_name', 'paymob_accept')->first();
             if ($payMobAcceptConfig && $payMobAcceptConfig->live_values) {
 
-                $liveValues = is_array($payMobAcceptConfig->live_values) ? $payMobAcceptConfig->live_values : json_decode($payMobAcceptConfig->live_values, true);
+                $liveValues = app(StoredCredentials::class)->asStored(text: $payMobAcceptConfig->getRawOriginal('live_values'));
                 $liveValues['supported_country'] = $liveValues['supported_country'] ?? '';
                 $liveValues['public_key'] = $liveValues['public_key'] ?? '';
                 $liveValues['secret_key'] = $liveValues['secret_key'] ?? '';
@@ -564,7 +560,7 @@ trait UpdateClass
 
             $twoFactor = Setting::where(['key_name' => '2factor', 'settings_type' => 'sms_config'])->first();
             if ($twoFactor && $twoFactor->live_values) {
-                $liveValues = is_array($twoFactor->live_values) ? $twoFactor->live_values : json_decode($twoFactor->live_values, true);
+                $liveValues = app(StoredCredentials::class)->asStored(text: $twoFactor->getRawOriginal('live_values'));
                 $liveValues['otp_template'] = $liveValues['otp_template'] ?? 'OTP1';
                 Setting::where(['key_name' => '2factor', 'settings_type' => 'sms_config'])->update([
                     'live_values' => json_encode($liveValues),
@@ -990,18 +986,16 @@ trait UpdateClass
                     $description = $decodeData['content'] ?? '';
                     $status = $decodeData['status'] ?? 0;
                 }
-                if (!$getPage) {
-                    $businessPage = BusinessPage::create([
-                        'title' => ucwords(str_replace('-', ' ', $value)),
-                        'slug' => Str::slug($value),
-                        'description' => $description,
-                        'status' => $status,
-                        'default_status' => 1,
-                        'created_at' => now(),
-                        'updated_at' => now(),
-                    ]);
-                    self::getUpdateBusinessPageBanner(key: $key, businessPage: $businessPage);
-                }
+                $businessPage = BusinessPage::create([
+                    'title' => ucwords(str_replace('-', ' ', $value)),
+                    'slug' => Str::slug($value),
+                    'description' => $description,
+                    'status' => $status,
+                    'default_status' => 1,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+                self::getUpdateBusinessPageBanner(key: $key, businessPage: $businessPage);
             }
             BusinessSetting::where('type', $key)->delete();
 
@@ -1043,12 +1037,12 @@ trait UpdateClass
                 $oldPath = $getBanner['storage'] . '/banner/' . $getBanner['image_name'];
                 $newPath = 'public/business-pages/' . $getBanner['image_name'];
 
-                if (!Storage::exists('public/business-pages')) {
-                    Storage::makeDirectory('public/business-pages', 0775, true);
+                if (!Storage::disk('local')->exists('public/business-pages')) {
+                    Storage::disk('local')->makeDirectory('public/business-pages', 0775, true);
                 }
 
-                if (Storage::exists($oldPath)) {
-                    Storage::move($oldPath, $newPath);
+                if (Storage::disk('local')->exists($oldPath)) {
+                    Storage::disk('local')->move($oldPath, $newPath);
                     Attachment::create([
                         'attachable_type' => 'App\Models\BusinessPage',
                         'attachable_id' => $businessPage->id,
@@ -1183,7 +1177,7 @@ trait UpdateClass
                         'status' => $decoded_value['status'] ?? 0
                     ];
 
-                    $credentials = json_encode(array_merge($default_data, $additional_data));
+                    $credentials = app(StoredCredentials::class)->encode(set: array_merge($default_data, $additional_data));
 
                     $payment_additional_data = [
                         'gateway_title' => ucfirst(str_replace('_', ' ', $gateway)),
@@ -1320,7 +1314,7 @@ trait UpdateClass
                         ];
                     }
 
-                    $credentials = json_encode(array_merge($data, $additional_data));
+                    $credentials = app(StoredCredentials::class)->encode(set: array_merge($data, $additional_data));
 
                     $payment_additional_data = ['gateway_title' => ucfirst(str_replace('_', ' ', $gateway)),
                         'gateway_image' => null];

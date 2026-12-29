@@ -4,6 +4,9 @@ namespace App\Services\Platform;
 
 use App\Models\BusinessSetting;
 use App\Services\AuditLogger;
+use App\Services\Storefront\HomeCountry;
+use App\Services\Storefront\StorefrontCountry;
+use App\Services\Storefront\StorefrontResolver;
 
 /**
  * Reads and writes the rules declared in PolicyRegistry.
@@ -84,15 +87,31 @@ class Policy
     }
 
     /**
-     * Save a set of policies, recording what changed.
+     * The rules of a group a page asks about, in declared order. An amount in a money this shop does not sell in is left out, unless one was written there
+     * before: a shop of one country has nothing to say about the riyals or the dinars of another.
      *
-     * Only declared keys are written and only changed ones are recorded, so an operator who opens the
-     * page and saves without editing leaves no audit noise behind.
+     * @return array<string, array<string, mixed>>
+     */
+    public function shownIn(string $group): array
+    {
+        $markets = StorefrontResolver::fromConfig();
+        $sellsIn = [HomeCountry::currency(), ...($markets->isEnabled() ? array_map($markets->currencyOf(...), $markets->configuredCountries()) : [])];
+
+        return array_filter(
+            PolicyRegistry::GROUPS[$group]['policies'] ?? [],
+            fn (array $definition, string $key): bool => !isset($definition['currency']) || in_array($definition['currency'], $sellsIn, true) || $this->float($key) > 0.0,
+            ARRAY_FILTER_USE_BOTH,
+        );
+    }
+
+    /**
+     * What saving these values would change, without saving anything. Read by whoever has to ask a question before the change is made, so
+     * that what they asked about and what is then written are worked out by one rule.
      *
      * @param array<string, mixed> $values
-     * @return array<string, array{from: mixed, to: mixed}> what actually changed
+     * @return array<string, array{from: mixed, to: mixed}>
      */
-    public function save(array $values): array
+    public function changesIn(array $values): array
     {
         $changes = [];
 
@@ -106,13 +125,29 @@ class Policy
             $before = $this->get($key);
             $after = $this->cast($value, $definition);
 
-            if ($before === $after) {
-                continue;
+            if ($before !== $after) {
+                $changes[$key] = ['from' => $before, 'to' => $after];
             }
+        }
 
-            BusinessSetting::updateOrCreate(['type' => $key], ['value' => $this->store($after, $definition)]);
-            unset($this->resolved[$key]);
-            $changes[$key] = ['from' => $before, 'to' => $after];
+        return $changes;
+    }
+
+    /**
+     * Save a set of policies, recording what changed.
+     *
+     * Only declared keys are written and only changed ones are recorded, so an operator who opens the
+     * page and saves without editing leaves no audit noise behind.
+     *
+     * @param array<string, mixed> $values
+     * @return array<string, array{from: mixed, to: mixed}> what actually changed
+     */
+    public function save(array $values): array
+    {
+        $changes = $this->changesIn($values);
+
+        foreach ($changes as $key => $change) {
+            BusinessSetting::updateOrCreate(['type' => $key], ['value' => $this->store($change['to'], PolicyRegistry::definition($key))]);
         }
 
         if ($changes !== []) {
@@ -139,7 +174,7 @@ class Policy
      */
     public function rules(?string $group = null): array
     {
-        $keys = $group === null ? array_keys(PolicyRegistry::definitions()) : PolicyRegistry::keysIn($group);
+        $keys = $group === null ? array_keys(PolicyRegistry::definitions()) : array_keys($this->shownIn($group));
         $rules = [];
 
         foreach ($keys as $key) {
@@ -152,11 +187,16 @@ class Policy
                 'time' => 'required|date_format:H:i',
                 'choice' => 'required|in:' . implode(',', $definition['options'] ?? []),
                 'multi_choice' => 'array',
+                'days_by_country' => 'required|array:' . implode(',', StorefrontCountry::served()),
                 default => 'required',
             };
 
             if ($definition['type'] === 'multi_choice') {
                 $rules[$key . '.*'] = 'in:' . implode(',', $definition['options'] ?? []);
+            }
+
+            if ($definition['type'] === 'days_by_country') {
+                $rules[$key . '.*'] = "nullable|integer|min:{$definition['min']}|max:{$definition['max']}";
             }
         }
 
@@ -181,6 +221,7 @@ class Policy
             'decimal', 'ratio' => (float) $this->bounded($value, $definition, static fn ($raw) => (float) $raw),
             'toggle' => $value === null || $value === '' ? (bool) $default : filter_var($value, FILTER_VALIDATE_BOOLEAN),
             'multi_choice' => $this->choices($value, $definition),
+            'days_by_country' => $this->daysByCountry($value, $definition),
             'choice' => in_array($value, $definition['options'] ?? [], true) ? $value : $default,
             'time' => is_string($value) && preg_match('/^\d{1,2}:\d{2}$/', $value) ? $value : $default,
             default => $value === null || $value === '' ? $default : $value,
@@ -216,10 +257,33 @@ class Policy
         return $chosen === [] ? $definition['default'] : $chosen;
     }
 
+    /**
+     * The countries that have a number of days of their own, in the order the platform lists them. One that has none is left out, and so is a figure that is no
+     * number of days: what reads this takes a country that is not here as having no end, which is the answer that loses nothing.
+     *
+     * @return array<string, int>
+     */
+    private function daysByCountry(mixed $value, array $definition): array
+    {
+        $given = is_string($value) ? json_decode($value, associative: true) : $value;
+        $days = [];
+
+        foreach (StorefrontCountry::served() as $country) {
+            $daysThere = is_array($given) ? ($given[$country] ?? null) : null;
+
+            if (is_numeric($daysThere) && (int) $daysThere >= $definition['min']) {
+                $days[$country] = min($definition['max'], (int) $daysThere);
+            }
+        }
+
+        return $days;
+    }
+
     private function store(mixed $value, array $definition): string
     {
         return match ($definition['type']) {
             'multi_choice' => json_encode(array_values($value)),
+            'days_by_country' => json_encode((object) $value),
             'toggle' => $value ? '1' : '0',
             default => (string) $value,
         };

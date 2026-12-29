@@ -3,15 +3,18 @@
 namespace App\Http\Controllers\Admin\Marketplace;
 
 use App\Http\Controllers\BaseController;
+use App\Http\Middleware\ScopeMarketplaceToStaffCountries;
 use App\Models\BrandClaim;
 use App\Models\BrandClaimDocument;
 use App\Models\BusinessSetting;
-use App\Models\Seller;
 use App\Services\Marketplace\BrandRegistryService;
+use App\Services\Marketplace\ShopsByName;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 
@@ -30,13 +33,17 @@ class BrandRegistryController extends BaseController
 {
     public function __construct(private readonly BrandRegistryService $registry)
     {
+        // Slice 5 of the staff country scopes (GCC-14c): a brand decision crosses every market by construction -- approving a claim says
+        // who may sell under that brand everywhere, and the exposure counts beside it are platform totals. A restricted employee is
+        // answered like for a page that does not exist. Inert while the switch is off.
+        $this->middleware(ScopeMarketplaceToStaffCountries::class);
     }
 
     public function index(Request|null $request = null, ?string $type = null): View
     {
+        $request ??= request();
         $claims = collect();
-        $sellers = collect();
-        $statusFilter = $request?->input('status');
+        $statusFilter = $request->string('status')->toString() ?: null;
 
         if (Schema::hasTable('brand_claims')) {
             $claims = BrandClaim::with(['documents', 'brand'])
@@ -50,11 +57,6 @@ class BrandRegistryController extends BaseController
                 ->orderByDesc('id')
                 ->paginate(20)
                 ->withQueryString();
-
-            $sellerIds = collect($claims->items())->pluck('seller_id')->unique();
-            if (Schema::hasTable('sellers') && $sellerIds->isNotEmpty()) {
-                $sellers = Seller::whereIn('id', $sellerIds)->get()->keyBy('id');
-            }
         }
 
         // How many listings each decision would affect, counted before it is taken rather than
@@ -63,7 +65,7 @@ class BrandRegistryController extends BaseController
 
         return view('admin-views.marketplace.brand-registry', [
             'claims' => $claims,
-            'sellers' => $sellers,
+            'shops' => ShopsByName::of(sellerIds: $claims->pluck('seller_id')),
             'exposure' => $exposure,
             'statusFilter' => $statusFilter,
             'enforcing' => $this->registry->isEnforcing(),
@@ -78,9 +80,9 @@ class BrandRegistryController extends BaseController
      *
      * @return array<int, array{own: int, others: int}>
      */
-    private function exposureFor(iterable $claims): array
+    private function exposureFor(Collection|LengthAwarePaginator $claims): array
     {
-        $brandIds = collect($claims)->pluck('brand_id')->unique()->values();
+        $brandIds = $claims->pluck('brand_id')->unique()->values();
 
         if ($brandIds->isEmpty() || !Schema::hasTable('products')) {
             return [];

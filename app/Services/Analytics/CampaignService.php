@@ -45,7 +45,7 @@ class CampaignService
 
     /**
      * @param  array<string, mixed>  $input
-     * @return array{ok: bool, error: ?string, campaign: ?object}
+     * @return array{ok: bool, error: ?string, campaign: ?object, field?: string} `field` is what was filled in wrongly, where it is one field
      */
     public function create(array $input, ?int $adminId = null): array
     {
@@ -56,7 +56,7 @@ class CampaignService
         $check = $this->destination->check($input['destination_url'] ?? null);
 
         if (!$check['allowed']) {
-            return ['ok' => false, 'error' => $check['reason'], 'campaign' => null];
+            return ['ok' => false, 'error' => $check['reason'], 'campaign' => null, 'field' => 'destination_url'];
         }
 
         $name = trim((string) ($input['name'] ?? ''));
@@ -249,9 +249,6 @@ class CampaignService
                     'unconverted_clicks' => max(0, (int) $campaign->clicks - (int) $campaign->sessions),
                     'conversion_rate' => $campaign->sessions > 0
                         ? round(100 * $campaign->orders / $campaign->sessions, 2)
-                        : null,
-                    'revenue_per_click' => $campaign->clicks > 0
-                        ? round((float) $campaign->revenue / $campaign->clicks, 2)
                         : null,
                     'expired' => $campaign->expires_at !== null && Carbon::parse($campaign->expires_at)->isPast(),
                 ];

@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\RestAPI\v3\seller\auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\SellerApiAuthMiddleware;
 use App\Models\Product;
 use App\Models\Seller;
 use App\Models\SellerWallet;
 use App\Models\Shop;
+use App\Services\Marketplace\SellerTeamService;
 use App\Utils\Helpers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -83,18 +85,12 @@ class LoginController extends Controller
             }
         }
 
-        if ($seller && isset($seller?->shop) && empty($seller?->shop?->setup_guide_app)) {
-            Shop::where(['seller_id' => $seller['id']])->update([
-                'setup_guide_app' => json_encode([
-                    'shop_setup' => 0,
-                    'add_new_product' => Product::where(['added_by' => 'seller', 'user_id' => $seller['id']])->count() > 0 ? 1 : 0,
-                    'order_setup' => 0,
-                    'withdraw_setup' => 0,
-                    'payment_information' => 0,
-                ]),
-            ]);
-        }
-
+        // Which account state the caller is told about is decided after the password, not before it. The `pending` branch below used to
+        // stand in front of any credential check, so the review sentence and `loginStatus: pending` came back for whatever password was
+        // sent: typing an address was enough to learn that it belongs to a seller who is waiting for approval, and to tell that apart
+        // from an address nobody holds. The app reads `loginStatus` to route to its waiting screen, so the sentence is kept for a caller
+        // who HAS proved who they are; everyone else gets the one generic refusal. `validate()` rather than `attempt()`, because a seller
+        // who is not approved must not end up signed in on the guard.
         if (isset($seller) && $seller['status'] == 'approved' && auth('seller')->attempt($data)) {
             $token = Str::random(50);
             Seller::where(['id' => auth('seller')->id()])->update(['auth_token' => $token]);
@@ -111,10 +107,12 @@ class LoginController extends Controller
                     'updated_at' => now(),
                 ]);
             }
+            $this->startTheSetupGuide(seller: $seller);
+
             return response()->json(['token' => $token], 200);
-        }elseif(isset($seller) && $seller['status'] == 'pending'){
+        } elseif (isset($seller) && $seller['status'] == 'pending' && auth('seller')->validate($data)) {
             $errors = [];
-            $errors[] = ['code' => 'auth-001', 'message' => translate('your_account_is_in_review_process').'. '.translate('please_wait_for_admin_approval')];
+            $errors[] = ['code' => 'auth-001', 'message' => translate('your_account_is_in_review_process').'. '.translate('please-wait_for_admin_approval')];
             return response()->json([
                 'errors' => $errors,
                 'loginStatus' => 'pending'
@@ -127,5 +125,51 @@ class LoginController extends Controller
                 'loginStatus' => 'unauthorized'
             ], 401);
         }
+    }
+
+    /**
+     * The guide the app walks a new seller through, written once, on the sign-in that hands out their first token.
+     *
+     * It used to be written before any credential was checked, for any address that matched a seller row, so an unauthenticated caller
+     * could create the row for a seller who has never signed in. It records nothing a caller needs before they hold a token.
+     */
+    private function startTheSetupGuide(Seller $seller): void
+    {
+        if (!isset($seller->shop) || !empty($seller->shop->setup_guide_app)) {
+            return;
+        }
+
+        Shop::where(['seller_id' => $seller['id']])->update([
+            'setup_guide_app' => json_encode([
+                'shop_setup' => 0,
+                'add_new_product' => Product::where(['added_by' => 'seller', 'user_id' => $seller['id']])->count() > 0 ? 1 : 0,
+                'order_setup' => 0,
+                'withdraw_setup' => 0,
+                'payment_information' => 0,
+            ]),
+        ]);
+    }
+
+    /**
+     * End the session this request is holding (K-12).
+     *
+     * A session on this API is nothing but the bearer token the row carries, so signing out has to
+     * take the token away on the SERVER: an app that forgets its own copy and nothing else leaves a
+     * live credential behind on a phone that has been sold, lent or stolen, and the token has no
+     * expiry to save it. The same controller mints it at login, which is why it is revoked here.
+     *
+     * The answer says nothing a client has to understand in words, deliberately: an app signs out
+     * by clearing its own store whatever the server says, and a message it would never show is a
+     * phrase in seven language files that nothing reads.
+     *
+     * Nothing else about the account changes. Replaying this request with the same token is answered
+     * 401 by {@see \App\Http\Middleware\SellerApiAuthMiddleware}, because the token no longer
+     * resolves to anybody -- which is the property being asked for, seen from the outside.
+     */
+    public function logout(Request $request, SellerTeamService $team): JsonResponse
+    {
+        $team->signOut(principal: $request->attributes->get(SellerApiAuthMiddleware::PRINCIPAL));
+
+        return response()->json(['signed_out' => true], 200);
     }
 }

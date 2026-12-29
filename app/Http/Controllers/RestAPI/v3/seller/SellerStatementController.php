@@ -78,30 +78,35 @@ class SellerStatementController extends Controller
 
         // Bounded, and said so in the documentation rather than silently truncated: a file that
         // quietly stops at 5,000 lines would be reconciled against and found to disagree.
-        $rows = $this->statements->rows(
-            $this->statements->statement($sellerId, $filters, perPage: 5000, page: 1)->items()
-        );
+        $entries = collect($this->statements->statement($sellerId, $filters, perPage: 5000, page: 1)->items());
+        $rows = $this->statements->rows($entries);
+        $currencies = $this->statements->currenciesOf($entries);
 
-        return response()->streamDownload(function () use ($rows) {
+        // Only the lines of an account in two currencies say which one they are in, so only its file has the column.
+        $namesTheCurrency = isset($rows[0]['currency_code']);
+
+        return response()->streamDownload(function () use ($rows, $currencies, $namesTheCurrency) {
             $handle = fopen('php://output', 'w');
             fputcsv($handle, [
                 translate('date'), translate('type'), translate('description'), translate('order'),
                 translate('credit'), translate('debit'), translate('balance'), translate('status'),
                 translate('payout'), translate('settlement'),
+                ...($namesTheCurrency ? [translate('Currency')] : []),
             ]);
 
             foreach ($rows as $row) {
                 fputcsv($handle, [
                     $row['created_at'],
-                    $row['entry_type'],
+                    translate($row['entry_type']),
                     $row['description'],
                     $row['order_id'],
-                    $row['credit'],
-                    $row['debit'],
-                    $row['balance_after'],
-                    $row['status'],
+                    amountForAFile(amount: $row['credit'], currencyCode: $currencies[$row['id']]),
+                    amountForAFile(amount: $row['debit'], currencyCode: $currencies[$row['id']]),
+                    amountForAFile(amount: $row['balance_after'], currencyCode: $currencies[$row['id']]),
+                    translate($row['status']),
                     $row['payout_reference'],
                     $row['settlement_reference'],
+                    ...($namesTheCurrency ? [$row['currency_code']] : []),
                 ]);
             }
 

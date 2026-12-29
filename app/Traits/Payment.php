@@ -2,10 +2,17 @@
 
 namespace App\Traits;
 
+use App\Exceptions\PaymentNamesNoCurrencyException;
+use App\Services\Payments\ConfirmedGatewayPolicy;
+use App\Services\Payments\PaymentAccountBinding;
+use App\Services\Storefront\GatewayCurrencyPolicy;
+use App\Services\Storefront\PaymentStorefront;
+use App\Services\Storefront\StorefrontPaymentMethods;
 use Illuminate\Contracts\Routing\UrlGenerator;
 use Illuminate\Foundation\Application;
 use InvalidArgumentException;
 use App\Models\PaymentRequest;
+use App\Services\Payments\PaymentGatewayCatalog;
 
 trait Payment
 {
@@ -19,15 +26,30 @@ trait Payment
             throw new InvalidArgumentException(translate('Additional data should be in a valid array'));
         }
 
+        // Written the one way every reader of it expects, once and before anything judges it, so that what is judged is what is stored and what the
+        // gateway is told. An amount in no currency is refused here, where no payment has been written yet (axis-d:811).
+        $currencyCode = strtoupper(trim((string) $payment_info->getCurrencyCode()));
+        if ($currencyCode === '') {
+            throw new PaymentNamesNoCurrencyException();
+        }
+
+        app(StorefrontPaymentMethods::class)->assertNotSwitchedOff(method: StorefrontPaymentMethods::DIGITAL_PAYMENT);
+        app(GatewayCurrencyPolicy::class)->assertAcceptable(gateway: (string) $payment_info->getPaymentMethod(), currencyCode: $currencyCode);
+        app(ConfirmedGatewayPolicy::class)->assertConfirmed(gateway: (string) $payment_info->getPaymentMethod(), currencyCode: $currencyCode);
+
         $payment = new PaymentRequest();
         $payment->payment_amount = $payment_info->getPaymentAmount();
         $payment->success_hook = $payment_info->getSuccessHook();
         $payment->failure_hook = $payment_info->getFailureHook();
         $payment->payer_id = $payment_info->getPayerId();
         $payment->receiver_id = $payment_info->getReceiverId();
-        $payment->currency_code = strtoupper($payment_info->getCurrencyCode());
+        $payment->currency_code = $currencyCode;
         $payment->payment_method = $payment_info->getPaymentMethod();
-        $payment->additional_data = json_encode($payment_info->getAdditionalData());
+        $payment->additional_data = json_encode(app(PaymentAccountBinding::class)->record(
+            additionalData: PaymentStorefront::record(additionalData: $payment_info->getAdditionalData()),
+            gateway: (string) $payment_info->getPaymentMethod(),
+            currencyCode: $currencyCode,
+        ));
         $payment->payer_information = json_encode($payer->information());
         $payment->receiver_information = json_encode($receiver->information());
         $payment->external_redirect_link = $payment_info->getExternalRedirectLink();
@@ -36,46 +58,7 @@ trait Payment
         $payment->payment_platform = $payment_info->getPaymentPlatForm();
         $payment->save();
 
-        $routes = [
-            'ssl_commerz' => 'payment/sslcommerz/pay',
-            'stripe' => 'payment/stripe/pay',
-            'paymob_accept' => 'payment/paymob/pay',
-            'flutterwave' => 'payment/flutterwave-v3/pay',
-            'paytm' => 'payment/paytm/pay',
-            'paypal' => 'payment/paypal/pay',
-            'paytabs' => 'payment/paytabs/pay',
-            'liqpay' => 'payment/liqpay/pay',
-            'razor_pay' => 'payment/razor-pay/pay',
-            'senang_pay' => 'payment/senang-pay/pay',
-            'mercadopago' => 'payment/mercadopago/pay',
-            'bkash' => 'payment/bkash/make-payment',
-            'paystack' => 'payment/paystack/pay',
-            'paymera' => 'payment/paymera/pay',
-            'fatoorah' => 'payment/fatoorah/pay',
-            'xendit' => 'payment/xendit/pay',
-            'amazon_pay' => 'payment/amazon/pay',
-            'iyzi_pay' => 'payment/iyzipay/pay',
-            'hyper_pay' => 'payment/hyperpay/pay',
-            'foloosi' => 'payment/foloosi/pay',
-            'ccavenue' => 'payment/ccavenue/pay',
-            'pvit' => 'payment/pvit/pay',
-            'moncash' => 'payment/moncash/pay',
-            'thawani' => 'payment/thawani/pay',
-            'tap' => 'payment/tap/pay',
-            'viva_wallet' => 'payment/viva/pay',
-            'hubtel' => 'payment/hubtel/pay',
-            'maxicash' => 'payment/maxicash/pay',
-            'esewa' => 'payment/esewa/pay',
-            'swish' => 'payment/swish/pay',
-            'momo' => 'payment/momo/pay',
-            'payfast' => 'payment/payfast/pay',
-            'worldpay' => 'payment/worldpay/pay',
-            'sixcash' => 'payment/sixcash/pay',
-            'phonepe' => 'payment/phonepe/pay',
-            'cashfree' => 'payment/cashfree/pay',
-            'instamojo' => 'payment/instamojo/pay',
-            'mercadopago_pix' => 'payment/mercadopago_pix/pay',
-        ];
+        $routes = PaymentGatewayCatalog::startRoutes();
         if (array_key_exists($payment->payment_method, $routes)) {
             return url("{$routes[$payment->payment_method]}/?payment_id={$payment->id}");
         } else {

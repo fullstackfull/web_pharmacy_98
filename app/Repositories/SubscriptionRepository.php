@@ -2,6 +2,7 @@
 
 namespace App\Repositories;
 
+use App\Enums\PagedList;
 use App\Contracts\Repositories\SubscriptionRepositoryInterface;
 use App\Models\Subscription;
 use Illuminate\Database\Eloquent\Collection;
@@ -40,7 +41,9 @@ class SubscriptionRepository implements SubscriptionRepositoryInterface
     {
         $query = $this->subscription->where($filters)->with($relations)
             ->when($searchValue, function ($query) use ($searchValue) {
-                $query->orWhere('email', 'like', "%$searchValue%");
+                $query->where(function ($query) use ($searchValue) {
+                    $query->orWhere('email', 'like', "%$searchValue%");
+                });
             })->when(!empty($orderBy), function ($query) use ($orderBy) {
                 $query->orderBy(array_key_first($orderBy), array_values($orderBy)[0]);
             });
@@ -52,7 +55,9 @@ class SubscriptionRepository implements SubscriptionRepositoryInterface
         $query = $this->subscription->where($filters)
             ->with($relations)
             ->when($searchValue, function ($query) use ($searchValue) {
-                $query->orWhere('email', 'like', "%$searchValue%");
+                $query->where(function ($query) use ($searchValue) {
+                    $query->orWhere('email', 'like', "%$searchValue%");
+                });
             })
             ->when(!empty($whereBetween) && !empty($whereBetweenFilters), function ($query) use ($whereBetween, $whereBetweenFilters) {
                 $query->whereBetween($whereBetween, $whereBetweenFilters);
@@ -62,12 +67,11 @@ class SubscriptionRepository implements SubscriptionRepositoryInterface
             });
 
         if (!empty($takeItem) && $dataLimit == 'all') {
-            return $query->get()->slice(0, $takeItem)->values();
+            return $query->limit((int) $takeItem)->get();
         } else if (!empty($takeItem) && $dataLimit != 'all') {
-            $allResults = $query->get();
-            $allResults = $allResults->slice(0, $takeItem);
+            $allResults = $query->limit((int) $takeItem)->get();
             $page = request('page') ?? 1;
-            $perPage = $dataLimit;
+            $perPage = PagedList::sizeOrTheShopsDefault(asked: $dataLimit);
             $paginator = new LengthAwarePaginator(
                 items: $allResults->forPage($page, $perPage)->values(),
                 total: $allResults->count(),

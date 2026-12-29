@@ -37,6 +37,10 @@ class User extends Authenticatable
      */
     protected $hidden = [
         'password', 'remember_token',
+        // The platform's own bookkeeping about an account, hidden here as `App\Models\User` hides it.
+        'canonical_phone', 'added_by_seller_id', 'social_id',
+        'temporary_token', 'cm_firebase_token', 'cm_firebase_token_web', 'email_verification_token',
+        'payment_card_last_four', 'payment_card_brand', 'payment_card_fawry_token',
     ];
 
     /**
@@ -59,9 +63,10 @@ class User extends Authenticatable
         return $this->hasMany(Wishlist::class, 'customer_id');
     }
 
+    /** THIS customer's orders, not the orders of the guest whose id matches theirs -- the rule of `App\Models\User::orders()` (A2-10). */
     public function orders()
     {
-        return $this->hasMany(Order::class, 'customer_id');
+        return $this->hasMany(Order::class, 'customer_id')->where('is_guest', 0);
     }
 
     public function customer(): BelongsTo

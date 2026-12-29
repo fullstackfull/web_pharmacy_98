@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Admin\Deliveryman;
 use App\Contracts\Repositories\DeliveryManWalletRepositoryInterface;
 use App\Contracts\Repositories\WithdrawRequestRepositoryInterface;
 use App\Enums\ExportFileNames\Admin\DeliverymanWithdraw as DeliverymanWithdrawExport;
+use App\Enums\PagedList;
 use App\Events\WithdrawStatusUpdateEvent;
 use App\Exports\DeliveryManWithdrawRequestExport;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\ScopeOrdersToStaffCountries;
 use App\Http\Requests\Vendor\DeliveryManWithdrawRequest;
 use App\Services\DeliveryManWalletService;
 use App\Services\DeliveryManWithdrawService;
@@ -29,6 +31,7 @@ class DeliverymanWithdrawController extends Controller
         private readonly DeliveryManWalletRepositoryInterface $deliveryManWalletRepo,
     )
     {
+        $this->middleware(ScopeOrdersToStaffCountries::class);
     }
 
     /**
@@ -44,9 +47,17 @@ class DeliverymanWithdrawController extends Controller
             searchValue: requestString('searchValue') ?: null,
             filters: ['admin_id' => 0, 'whereNotNull' => 'delivery_man_id', 'status' => $request['status']],
             relations: ['deliveryMan'],
-            dataLimit: getWebConfig('pagination_limit')
+            dataLimit: PagedList::sizeOrTheShopsDefault()
         );
-        return view('admin-views.delivery-man.withdraw.index', compact('withdrawRequests'));
+        $pending = $this->withdrawRequestRepo->getListWhere(
+            filters: ['admin_id' => 0, 'whereNotNull' => 'delivery_man_id', 'status' => 'pending'],
+            dataLimit: 'all',
+        );
+
+        return view('admin-views.delivery-man.withdraw.index', [
+            'withdrawRequests' => $withdrawRequests,
+            'waiting' => ['count' => $pending->count(), 'oldest' => $pending->min('created_at')],
+        ]);
     }
 
     public function getFiltered(Request $request): JsonResponse
@@ -56,11 +67,11 @@ class DeliverymanWithdrawController extends Controller
             searchValue: requestString('searchValue') ?: null,
             filters: ['admin_id' => 0, 'whereNotNull' => 'delivery_man_id', 'status' => $request['status']],
             relations: ['deliveryMan'],
-            dataLimit: getWebConfig('pagination_limit')
+            dataLimit: PagedList::sizeOrTheShopsDefault()
         );
         return response()->json([
             'view' => view('admin-views.delivery-man.withdraw._table', compact('withdrawRequests'))->render(),
-            'count' => $withdrawRequests->count(),
+            'count' => $withdrawRequests->total(),
         ], 200);
     }
 
@@ -71,6 +82,8 @@ class DeliverymanWithdrawController extends Controller
             filters: ['whereNotNull' => 'delivery_man_id'],
             relations: ['deliveryMan'],
         );
+        abort_if(boolean: !$details, code: 404);
+
         return response()->json(['view' => view('admin-views.delivery-man.withdraw._details', compact('details'))->render()]);
     }
 
@@ -81,17 +94,20 @@ class DeliverymanWithdrawController extends Controller
         if (!$withdraw) {
             return response()->json(['error' => translate('Invalid_withdraw')]);
         }
-        $wallet = $this->deliveryManWalletRepo->getFirstWhere(params: ['delivery_man_id' => $withdraw['delivery_man_id']]);
-        if (!$wallet) {
-            $deliverymanWalletData = $deliveryManWalletService->getDeliveryManData(id: $withdraw['delivery_man_id'], deliverymanCharge: 0, cashInHand: 0);
-            $this->deliveryManWalletRepo->add(data: $deliverymanWalletData);
-            $wallet = $this->deliveryManWalletRepo->getFirstWhere(params: ['delivery_man_id' => $withdraw['delivery_man_id']]);
+        // A delivery man who has never been paid has no wallet row yet, and the decision moves one: it is made here so that the
+        // settlement below finds a row to lock. The settlement re-reads it under that lock, which is the only read its totals come from.
+        if (!$this->deliveryManWalletRepo->getFirstWhere(params: ['delivery_man_id' => $withdraw['delivery_man_id']])) {
+            $this->deliveryManWalletRepo->add(data: $deliveryManWalletService->getDeliveryManData(
+                id: $withdraw['delivery_man_id'],
+                deliverymanCharge: 0,
+                cashInHand: 0,
+            ));
         }
-        $formatData = $deliveryManWithdrawService->getUpdateData(request: $request, wallet: $wallet, withdraw: $withdraw);
-        $walletData = $formatData['wallet'];
-        $withdrawData = $formatData['withdraw'];
-        $this->deliveryManWalletRepo->update(id: $wallet->id, data: $walletData);
-        $this->withdrawRequestRepo->update(id: $withdrawId, data: $withdrawData);
+
+        if (!$deliveryManWithdrawService->settle(request: $request, withdraw: $withdraw)) {
+            return response()->json(['error' => translate('this_withdraw_request_has_already_been_processed')]);
+        }
+
         if (!empty($withdraw->deliveryMan?->fcm_token)) {
             WithdrawStatusUpdateEvent::dispatch('withdraw_request_status_message', 'delivery_man', $withdraw->deliveryMan?->app_language ?? getDefaultLanguage(), $request['approved'], $withdraw->deliveryMan?->fcm_token);
         }

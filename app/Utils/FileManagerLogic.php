@@ -25,7 +25,6 @@ class FileManagerLogic
                 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
                 curl_setopt($ch, CURLOPT_HEADER, true);
                 curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true); // Follow redirects if necessary
-                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false); // Ignore SSL verification if needed
                 curl_exec($ch);
 
                 $contentLength = curl_getinfo($ch, CURLINFO_CONTENT_LENGTH_DOWNLOAD);
@@ -41,7 +40,9 @@ class FileManagerLogic
 
                 return sprintf("%.{$decimals}f", $contentLength / (1024 ** $factor)) . ' ' . $sizeUnits[$factor];
             } catch (Exception $exception) {
-                return 'Error: ' . $exception->getMessage();
+                report($exception);
+
+                return 'Unknown Size';
             }
         }
         return 'Invalid File';

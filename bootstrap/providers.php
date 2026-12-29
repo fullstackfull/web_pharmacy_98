@@ -4,7 +4,6 @@ return [
     App\Providers\AppServiceProvider::class,
     App\Providers\AuthServiceProvider::class,
     // App\Providers\BroadcastServiceProvider::class, // enable if you use broadcasting
-    // App\Providers\EventServiceProvider::class,
     App\Providers\FirebaseServiceProvider::class,
     App\Providers\RouteServiceProvider::class,
     App\Providers\MailConfigServiceProvider::class,
@@ -17,7 +16,11 @@ return [
     App\Providers\SeoServiceProvider::class,
     App\Providers\SellerCenterServiceProvider::class,
     App\Providers\MonitoringServiceProvider::class,
+    App\Providers\MigrationServiceProvider::class,
     App\Providers\AnalyticsServiceProvider::class,
+    App\Providers\FulfillmentServiceProvider::class,
+    App\Providers\SalesChannelsServiceProvider::class,
+    App\Providers\PlatformAdminServiceProvider::class,
 
     // Third-party packages
     Intervention\Image\ImageServiceProvider::class,

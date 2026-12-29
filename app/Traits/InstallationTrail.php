@@ -7,7 +7,9 @@ use App\Models\BusinessSetting;
 use App\Models\EmailTemplate;
 use App\Models\NotificationMessage;
 use App\Models\ShippingType;
+use App\Services\Seo\StorefrontRobotsFile;
 use App\Models\Shop;
+use App\Utils\AtomicFile;
 use Exception;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -19,7 +21,7 @@ trait InstallationTrail
     public static function updateRobotTexFile(): void
     {
         try {
-            $path = DOMAIN_POINTED_DIRECTORY == 'public' ? public_path('robots.txt') : base_path('robots.txt');
+            $path = StorefrontRobotsFile::path();
             if (!File::exists($path)) {
                 fopen($path, "w") or die("Unable to open file!");
             }
@@ -216,15 +218,17 @@ trait InstallationTrail
         foreach ($array_for_customer_message_key as $key => $value) {
             $key_check = $user_type_customer->where('key', $value)->first();
             if ($key_check == null) {
-                DB::table('notification_messages')->updateOrInsert(['user_type' => 'customer'],
-                    [
-                        'user_type' => 'customer',
-                        'key' => $value,
-                        'message' => 'customize your' . ' ' . str_replace('_', ' ', $value) . ' ' . 'message',
-                        'created_at' => now(),
-                        'updated_at' => now(),
-                    ]
-                );
+                // `insert`, as the seller and delivery-man loops below already do, and NOT `updateOrInsert(['user_type' => 'customer'])`:
+                // that matched on the user type alone, so the first key was inserted and every key after it UPDATED that same row's `key`.
+                // A fresh installation ended with ONE customer row, carrying whichever key came last, and the other twelve messages did
+                // not exist until somebody opened the admin's push screen, which writes a row for every key it offers.
+                DB::table('notification_messages')->insert([
+                    'user_type' => 'customer',
+                    'key' => $value,
+                    'message' => 'customize your' . ' ' . str_replace('_', ' ', $value) . ' ' . 'message',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
             }
         }
         /**end for customer*/
@@ -242,7 +246,10 @@ trait InstallationTrail
             'order_refunded_message',
             'refund_request_canceled_message',
             'refund_request_status_changed_by_admin',
-
+            // Offered to a vendor by PushNotificationService's screen and raised by OrderManager::sendPushNotificationAfterDuePayment(),
+            // and seeded by nothing until now. It is sent only while `gcc.notifications.vendor_due_payment_and_refund_request` is on
+            // (owner-decisions item 18), so a seeded row changes nothing by itself -- it is the row that switch then reads.
+            'order_edit_due_payment_message',
         ];
         foreach ($array_for_seller_message_key as $key => $value) {
             $key_check = $user_type_seller->where('key', $value)->first();
@@ -321,7 +328,11 @@ trait InstallationTrail
         ];
 
         if (BusinessSetting::where(['type' => 'company_reliability'])->first() == false) {
-            BusinessSetting::insert(['type' => 'company_reliability'], [
+            // One array, not two: `insert()` takes a single set of values and silently dropped the second, so every
+            // install and every upgrade wrote a company_reliability row whose `value` was never set -- and the accessor
+            // that reads it walks the decode of that value.
+            BusinessSetting::insert([
+                'type' => 'company_reliability',
                 'value' => json_encode($data),
             ]);
         }
@@ -345,11 +356,8 @@ trait InstallationTrail
             $adminEmail = '"' . str_replace('"', '\"', $adminEmail) . '"';
         }
 
-        $envPath = base_path('.env');
-        $existingEnv = file_exists($envPath) ? file_get_contents($envPath) : '';
-
         $updates = [
-            'APP_NAME' => '6valley' . time(),
+            'APP_NAME' => 'AURA' . time(),
             'APP_ENV' => 'live',
             'APP_KEY' => 'base64:' . $key,
             'APP_DEBUG' => 'false',
@@ -374,6 +382,16 @@ trait InstallationTrail
             'SOFTWARE_VERSION' => SOFTWARE_VERSION,
         ];
 
+        AtomicFile::rewrite(
+            path: app()->environmentFilePath(),
+            change: fn (string $existingEnv): string => self::withEnvironmentValues(existingEnv: $existingEnv, updates: $updates),
+            createWhenMissing: true,
+        );
+    }
+
+    /** @param array<string, string|null> $updates */
+    private static function withEnvironmentValues(string $existingEnv, array $updates): string
+    {
         $lines = explode(PHP_EOL, $existingEnv);
         $newLines = [];
         $updatedKeys = [];
@@ -406,6 +424,6 @@ trait InstallationTrail
             }
         }
 
-        file_put_contents($envPath, implode(PHP_EOL, $newLines) . PHP_EOL);
+        return implode(PHP_EOL, $newLines) . PHP_EOL;
     }
 }

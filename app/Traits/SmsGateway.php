@@ -415,7 +415,7 @@ trait  SmsGateway
             'body' => $xml
         ];
         try {
-            $client = new HttpClient();
+            $client = app(HttpClient::class);
 
             $response = $client->request('POST', "https://www.019sms.co.il/api", $options);
 
@@ -460,7 +460,6 @@ trait  SmsGateway
             curl_setopt($ch, CURLOPT_POST, 1);
             curl_setopt($ch, CURLOPT_POSTFIELDS, $data);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
             $response = curl_exec($ch);
             curl_close($ch);
             if (!is_numeric($response) && substr($response, 0, 13) == "SMS SUBMITTED") {

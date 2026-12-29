@@ -4,10 +4,13 @@ namespace App\Repositories;
 
 use App\Contracts\Repositories\BrandRepositoryInterface;
 use App\Models\Brand;
+use App\Models\OrderDetail;
+use App\Models\Product;
 use App\Models\Translation;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Arr;
 
 class BrandRepository implements BrandRepositoryInterface
 {
@@ -42,9 +45,7 @@ class BrandRepository implements BrandRepositoryInterface
     {
         $query = $this->brand->when(!empty($relations), function ($query) use ($relations) {
             $query->with($relations);
-        })->withCount('brandAllProducts')->with(['brandAllProducts' => function ($query) {
-            $query->withCount('orderDetails');
-        }])->when($searchValue, function ($query) use ($searchValue) {
+        })->withCount('brandAllProducts')->when($searchValue, function ($query) use ($searchValue) {
             $brandIds = $this->translation
                 ->where('translationable_type', 'App\Models\Brand')
                 ->where('key', 'name')
@@ -59,6 +60,10 @@ class BrandRepository implements BrandRepositoryInterface
             });
 
         })
+            ->when(isset($filters['with_order_lines_count']), function ($query) {
+                $query->addSelect(['order_lines_count' => OrderDetail::query()->selectRaw('count(*)')
+                    ->whereIn('product_id', Product::query()->withoutGlobalScope('translate')->select('id')->whereColumn('products.brand_id', 'brands.id'))]);
+            })
             ->when(isset($filters['name']), function ($query) use ($filters) {
                 return $query->where(['name' => $filters['name']]);
             })
@@ -69,16 +74,16 @@ class BrandRepository implements BrandRepositoryInterface
                 $query->orderBy(array_key_first($orderBy), array_values($orderBy)[0]);
             });
         $filters += ['searchValue' => $searchValue];
-        return $dataLimit == 'all' ? $query->get() : $query->paginate($dataLimit)->appends($filters);
+        return $dataLimit == 'all' ? $query->get() : $query->paginate($dataLimit)->appends(Arr::except($filters, 'with_order_lines_count'));
     }
 
     public function getListWhereIn(array $orderBy = [], ?string $searchValue = null, array $filters = [], array $whereIn = [], array $relations = [], array $nullFields = [], int|string $dataLimit = DEFAULT_DATA_LIMIT, ?int $offset = null): Collection|LengthAwarePaginator
     {
         $query = $this->brand
-            ->withCount('brandAllProducts')->with(['brandAllProducts' => function ($query) {
-                $query->withCount('orderDetails');
-            }])->when($searchValue, function ($query) use ($searchValue) {
-                $query->Where('name', 'like', "%$searchValue%")->orWhere('id', $searchValue);
+            ->withCount('brandAllProducts')->when($searchValue, function ($query) use ($searchValue) {
+                $query->where(function ($query) use ($searchValue) {
+                    $query->Where('name', 'like', "%$searchValue%")->orWhere('id', $searchValue);
+                });
             })
             ->when(isset($filters['name']), function ($query) use ($filters) {
                 return $query->where(['name' => $filters['name']]);
@@ -104,7 +109,9 @@ class BrandRepository implements BrandRepositoryInterface
 
     public function update(string $id, array $data): bool
     {
-        return $this->brand->find($id)->update($data);
+        $brand = $this->brand->find($id);
+
+        return $brand ? $brand->update($data) : false;
     }
 
     public function delete(array $params): bool

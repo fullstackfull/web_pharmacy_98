@@ -4,15 +4,24 @@ namespace App\Http\Controllers\Admin;
 
 use App\Contracts\Repositories\VendorRepositoryInterface;
 use App\Enums\ExportFileNames\Admin\Report;
+use App\Services\Dashboard\DashboardPeriod;
+use App\Services\Panel\MarketsOfTheReader;
+use App\Services\Panel\OrderOfAList;
+use App\Services\Reports\ReportWindow;
+use App\Services\Reports\WhatWasSoldOverTime;
 use App\Utils\Helpers;
 use App\Exports\OrderReportExport;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\ScopeOrdersToStaffCountries;
 use App\Models\Order;
 use App\Models\Seller;
 use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 use FontLib\Table\Type\name;
 use Illuminate\Contracts\View\View as ViewResponse;
+use App\Services\Reports\HowTheOrdersWerePaid;
+use App\Services\Reports\OrderReportTotals;
+use App\Services\Reports\TotalsInCurrencyBlocks;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\View;
@@ -23,14 +32,19 @@ class OrderReportController extends Controller
 {
     public function __construct(
         private readonly VendorRepositoryInterface $vendorRepo,
+        private readonly TotalsInCurrencyBlocks $totals,
+        private readonly HowTheOrdersWerePaid $payments,
+        private readonly WhatWasSoldOverTime $overTime,
+        private readonly MarketsOfTheReader $marketsOfTheReader,
     )
     {
+        $this->middleware(ScopeOrdersToStaffCountries::class);
     }
 
     public function order_list(Request $request): ViewResponse
     {
         $seller_id = $request->seller_id ?? 'all';
-        $date_type = $request->date_type ?? 'this_year';
+        $date_type = ReportWindow::typeAsked(request: $request);
         $from = $request['from'];
         $to = $request['to'];
         $search = $request['search'];
@@ -40,7 +54,8 @@ class OrderReportController extends Controller
         $chart_data = self::order_report_chart_filter($request);
 
         $orders = self::all_order_table_data_filter($request);
-        $orders = $orders->latest('created_at')->paginate(Helpers::pagination_limit())->appends($query_param);
+        $sorting = $this->orderOfTheOrders(request: $request);
+        $orders = $sorting->of(rows: $orders->latest('created_at')->latest('id'))->paginate(Helpers::pagination_limit())->appends($query_param + $sorting->inTheAddress());
 
         $ongoing_order_query = Order::whereIn('order_status', ['out_for_delivery', 'processing', 'confirmed', 'pending']);
         $ongoing_order = self::order_count($request, $ongoing_order_query);
@@ -66,7 +81,6 @@ class OrderReportController extends Controller
                     $q->where(['seller_id' => $seller_id, 'seller_is' => 'seller']);
                 });
             });
-        $due_amount = self::date_wise_common_filter($due_amount_order_query, $date_type, $from, $to)->sum('order_amount');
 
         $settled_amount_query = Order::where('order_status', 'delivered')
             ->when($seller_id != 'all', function ($query) use ($seller_id) {
@@ -76,7 +90,6 @@ class OrderReportController extends Controller
                     $q->where(['seller_id' => $seller_id, 'seller_is' => 'seller']);
                 });
             });
-        $settled_amount = self::date_wise_common_filter($settled_amount_query, $date_type, $from, $to)->sum('order_amount');
 
         $referral_discount_query = Order::where('order_status', 'delivered')
             ->when($seller_id != 'all', function ($query) use ($seller_id) {
@@ -87,8 +100,32 @@ class OrderReportController extends Controller
                 });
             });
 
-        $totalReferralDiscount = self::date_wise_common_filter($referral_discount_query, $date_type, $from, $to)->sum('refer_and_earn_discount');
-        $payment_data = self::getAdminOrderListPaymentFormattedData(request: $request);
+        $order_amounts = $this->totals->ofOrders(sums: [
+            'due_amount' => [
+                'orders' => self::date_wise_common_filter($due_amount_order_query, $date_type, $from, $to),
+                'column' => 'order_amount',
+            ],
+            'settled_amount' => [
+                'orders' => self::date_wise_common_filter($settled_amount_query, $date_type, $from, $to),
+                'column' => 'order_amount',
+            ],
+            'referral_discount' => [
+                'orders' => self::date_wise_common_filter($referral_discount_query, $date_type, $from, $to),
+                'column' => 'refer_and_earn_discount',
+            ],
+        ]);
+        ['due_amount' => $due_amount, 'settled_amount' => $settled_amount] = $order_amounts['statistics'];
+        $order_amount_blocks = $order_amounts['statistics_blocks'];
+
+        $payments = $this->payments->ofOrders(orders: self::pie_chart_common_query($request, Order::where(['order_status' => 'delivered'])));
+        $payment_data = $payments['statistics'];
+        $payment_blocks = $payments['statistics_blocks'];
+
+        $period = new DashboardPeriod(type: $date_type, window: ReportWindow::make(type: $date_type, from: $from, to: $to));
+        $sold = $this->overTime->of(
+            orders: fn (ReportWindow $window) => self::order_report_chart_common_query($request, $window->from, $window->to),
+            period: $period,
+        );
 
         $chartDataOrderAmountLabel = array_values(collect(array_keys($chart_data['order_amount']))->map(function ($item) use ($request) {
             if ($request['date_type'] == 'this_month') {
@@ -97,98 +134,37 @@ class OrderReportController extends Controller
             return $item;
         })->toArray());
 
-        return view('admin-views.report.order-index', compact('orders', 'order_count', 'payment_data', 'chart_data', 'due_amount', 'settled_amount', 'sellers', 'seller_id', 'search', 'date_type', 'from', 'to', 'totalReferralDiscount', 'chartDataOrderAmountLabel'));
+        return view('admin-views.report.order-index', compact('orders', 'order_count', 'payment_data', 'payment_blocks', 'chart_data',
+            'due_amount', 'settled_amount', 'order_amount_blocks', 'sellers', 'seller_id', 'search', 'date_type', 'from', 'to',
+            'chartDataOrderAmountLabel', 'period', 'sold', 'sorting'));
     }
 
-    public function getAdminOrderListPaymentFormattedData(object|array $request): array
+    private function orderOfTheOrders(Request $request): OrderOfAList
     {
-        $digitalPaymentQuery = Order::where(['order_status' => 'delivered'])->whereNotIn('payment_method', ['cash', 'cash_on_delivery', 'pay_by_wallet', 'offline_payment']);
-        $digitalPayment = self::pie_chart_common_query($request, $digitalPaymentQuery)->sum('init_order_amount');
+        $areOfOneMoney = $this->marketsOfTheReader->shareOneMoney(markets: $this->marketsOfTheReader->of(admin: auth('admin')->user()));
 
-        $cashPaymentQuery = Order::where(['order_status' => 'delivered'])->whereIn('payment_method', ['cash', 'cash_on_delivery']);
-        $cashPayment = self::pie_chart_common_query($request, $cashPaymentQuery)->sum('init_order_amount');
-
-        $walletPaymentQuery = Order::where(['order_status' => 'delivered'])->where(['payment_method' => 'pay_by_wallet']);
-        $walletPayment = self::pie_chart_common_query($request, $walletPaymentQuery)->sum('init_order_amount');
-
-        $offlinePaymentQuery = Order::where(['order_status' => 'delivered'])->where(['payment_method' => 'offline_payment']);
-        $offlinePayment = self::pie_chart_common_query($request, $offlinePaymentQuery)->sum('init_order_amount');
-
-        $orderEditHistory = self::pie_chart_common_query($request, Order::where(['order_status' => 'delivered'])->with(['orderEditHistory']))->get();
-        $orderEditDigitalPayment = 0;
-        $orderEditCashPayment = 0;
-        $orderEditWalletPayment = 0;
-        $orderEditOfflinePayment = 0;
-        $orderEditReturnAmount = 0;
-
-        foreach ($orderEditHistory as $editHistory) {
-
-            $orderEditDigitalPayment += $editHistory?->orderEditHistory?->filter(function ($item) use ($request) {
-                if ($item?->order_due_payment_method != null && $item?->order_due_payment_status == 'paid' && !in_array($item->order_due_payment_method, ['cash_on_delivery', 'wallet', 'offline_payment'])) {
-                    return $item;
-                }
-                return null;
-            })->sum('order_due_amount');
-
-            $orderEditCashPayment += $editHistory?->orderEditHistory?->filter(function ($item) use ($request) {
-                if ($item?->order_due_payment_method == 'cash_on_delivery' && $item?->order_due_payment_status == 'paid') {
-                    return $item;
-                }
-                return null;
-            })->sum('order_due_amount');
-
-            $orderEditWalletPayment += $editHistory?->orderEditHistory?->filter(function ($item) use ($request) {
-                if ($item?->order_due_payment_method == 'wallet' && $item?->order_due_payment_status == 'paid') {
-                    return $item;
-                }
-                return null;
-            })->sum('order_due_amount');
-
-            $orderEditOfflinePayment += $editHistory?->orderEditHistory?->filter(function ($item) use ($request) {
-                if ($item?->order_due_payment_method == 'offline_payment' && $item?->order_due_payment_status == 'paid') {
-                    return $item;
-                }
-                return null;
-            })->sum('order_due_amount');
-
-            $orderEditReturnAmount += $editHistory?->orderEditHistory?->filter(function ($item) use ($request) {
-                if ($item?->order_return_payment_status == 'returned') {
-                    return $item;
-                }
-                return null;
-            })->sum('order_return_amount');
-        }
-
-        $editTotalPayment = $orderEditCashPayment + $orderEditWalletPayment + $orderEditDigitalPayment + $orderEditOfflinePayment;
-        $totalPayment = $cashPayment + $walletPayment + $digitalPayment + $offlinePayment;
-
-        return [
-            'cash_payment' => $cashPayment + $orderEditCashPayment,
-            'wallet_payment' => $walletPayment + $orderEditWalletPayment,
-            'offline_payment' => $offlinePayment + $orderEditOfflinePayment,
-            'digital_payment' => $digitalPayment + $orderEditDigitalPayment,
-            'total_payment' => ($totalPayment + $editTotalPayment) - $orderEditReturnAmount,
-            'return_amount' => $orderEditReturnAmount,
-        ];
+        return OrderOfAList::asked(request: $request, columns: [
+            'number' => ['created_at', OrderOfAList::DAYS],
+            'amount' => $areOfOneMoney ? ['order_amount', OrderOfAList::FIGURES] : null,
+        ], byItself: '-number');
     }
-
 
     public function order_report_chart_filter($request)
     {
         $from = $request['from'];
         $to = $request['to'];
-        $date_type = $request['date_type'] ?? 'this_year';
+        $date_type = ReportWindow::typeAsked(request: $request);
 
         if ($date_type == 'this_year') {
             $number = 12;
             $default_inc = 1;
             $current_start_year = date('Y-01-01');
-            $current_end_year = date('Y-12-31');
-            $from_year = Carbon::parse($from)->format('Y');
+            $current_end_year = date('Y-12-31 23:59:59');
+            $from_year = date('Y');
             return self::order_report_same_year($request, $current_start_year, $current_end_year, $from_year, $number, $default_inc);
         } elseif ($date_type == 'this_month') { //this month table
             $current_month_start = date('Y-m-01');
-            $current_month_end = date('Y-m-t');
+            $current_month_end = date('Y-m-t 23:59:59');
             $inc = 1;
             $month = date('m');
             $number = date('d', strtotime($current_month_end));
@@ -222,8 +198,8 @@ class OrderReportController extends Controller
     {
         $orders = self::order_report_chart_common_query($request, $start_date, $end_date)
             ->selectRaw('sum(order_amount) as order_amount, YEAR(created_at) year, MONTH(created_at) month')
-            ->groupBy(DB::raw("DATE_FORMAT(created_at, '%M')"))
-            ->latest('created_at')->get();
+            ->groupBy(DB::raw('YEAR(created_at), MONTH(created_at)'))
+            ->orderByRaw('YEAR(created_at) DESC, MONTH(created_at) DESC')->get();
 
         for ($inc = $default_inc; $inc <= $number; $inc++) {
             $month = substr(date("F", strtotime("2023-$inc-01")), 0, 3);
@@ -247,8 +223,8 @@ class OrderReportController extends Controller
 
         $orders = self::order_report_chart_common_query($request, $start_date, $end_date)
             ->selectRaw('sum(order_amount) as order_amount, YEAR(created_at) year, MONTH(created_at) month, DAY(created_at) day')
-            ->groupBy(DB::raw("DATE_FORMAT(created_at, '%D')"))
-            ->latest('created_at')->get();
+            ->groupBy(DB::raw('YEAR(created_at), MONTH(created_at), DAY(created_at)'))
+            ->orderByRaw('max(created_at) desc')->get();
 
         for ($inc = $default_inc; $inc <= $number; $inc++) {
             $order_amount[$inc] = 0;
@@ -281,8 +257,8 @@ class OrderReportController extends Controller
                 DB::raw('sum(order_amount) as order_amount'),
                 DB::raw("(DATE_FORMAT(created_at, '%W')) as day")
             )
-            ->groupBy(DB::raw("DATE_FORMAT(created_at, '%D')"))
-            ->latest('created_at')->get();
+            ->groupBy(DB::raw("DATE_FORMAT(created_at, '%W')"))
+            ->orderByRaw('max(created_at) desc')->get();
 
         for ($inc = 0; $inc <= $number; $inc++) {
             $order_amount[$day_name[$inc]] = 0;
@@ -308,8 +284,8 @@ class OrderReportController extends Controller
                 DB::raw('sum(order_amount) as order_amount'),
                 DB::raw("(DATE_FORMAT(created_at, '%W')) as day")
             )
-            ->groupBy(DB::raw("DATE_FORMAT(created_at, '%D')"))
-            ->latest('created_at')->get();
+            ->groupBy(DB::raw("DATE_FORMAT(created_at, '%W')"))
+            ->orderByRaw('max(created_at) desc')->get();
 
         for ($inc = 0; $inc < $number; $inc++) {
             $order_amount[$dayName[$inc]] = 0;
@@ -329,8 +305,8 @@ class OrderReportController extends Controller
     {
         $orders = self::order_report_chart_common_query($request, $start_date, $end_date)
             ->selectRaw('sum(order_amount) as order_amount, YEAR(created_at) year')
-            ->groupBy(DB::raw("DATE_FORMAT(created_at, '%Y')"))
-            ->latest('created_at')->get();
+            ->groupBy(DB::raw('YEAR(created_at)'))
+            ->orderByRaw('YEAR(created_at) DESC')->get();
 
         for ($inc = $from_year; $inc <= $to_year; $inc++) {
             $order_amount[$inc] = 0;
@@ -365,7 +341,7 @@ class OrderReportController extends Controller
         $from = $request['from'];
         $to = $request['to'];
         $seller_id = $request['seller_id'] ?? 'all';
-        $date_type = $request['date_type'] ?? 'this_year';
+        $date_type = ReportWindow::typeAsked(request: $request);
 
         $query_f = $query->when($seller_id != 'all', function ($query) use ($seller_id) {
             $query->when($seller_id == 'inhouse', function ($q) {
@@ -380,7 +356,7 @@ class OrderReportController extends Controller
 
     public function orderReportExportExcel(Request $request): BinaryFileResponse
     {
-        $orders = self::all_order_table_data_filter($request)->latest('created_at')->get();
+        $orders = $this->orderOfTheOrders(request: $request)->of(rows: self::all_order_table_data_filter($request)->latest('created_at'))->get();
         $vendor = $request->has('seller_id') && $request['seller_id'] != 'inhouse' && $request['seller_id'] != 'all' ? ($this->vendorRepo->getFirstWhere(params: ['id' => $request['seller_id']], relations: ['shop'])) : ($request['seller_id'] ?? 'all');
         $data = [
             'orders' => $orders,
@@ -388,7 +364,7 @@ class OrderReportController extends Controller
             'vendor' => $vendor,
             'from' => $request['from'],
             'to' => $request['to'],
-            'dateType' => $request['date_type'] ?? 'this_year'
+            'dateType' => ReportWindow::typeAsked(request: $request)
         ];
         return Excel::download(new OrderReportExport($data), Report::ORDER_REPORT_LIST);
     }
@@ -399,12 +375,14 @@ class OrderReportController extends Controller
         $from = $request['from'];
         $to = $request['to'];
         $seller_id = $request['seller_id'] ?? 'all';
-        $date_type = $request['date_type'] ?? 'this_year';
+        $date_type = ReportWindow::typeAsked(request: $request);
 
         $orders_query = Order::with(['orderTransaction'])->withSum('details', 'tax')
             ->withSum('details', 'discount')
             ->when($search, function ($q) use ($search) {
-                $q->orWhere('id', 'like', "%{$search}%");
+                $q->where(function ($q) use ($search) {
+                    $q->orWhere('id', 'like', "%{$search}%");
+                });
             })
             ->when($seller_id != 'all', function ($query) use ($seller_id) {
                 $query->when($seller_id == 'inhouse', function ($q) {
@@ -421,7 +399,7 @@ class OrderReportController extends Controller
         $from = $request['from'];
         $to = $request['to'];
         $seller_id = $request['seller_id'] ?? 'all';
-        $date_type = $request['date_type'] ?? 'this_year';
+        $date_type = ReportWindow::typeAsked(request: $request);
 
         $query_f = $query->when($seller_id != 'all', function ($query) use ($seller_id) {
             $query->when($seller_id == 'inhouse', function ($q) {
@@ -455,28 +433,12 @@ class OrderReportController extends Controller
             });
     }
 
-    public function exportOrderReportInPDF(Request $request)
+    public function exportOrderReportInPDF(Request $request, OrderReportTotals $totals)
     {
-        $dateType = $request['date_type'] ?? 'this_year';
+        $dateType = ReportWindow::typeAsked(request: $request);
 
-        $orders = self::all_order_table_data_filter($request)->latest('created_at')->get();
+        $orders = $this->orderOfTheOrders(request: $request)->of(rows: self::all_order_table_data_filter($request)->latest('created_at'))->get();
         $seller = $request->has('seller_id') && $request['seller_id'] != 'inhouse' && $request['seller_id'] != 'all' ? (Seller::with('shop')->find($request['seller_id'])->f_name) : ($request['seller_id'] ?? 'all');
-
-        $totalOrderAmount = $orders->sum('order_amount') ?? 0;
-        $totalProductDiscount = $orders->sum('details_sum_discount') ?? 0;
-        $totalCouponDiscount = $orders->sum('discount_amount') ?? 0;
-        $totalReferralDiscount = $orders->sum('refer_and_earn_discount') ?? 0;
-        $totalTax = $orders->sum('total_tax_amount') ?? ($orders->sum('details_sum_tax') ?? 0);
-        $totalOrderCommission = $orders->sum('admin_commission') ?? 0;
-        $totalOrderDueAmount = $orders->sum('edit_due_amount') ?? 0;
-        $totalOrderReturnAmount = $orders->sum('edit_return_amount') ?? 0;
-
-        $totalDeliveryCharge = 0;
-        $totalDeliverymanIncentive = 0;
-        foreach ($orders as $order) {
-            $totalDeliveryCharge += ($order->shipping_cost - ($order->extra_discount_type == 'free_shipping_over_order_amount' ? $order->extra_discount : 0));
-            $totalDeliverymanIncentive += ($order->delivery_type == 'self_delivery' && $order->delivery_man_id) ? $order->deliveryman_charge : 0;
-        }
 
         $data = [
             'orders' => $orders,
@@ -490,17 +452,11 @@ class OrderReportController extends Controller
             'company_email' => getWebConfig(name: 'company_email'),
             'company_phone' => getWebConfig(name: 'company_phone'),
             'company_web_logo' => getWebConfig(name: 'company_web_logo'),
-            'date_type' => $request['date_type'] ?? 'this_year',
-            'total_order_amount' => $totalOrderAmount,
-            'total_product_discount' => $totalProductDiscount,
-            'total_coupon_discount' => $totalCouponDiscount,
-            'total_referral_discount' => $totalReferralDiscount,
-            'tota_order_due_amount' => $totalOrderDueAmount,
-            'total_order_return_amount' => $totalOrderReturnAmount,
-            'total_tax' => $totalTax,
-            'total_order_commission' => $totalOrderCommission,
-            'total_delivery_charge' => $totalDeliveryCharge,
-            'total_deliveryman_incentive' => $totalDeliverymanIncentive,
+            'date_type' => ReportWindow::typeAsked(request: $request),
+            // One summary per currency the period was sold in: the rows of this report each state their own
+            // order's money, so a single total over orders in different currencies would print a sum nobody
+            // was charged. A period whose orders record no currency is one block, exactly as before.
+            'total_blocks' => $totals->perCurrency(orders: $orders),
         ];
 
         $mpdfView = View::make('admin-views.transaction.total_orders_report_pdf', ['data' => $data]);

@@ -5,6 +5,7 @@ namespace Modules\Blog\app\Http\Requests;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Validation\Validator;
+use Modules\Blog\app\Traits\BlogLocalePayloadTrait;
 use Modules\Blog\app\Traits\BlogResponseHandlerTrait;
 
 /**
@@ -12,6 +13,7 @@ use Modules\Blog\app\Traits\BlogResponseHandlerTrait;
  */
 class BlogUpdateRequest extends FormRequest
 {
+    use BlogLocalePayloadTrait;
     use BlogResponseHandlerTrait;
 
     protected $stopOnFirstFailure = false;
@@ -23,6 +25,10 @@ class BlogUpdateRequest extends FormRequest
 
     public function rules(): array
     {
+        if ($this->throwsTheDraftAway()) {
+            return [];
+        }
+
         $rules = [
             'title' => 'required|array',
             'description' => 'required|array',
@@ -51,15 +57,15 @@ class BlogUpdateRequest extends FormRequest
             'publish_date.date' => translate('The_publish_date_is_not_a_valid_date'),
         ];
 
-        foreach (array_keys($this['lang']) as $locale) {
+        foreach ($this->localesToValidate() as $locale) {
             $languageName = $this->getLanguageName(code: $locale);
             if ($locale == 'en') {
-                $messages["title.$locale.required"] = translate("The_title_in_{$languageName}_is_required");
-                $messages["description.$locale.required"] = translate("The_description_in_{$languageName}_is_required");
+                $messages["title.$locale.required"] = $this->messageInLanguage(field: 'title', languageName: $languageName, problem: 'this_field_is_required');
+                $messages["description.$locale.required"] = $this->messageInLanguage(field: 'description', languageName: $languageName, problem: 'this_field_is_required');
             }
-            $messages["title.$locale.string"] = translate("The_title_in_{$languageName}_must_be_a_string");
-            $messages["title.$locale.max"] = translate("The_title_in_{$languageName}_may_not_be_greater_than_255_characters");
-            $messages["description.$locale.string"] = translate("The_description_in_{$languageName}_must_be_a_string");
+            $messages["title.$locale.string"] = $this->messageInLanguage(field: 'title', languageName: $languageName, problem: 'must_be_text');
+            $messages["title.$locale.max"] = $this->messageInLanguage(field: 'title', languageName: $languageName, problem: 'may_not_be_longer_than_255_characters');
+            $messages["description.$locale.string"] = $this->messageInLanguage(field: 'description', languageName: $languageName, problem: 'must_be_text');
         }
         return $messages;
     }
@@ -67,6 +73,10 @@ class BlogUpdateRequest extends FormRequest
     public function after(): array {
         return [
             function (Validator $validator) {
+                if ($this->throwsTheDraftAway()) {
+                    return;
+                }
+
                 $description = $this->input('description');
 
                 if (is_array($description)) {
@@ -75,7 +85,7 @@ class BlogUpdateRequest extends FormRequest
                 } else {
                     $cleanedDescription = is_string($description) ? trim(strip_tags($description)) : null;
                 }
-                if (is_null($this['title'][array_search('en', $this['lang'])])) {
+                if (is_null($this->englishValueOf('title'))) {
                     $validator->errors()->add(
                         'title', translate('title_field_is_required') . '!'
                     );
@@ -89,15 +99,11 @@ class BlogUpdateRequest extends FormRequest
             }
         ];
     }
-    public function getLanguageName($code): mixed
+
+    /** A draft that is thrown away need not be complete: nothing of what lies on the sheet is kept. */
+    private function throwsTheDraftAway(): bool
     {
-        $name = 'english';
-        foreach (getWebConfig('language') as $language) {
-            if ($language['code'] == $code) {
-                $name = $language['name'];
-            }
-        }
-        return $name;
+        return $this->input('clear_draft') == 1;
     }
 
     /**

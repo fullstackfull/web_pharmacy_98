@@ -7,6 +7,7 @@ use App\Models\RefundRequest;
 use App\Models\ReturnShipment;
 use App\Models\StockMovement;
 use App\Services\AuditLogger;
+use App\Services\Returns\CrossBorderReturn;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -19,13 +20,27 @@ use Illuminate\Support\Facades\Schema;
  * a row lock, and recorded as a `return` movement in the same inventory log a purchase receipt writes
  * to. The financial side (commission reversal) already lives in the refund path; this links to the
  * refund_request rather than duplicating it.
+ *
+ * A return also carries the market its goods came off and the money it owes back (H1-13,
+ * App\Services\Returns\CrossBorderReturn): the market the order was sold in, the currency the customer's
+ * payment was taken in and the merchant account that took it, stamped when the return is authorised, and a
+ * receipt whose product belongs to another market's shelf is received rather than restocked. All of that is
+ * dormant by default: with cross-border returns off, which is how they ship, a return records nothing extra
+ * and restocks exactly what it restocked before.
  */
 class ReturnLogisticsService
 {
     public function __construct(
         private readonly ?InventoryService $inventory = null,
         private readonly ?AuditLogger $audit = null,
+        private readonly ?CrossBorderReturn $crossBorder = null,
     ) {
+    }
+
+    /** The market a return's goods belong to and the money it owes back (H1-13). Resolved lazily so a caller that builds this service by hand still gets it. */
+    private function crossBorder(): CrossBorderReturn
+    {
+        return $this->crossBorder ?? app(CrossBorderReturn::class);
     }
 
     /**
@@ -35,10 +50,14 @@ class ReturnLogisticsService
      */
     public function authorize(array $data, int|string|null $by = null, string $byType = 'admin'): ReturnShipment
     {
-        $rma = ReturnShipment::create([
+        $rma = ReturnShipment::create($this->crossBorder()->recordOn(
+            table: 'return_shipments',
+            orderId: $data['order_id'] ?? null,
+            productId: $data['product_id'] ?? null,
+        ) + [
             'reference' => $this->nextReference(),
             'order_id' => $data['order_id'] ?? null,
-            'order_details_id' => $data['order_details_id'] ?? null,
+            'order_details_id' => $this->lineThisReturnIsFor($data),
             'refund_request_id' => $data['refund_request_id'] ?? null,
             'product_id' => $data['product_id'] ?? null,
             'seller_id' => $data['seller_id'] ?? null,
@@ -78,6 +97,13 @@ class ReturnLogisticsService
     /**
      * Receive the goods. If the return is restockable and points at a product, restock it (locked)
      * and record a `return` movement; otherwise the return is simply marked received.
+     *
+     * Never more units than the order line held, and never units another writer has already put back:
+     * the line's quantity is a budget shared with the order status writer (RestockBudget). A receipt
+     * asking for more than is left restocks what is left and says so in `clamped` — the operator is
+     * told rather than quietly corrected.
+     *
+     * @return array{ok: bool, reason?: string, return?: ReturnShipment, restocked?: bool, balance_after?: int|null, restocked_units?: int, clamped?: array{asked: int, restocked: int, already_back: int, line_held: int}|null}
      */
     public function receive(ReturnShipment $rma, int|string|null $by = null, string $byType = 'admin'): array
     {
@@ -86,42 +112,126 @@ class ReturnLogisticsService
         }
 
         return DB::transaction(function () use ($rma, $by, $byType) {
+            // Callers load the return before this transaction, so two receipts of one return can both pass the
+            // check above. Re-reading it under a row lock lets only the first one restock; the rest wait, then see it closed.
+            $rma = ReturnShipment::whereKey($rma->getKey())->lockForUpdate()->first();
+            if (!$rma || !$rma->isOpen()) {
+                return ['ok' => false, 'reason' => 'return_is_not_in_a_receivable_state'];
+            }
+
+            // What earlier returns of the line put back is read further down without a lock, so the line is waited for before anything is. On MySQL 8 a
+            // question about the schema is a read as well: it fixes what this transaction sees, and two returns of one line spent the same units.
+            if ($rma->restock && $rma->order_details_id) {
+                DB::table('order_details')->where('id', $rma->order_details_id)->lockForUpdate()->value('id');
+            }
+
             $restocked = false;
             $balanceAfter = null;
 
-            if ($rma->restock && $rma->product_id && Schema::hasTable('products')) {
+            $restockedUnits = 0;
+            $clamped = null;
+
+            // Which market's shelf these units belong on (H1-13). A product that belongs to a market other
+            // than the one the order was sold in has no shelf here: putting the units back would grow the
+            // stock of a market that sold nothing and leave the market that did sell short. The goods are
+            // received, the reason is reported, and a person decides where they go. Nothing is refused
+            // while cross-border returns are off, which is the default, nor where either market is
+            // unrecorded -- a missing record is not a disagreement.
+            $wrongShelf = $this->crossBorder()->restockRefusal(orderId: $rma->order_id, productId: $rma->product_id);
+
+            // Why nothing went back, when that is the answer. Starts as the cross-border refusal and may become the no-line refusal
+            // below, which cannot be known until the line has been looked for under its lock.
+            $refused = $wrongShelf;
+
+            if ($rma->restock && $rma->product_id && $wrongShelf === null && Schema::hasTable('products')) {
                 // Coordinate with the legacy order-status restock (getStockUpdateOnOrderStatusChange) so a
-                // line is never restocked twice — once here and once when the order is marked returned. If
-                // this RMA covers the whole order line, atomically CLAIM the restore by flipping the line's
-                // is_stock_decreased 1->0; a zero-row flip means the legacy path already restored it, so we
-                // skip. A partial RMA never touches the marker, so it can neither be double-counted against
-                // the legacy full-line restore nor block it from restoring the remainder (never under-restock).
+                // line is never restocked twice — once here and once when the order is marked returned, and
+                // never for more units than the line held. The line's quantity is a budget both writers draw
+                // on (RestockBudget): this receipt may put back only what is unspent, and the order status
+                // writer puts back only what receipts left. The line row is LOCKED for as long as it takes to
+                // read the budget and spend it, so two receipts against one line cannot both spend the same
+                // units, and the status writer (which locks the line with its own marker flip) cannot either.
+                //
+                // The marker claim is on the CUMULATIVE returned quantity, not on this one event: whichever
+                // receipt completes the line claims the restore by flipping is_stock_decreased 1->0, and a
+                // zero-row flip means the status writer already restored the line, so there is nothing left
+                // to put back. A receipt that does not complete the line leaves the marker for the status
+                // writer, and may restock only while the line's units are still off the shelf.
                 $mayRestock = true;
+                $line = null;
+                $restockedUnits = (int) $rma->qty;
+
                 if ($rma->order_details_id && Schema::hasTable('order_details')) {
-                    $line = DB::table('order_details')->where('id', $rma->order_details_id)->first();
-                    if ($line && (int) $line->qty <= (int) $rma->qty) {
-                        $claimed = DB::table('order_details')
-                            ->where('id', $rma->order_details_id)
-                            ->where('is_stock_decreased', 1)
-                            ->update(['is_stock_decreased' => 0]);
-                        $mayRestock = $claimed > 0;
+                    $line = $this->lockTheLineThisReturnIsFor($rma);
+                }
+
+                if ($line) {
+                    $budget = app(RestockBudget::class);
+                    $alreadyBack = $budget->unitsAlreadyBack($rma->order_details_id, $line->qty);
+                    $restockedUnits = min((int) $rma->qty, $budget->unspentUnitsOf($rma->order_details_id, $line->qty));
+
+                    // A receipt that will put NOTHING back must not take the line's claim. The claim was
+                    // taken before this was known, so a receipt of goods the budget had no room for flipped
+                    // is_stock_decreased to 0 and restocked nothing: the record then said the units were on
+                    // the shelf while they were on the receiving desk, and the order status change that
+                    // followed could not restore them either because the claim was gone.
+                    $mayRestock = false;
+                    if ($restockedUnits > 0) {
+                        $completesTheLine = $alreadyBack + (int) $rma->qty >= max(0, (int) $line->qty);
+                        $mayRestock = $completesTheLine
+                            ? $this->claimTheLinesRestore($rma->order_details_id)
+                            : (int) $line->is_stock_decreased === 1;
                     }
+
+                    if ($restockedUnits < (int) $rma->qty) {
+                        // The line cannot give back as many units as the return asks for. Never silent: the
+                        // caller is told, the audit trail keeps the figures, and so does the movement row.
+                        // `already_back` is what makes the report true rather than merely alarming -- the
+                        // bound is often the units earlier returns put back and not the line's size at all,
+                        // and saying "more was asked for than the line held" of a return for 2 against a
+                        // line of 3 states the opposite of the truth.
+                        $clamped = [
+                            'asked' => (int) $rma->qty,
+                            'restocked' => $restockedUnits,
+                            'already_back' => $alreadyBack,
+                            'line_held' => (int) $line->qty,
+                        ];
+                    }
+                } elseif (app(WhatAReturnWithNoLineRestocks::class)->restocksNothing()) {
+                    // NO LINE, SO NO BUDGET, SO NOTHING GOES BACK (the owner's delegated decision of 2026-12-21). The resolver one
+                    // function up answers null rather than guess which of two lines of one product came back; the receipt used to take
+                    // the typed quantity at its word anyway, which is how 14 units went back against an order of 13. There is nothing to
+                    // cap against -- the line's quantity IS the cap -- so the goods are received, the shelf is left alone, and the reason
+                    // is reported. Off as it ships: with the default reading this branch is not reached and the typed quantity goes back
+                    // exactly as before.
+                    $mayRestock = false;
+                    $restockedUnits = 0;
+                    $refused = WhatAReturnWithNoLineRestocks::NO_LINE_NAMES_THE_UNITS;
                 }
 
                 $locked = $mayRestock ? DB::table('products')->where('id', $rma->product_id)->lockForUpdate()->first() : null;
                 if ($locked) {
-                    $balanceAfter = (int) $locked->current_stock + (int) $rma->qty;
-                    DB::table('products')->where('id', $rma->product_id)
-                        ->update(['current_stock' => $balanceAfter, 'updated_at' => now()]);
+                    $balanceAfter = (int) $locked->current_stock + $restockedUnits;
+                    $restock = ['current_stock' => $balanceAfter, 'updated_at' => now()];
+                    $variant = (string) ($line->variant ?? '');
+                    if ($variant !== '') {
+                        $restock['variation'] = $this->variationWithReturnedUnits(
+                            variation: $locked->variation,
+                            variant: $variant,
+                            qty: $restockedUnits,
+                        );
+                    }
+                    DB::table('products')->where('id', $rma->product_id)->update($restock);
 
                     ($this->inventory ?? app(InventoryService::class))->record(
                         productId: $rma->product_id,
                         type: StockMovement::TYPE_RETURN,
-                        qtyChange: (int) $rma->qty,
+                        qtyChange: $restockedUnits,
                         balanceAfter: $balanceAfter,
                         reason: $rma->reason,
                         referenceType: 'return_shipment',
                         referenceId: $rma->id,
+                        note: self::whyFewerUnitsWentBack($clamped),
                         sellerId: $rma->seller_id,
                         createdBy: $by,
                         // Who actually received the goods. Stamping every receipt 'admin' made the
@@ -140,10 +250,23 @@ class ReturnLogisticsService
             $this->audit?->record(
                 action: 'returns.received',
                 subject: ['type' => 'return_shipment', 'id' => $rma->id],
-                after: ['restocked' => $restocked, 'balance_after' => $balanceAfter],
+                after: ['restocked' => $restocked, 'balance_after' => $balanceAfter, 'restocked_units' => $restocked ? $restockedUnits : 0, 'clamped' => $clamped, 'refused' => $refused],
             );
 
-            return ['ok' => true, 'return' => $rma->fresh(), 'restocked' => $restocked, 'balance_after' => $balanceAfter];
+            return [
+                'ok' => true,
+                'return' => $rma->fresh(),
+                'restocked' => $restocked,
+                'balance_after' => $balanceAfter,
+                'restocked_units' => $restocked ? $restockedUnits : 0,
+                // Reported whenever it was computed, not only when something reached the shelf. A receipt
+                // clamped ALL THE WAY TO ZERO is the clamp's worst case and the one the operator most needs
+                // to hear about: goods are on the receiving desk that the shelf will not take.
+                'clamped' => $clamped,
+                // Why no shelf would take them at all, when that is the answer: another market's goods (H1-13), or no order line to
+                // say how many units may go back. Null on every return of a one-market shop that names its line.
+                'refused' => $refused,
+            ];
         });
     }
 
@@ -252,6 +375,127 @@ class ReturnLogisticsService
 
             return null;
         }
+    }
+
+    /**
+     * The order line a return is for, identified rather than trusted.
+     *
+     * Everything that bounds a restock hangs off this one column: with no line there is no budget, no cap,
+     * no clamp and no claim, so the receipt puts its typed quantity on the shelf and the order status writer
+     * then puts the WHOLE line back on top of it -- three units out, six back. And the returns queue's own
+     * form offers an order and a product and no line (admin-views/marketplace/returns.blade.php), so every
+     * return a person authorised in the panel carried none: the whole mechanism was dormant on the only
+     * route that creates returns by hand.
+     *
+     * So the line is identified from the order and the product when exactly one line matches, which is the
+     * ordinary case; an order with two lines of one product is left alone rather than guessed at.
+     *
+     * A line id that was given is used only when that line holds the returned product, in the order the return
+     * names. The line's quantity bounds the restock and its marker is the claim on it, so a line of another order
+     * or of another product would answer for units that are not the ones coming back.
+     */
+    private function lineThisReturnIsFor(array $data): int|string|null
+    {
+        $given = $data['order_details_id'] ?? null;
+        $orderId = $data['order_id'] ?? null;
+
+        if (!Schema::hasTable('order_details')) {
+            return $given;
+        }
+
+        $productId = $data['product_id'] ?? null;
+        $line = $given ? OrderDetail::whereKey($given)->first(['id', 'order_id', 'product_id']) : null;
+
+        return $line && self::isTheLineOf(line: $line, orderId: $orderId, productId: $productId)
+            ? $given
+            : $this->theOnlyLineFor($orderId, $productId);
+    }
+
+    /** Whether a line holds the product that comes back, in the order it comes back from. A return that names neither says nothing against it. */
+    private static function isTheLineOf(object $line, int|string|null $orderId, int|string|null $productId): bool
+    {
+        return (!$orderId || (int) $line->order_id === (int) $orderId) && (!$productId || (int) $line->product_id === (int) $productId);
+    }
+
+    /**
+     * The line of a return that is being received, locked, or null when the return names none.
+     *
+     * A return recorded with a line that is not its own is received against its own line, which is written on the return as well: what earlier
+     * returns put back is counted by that column, so units of this product would otherwise be spent from the other line's quantity. A line that
+     * an order edit deleted is not looked for again: the edit gave its units back as it took it away.
+     */
+    private function lockTheLineThisReturnIsFor(ReturnShipment $rma): ?object
+    {
+        $locked = static fn (int|string|null $lineId): ?object => DB::table('order_details')->where('id', $lineId)->lockForUpdate()->first();
+        $line = $locked($rma->order_details_id);
+        if ($line === null || self::isTheLineOf(line: $line, orderId: $rma->order_id, productId: $rma->product_id)) {
+            return $line;
+        }
+
+        $rma->order_details_id = $this->theOnlyLineFor(orderId: $rma->order_id, productId: $rma->product_id);
+
+        return $rma->order_details_id ? $locked($rma->order_details_id) : null;
+    }
+
+    /**
+     * The line an order and a product name between them, when they name exactly one.
+     *
+     * Both are needed: a product on its own would reach into whatever order happens to hold the only line
+     * of it, and an order on its own says nothing about which of its lines came back. Two lines of one
+     * product in one order are left alone rather than guessed at.
+     */
+    private function theOnlyLineFor(int|string|null $orderId, int|string|null $productId): int|string|null
+    {
+        if (!$orderId || !$productId) {
+            return null;
+        }
+
+        $matching = OrderDetail::where('order_id', $orderId)->where('product_id', $productId)->limit(2)->pluck('id');
+
+        return $matching->count() === 1 ? $matching->first() : null;
+    }
+
+    /**
+     * Why fewer units went back on the shelf than the return asked for, in the words of the real bound.
+     *
+     * Two different bounds reach this point and they need different sentences: the line may be smaller than
+     * the return, or earlier returns may already have put the line's units back. Reporting the first when it
+     * was the second told the operator that more was asked for than the line held, of a return for two
+     * against a line of three.
+     */
+    private static function whyFewerUnitsWentBack(?array $clamped): ?string
+    {
+        if ($clamped === null) {
+            return null;
+        }
+
+        return $clamped['already_back'] > 0
+            ? 'asked for ' . $clamped['asked'] . ', ' . $clamped['already_back'] . ' of the line\'s ' . $clamped['line_held'] . ' units were already back'
+            : 'asked for ' . $clamped['asked'] . ', the line held ' . $clamped['line_held'];
+    }
+
+    /**
+     * Take the line's restore for this receipt, atomically.
+     *
+     * A zero-row flip means the marker was already 0 — the order status writer restored the line — so
+     * the units are on the shelf already and this receipt must add none.
+     */
+    private function claimTheLinesRestore(int|string $orderDetailsId): bool
+    {
+        return DB::table('order_details')
+            ->where('id', $orderDetailsId)
+            ->where('is_stock_decreased', 1)
+            ->update(['is_stock_decreased' => 0]) > 0;
+    }
+    /** The product's variations with the returned units added back to the one the order line bought, as the order-status restock does. */
+    private function variationWithReturnedUnits(?string $variation, string $variant, int $qty): string
+    {
+        return json_encode(array_map(
+            static fn (array $option): array => ($option['type'] ?? null) == $variant
+                ? array_merge($option, ['qty' => (int) ($option['qty'] ?? 0) + $qty])
+                : $option,
+            json_decode((string) $variation, true) ?: [],
+        ));
     }
 
     private function nextReference(): string

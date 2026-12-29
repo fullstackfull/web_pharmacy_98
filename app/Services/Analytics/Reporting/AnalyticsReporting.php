@@ -4,8 +4,13 @@ namespace App\Services\Analytics\Reporting;
 
 use App\Services\Analytics\AnalyticsEvent;
 use App\Services\Analytics\Support\AnalyticsPolicy;
+use App\Services\Marketplace\SellerMoney;
+use App\Services\Storefront\StorefrontCurrency;
 use App\Services\Telemetry\ClientIdentity;
+use Closure;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -30,13 +35,19 @@ use Illuminate\Support\Facades\Schema;
  */
 class AnalyticsReporting
 {
+    public function __construct(
+        private readonly TakingsByCurrency $takings,
+        private readonly SellerMoney $money,
+    ) {
+    }
+
     /** Dimensions the rollup writes, so a screen can never ask for one that does not exist. */
     public const DIMENSIONS = [
         'source', 'medium', 'campaign', 'device', 'os', 'browser', 'country', 'language',
         'app_version', 'landing_path', 'attribution_basis', 'new_vs_returning', 'hour', 'weekday',
         'path', 'event', 'product', 'category', 'shop', 'brand', 'banner', 'theme_section',
         'gateway', 'vendor',
-        'search_term', 'search_no_results', 'campaign_link', 'excluded_traffic', 'totals',
+        'search_term', 'search_no_results', 'campaign_link', 'excluded_traffic', 'totals', TakingsByCurrency::DIMENSION,
     ];
 
     /**
@@ -106,7 +117,7 @@ class AnalyticsReporting
             return [
                 'state' => 'rollup_stale',
                 'message_key' => 'the_rollup_has_not_run_recently_so_the_most_recent_days_may_be_incomplete',
-                'detail' => $rollupAgeHours . 'h',
+                'detail' => countOf(of: 'hour', count: $rollupAgeHours),
                 'message' => "The rollup last ran {$rollupAgeHours} hours ago, so recent days may be incomplete. Check that the scheduler is running.",
                 'last_event_at' => $lastEvent,
                 'last_rollup_at' => $lastRollup,
@@ -166,8 +177,37 @@ class AnalyticsReporting
         $metrics['engagement_rate'] = $this->derivedRate($current, $previous, 'engaged_sessions', 'sessions');
         $metrics['conversion_rate'] = $this->derivedRate($current, $previous, 'orders', 'sessions');
         $metrics['pages_per_session'] = $this->derivedRatio($current, $previous, 'pageviews', 'sessions');
-        $metrics['average_order_value'] = $this->derivedRatio($current, $previous, 'revenue', 'orders');
+        $metrics['average_order_value'] = $this->derivedRatio($current, $previous, 'revenue', 'orders', app(StorefrontCurrency::class)->finestDecimals());
         $metrics['session_duration'] = $this->derivedRatio($current, $previous, 'duration_seconds', 'sessions');
+
+        return $this->withoutASumOfCurrencies($metrics, $window);
+    }
+
+    /**
+     * The two amounts among the headline figures, kept only where they are amounts: riyals and dinars added up are neither (K-04.2). Each currency's own is
+     * given beside the empty figure, and a period is compared only with one that was in the same money.
+     *
+     * @param array<string, mixed> $metrics
+     * @return array<string, mixed>
+     */
+    private function withoutASumOfCurrencies(array $metrics, Window $window): array
+    {
+        $now = $this->takingsOf($window->fromDate(), $window->toDate(), $window->includesToday());
+        $before = $this->takingsOf($window->previousFromDate(), $window->previousToDate(), false);
+        $moneys = array_unique(array_column([...$now['by_currency'], ...$before['by_currency']], 'currency_code'));
+
+        if (count($moneys) < 2) {
+            foreach (['revenue', 'average_order_value'] as $amount) {
+                $metrics[$amount]['currency_code'] = reset($moneys) ?: null;
+            }
+
+            return $metrics;
+        }
+
+        foreach (['revenue', 'average_order_value'] as $amount) {
+            $metrics[$amount] = ['value' => $now['refused_because'] === null ? $metrics[$amount]['value'] : null, 'previous' => null, 'change_pct' => null];
+        }
+        $metrics['revenue'] += ['by_currency' => $now['refused_because'] === null ? [] : $now['by_currency'], 'refused_because' => $now['refused_because']];
 
         return $metrics;
     }
@@ -197,6 +237,7 @@ class AnalyticsReporting
 
         $today = Carbon::today()->toDateString();
         $live = $window->includesToday() ? $this->liveTotals($today) : null;
+        $takings = $this->takingsOfWindow($window);
 
         $series = [];
 
@@ -221,7 +262,7 @@ class AnalyticsReporting
                 }
             }
 
-            $series[] = $point;
+            $series[] = ($takings['refused_because'] === null ? $point : ['revenue' => null] + $point) + ['currency_code' => $this->oneCurrencyOf($takings)];
         }
 
         return $series;
@@ -280,16 +321,20 @@ class AnalyticsReporting
 
         $total = (float) ($dimensionTotal->sessions ?? 0) ?: (float) ($dimensionTotal->events ?? 0);
         $shown = (float) $rows->sum('sessions') ?: (float) $rows->sum('events');
+        $takings = $this->takingsOfWindow($window);
+        $isAnAmount = $takings['refused_because'] === null;
         $tail = max(0.0, $total - $shown);
 
         return [
             'state' => 'ok',
+            'currency_code' => $this->oneCurrencyOf($takings),
             // What the page is not showing, so a table that does not add up says why.
             'total' => $total,
             'shown' => $shown,
             'other' => $tail,
             'truncated' => $rows->count() >= $limit && $tail > 0,
-            'rows' => $rows->map(function ($row) use ($total) {
+            // The query asks for every metric at once, so that no dimension is cut at random; what a reader is told is visits, so the most visits stand first.
+            'rows' => $rows->sortByDesc(static fn ($row): int => (int) $row->sessions)->values()->map(function ($row) use ($total, $isAnAmount) {
                 $sessions = (int) $row->sessions;
                 $weight = $sessions > 0 ? $sessions : (int) $row->events;
 
@@ -305,7 +350,7 @@ class AnalyticsReporting
                     'avg_duration' => $sessions > 0 ? (int) round($row->duration_seconds / $sessions) : null,
                     'cart_adds' => (int) $row->cart_adds,
                     'orders' => (int) $row->orders,
-                    'revenue' => round((float) $row->revenue, 2),
+                    'revenue' => $isAnAmount ? round((float) $row->revenue, app(StorefrontCurrency::class)->finestDecimals()) : null,
                     'conversion_rate' => $sessions > 0 ? round(100 * $row->orders / $sessions, 2) : null,
                     'share' => $total > 0 ? round(100 * $weight / $total, 1) : null,
                 ];
@@ -622,7 +667,7 @@ class AnalyticsReporting
             ->where('is_internal', false)
             ->orderByDesc('occurred_at')
             ->limit(60)
-            ->get(['name', 'category', 'entity_type', 'entity_id', 'value', 'path', 'channel', 'occurred_at']);
+            ->get(['name', 'category', 'entity_type', 'entity_id', 'value', 'currency', 'path', 'channel', 'occurred_at']);
 
         // How many there ARE in the window. The screen used to show the size of the sixty-row feed
         // above, so a busy shop's headline silently stopped at sixty.
@@ -649,7 +694,33 @@ class AnalyticsReporting
             'feed_limit' => 60,
             'events' => $events->all(),
             'per_minute' => $perMinute->all(),
+            'pages' => $this->pagesWithPeople($since),
         ];
+    }
+
+    /**
+     * The page each visit is on, which is the last one it opened, and how many of its visitors did something in the last five minutes.
+     *
+     * @return list<array{path: string, here: int, people: int}>
+     */
+    private function pagesWithPeople(Carbon $since): array
+    {
+        $now = Carbon::now();
+        $here = $now->copy()->subMinutes(5);
+
+        return app(RealTraffic::class)->sessions(from: $since->copy()->subDay(), to: $now)
+            ->where('last_activity_at', '>=', $since)
+            ->selectRaw("COALESCE(NULLIF(exit_path, ''), NULLIF(landing_path, ''), '/') page, COUNT(*) people")
+            ->selectRaw('SUM(CASE WHEN last_activity_at >= ? THEN 1 ELSE 0 END) here', [$here->toDateTimeString()])
+            ->groupBy('page')
+            ->get()
+            // The app has no pages of its own here, only the addresses it asks: together they are the people who are in it.
+            ->groupBy(static fn (object $page): string => WordsOfTheVisits::kindOfPage($page->page) === 'app' ? '/api' : (string) $page->page)
+            ->map(static fn (Collection $same, string $path): array => ['path' => $path, 'here' => (int) $same->sum('here'), 'people' => (int) $same->sum('people')])
+            ->sortByDesc('people')
+            ->take(12)
+            ->values()
+            ->all();
     }
 
     /**
@@ -679,7 +750,7 @@ class AnalyticsReporting
      *
      * @return array<string, mixed>
      */
-    public function forVendor(int $vendorId, Window $window): array
+    public function forVendor(int $vendorId, Window $window, ?Closure $only = null): array
     {
         if (!$this->ready()) {
             return ['state' => 'not_installed'];
@@ -689,6 +760,7 @@ class AnalyticsReporting
         $to = $window->to->copy()->endOfDay();
 
         $events = $this->realEvents($from, $to)->where('vendor_id', $vendorId);
+        $events = $only === null ? $events : $only($events);
 
         $summary = (clone $events)
             ->selectRaw('COUNT(DISTINCT visitor_id) visitors')
@@ -709,6 +781,12 @@ class AnalyticsReporting
             ->limit(25)
             ->get();
 
+        $money = $this->takings->shown($this->takings->ofOrders(clone $events));
+        $refused = $money['refused_because'];
+        $currency = $refused === null ? ($money['by_currency'][0]['currency_code'] ?? null) : null;
+        // Withheld, not zeroed, where the window's sales were taken in more than one currency (K-04.2).
+        $revenue = $refused === null ? $this->money->shown(amount: $summary->revenue ?? 0, currency: $currency) : null;
+
         return [
             'state' => ($summary->sessions ?? 0) > 0 ? 'ok' : $this->emptyReason($window),
             'summary' => [
@@ -717,10 +795,72 @@ class AnalyticsReporting
                 'product_views' => (int) ($summary->product_views ?? 0),
                 'cart_adds' => (int) ($summary->cart_adds ?? 0),
                 'orders' => (int) ($summary->orders ?? 0),
-                'revenue' => round((float) ($summary->revenue ?? 0), 2),
-            ],
+                'revenue' => $revenue,
+            ] + ($refused === null ? [] : [
+                'revenue_by_currency' => $money['by_currency'],
+                'revenue_refused_because' => $refused,
+            ]),
+            // What the panel's page prints: the same figures under the code of the currency each is in. The app reads the summary.
+            'earned' => $refused === null
+                ? [(string) $currency => ['revenue' => $revenue]]
+                : array_column($money['by_currency'], null, 'currency_code'),
             'products' => $products->all(),
         ];
+    }
+
+    /**
+     * What a window's sales came to in each currency, and the reason there is no one figure where there are several.
+     *
+     * Today is counted from the events, as every other figure of today is; where the rollup knows of a sale the events no longer do, its day stands.
+     *
+     * @return array{by_currency: list<array<string, mixed>>, combined: array<string, float|int>|null, refused_because: string|null}
+     */
+    private function takingsOf(string $from, string $to, bool $includesToday): array
+    {
+        $today = Carbon::today();
+        $live = $includesToday ? $this->takings->ofOrders($this->realEvents($today->copy()->startOfDay(), $today->copy()->endOfDay())) : [];
+        $lastRolledUp = $live === [] ? $to : min($to, $today->copy()->subDay()->toDateString());
+        $sum = $this->takings->ofDays($this->rollupQuery($from, $lastRolledUp));
+
+        foreach ($live as $code => $revenue) {
+            $sum[$code] = $this->money->shown(amount: ($sum[$code] ?? 0) + $revenue, currency: $code);
+        }
+
+        return $this->takings->shown($sum);
+    }
+
+    /** @return array{by_currency: list<array<string, mixed>>, combined: array<string, float|int>|null, refused_because: string|null} */
+    private function takingsOfWindow(Window $window): array
+    {
+        return $this->takingsOf($window->fromDate(), $window->toDate(), $window->includesToday());
+    }
+
+    /**
+     * The currency every sale of some takings was in, which a sum of them is written in; null where there was no sale and where there were several.
+     *
+     * @param array{by_currency: list<array<string, mixed>>, combined: array<string, float|int>|null, refused_because: string|null} $takings
+     */
+    private function oneCurrencyOf(array $takings): ?string
+    {
+        return $takings['refused_because'] === null ? ($takings['by_currency'][0]['currency_code'] ?? null) : null;
+    }
+
+    /** The same of everything ever sold, for a figure that is kept over a whole life: what a campaign earned, what a visitor spent. */
+    public function hasOnlyEverSoldInOneCurrency(): bool
+    {
+        return !$this->ready() || $this->takingsOfEverySale()['refused_because'] === null;
+    }
+
+    /** The currency everything was ever sold in, where it was one. */
+    public function currencyOfEverythingSold(): ?string
+    {
+        return $this->ready() ? $this->oneCurrencyOf($this->takingsOfEverySale()) : null;
+    }
+
+    /** @return array{by_currency: list<array<string, mixed>>, combined: array<string, float|int>|null, refused_because: string|null} */
+    private function takingsOfEverySale(): array
+    {
+        return $this->takingsOf('1970-01-01', Carbon::today()->toDateString(), true);
     }
 
     // -------------------------------------------------------------------------------------------
@@ -775,7 +915,7 @@ class AnalyticsReporting
             'cart_adds' => (int) ($row->cart_adds ?? 0),
             'checkouts' => (int) ($row->checkouts ?? 0),
             'orders' => (int) ($row->orders ?? 0),
-            'revenue' => round((float) ($row->revenue ?? 0), 2),
+            'revenue' => round((float) ($row->revenue ?? 0), app(StorefrontCurrency::class)->finestDecimals()),
         ];
 
         if (!$spliceToday) {
@@ -812,7 +952,7 @@ class AnalyticsReporting
             }
 
             $totals[$metric] = $metric === 'revenue'
-                ? round($value - $rolled + $liveValue, 2)
+                ? round($value - $rolled + $liveValue, app(StorefrontCurrency::class)->finestDecimals())
                 : (int) ($value - $rolled + $liveValue);
         }
 
@@ -849,7 +989,7 @@ class AnalyticsReporting
             'cart_adds' => (int) ($row->cart_adds ?? 0),
             'checkouts' => (int) ($row->checkouts ?? 0),
             'orders' => (int) ($row->orders ?? 0),
-            'revenue' => round((float) ($row->revenue ?? 0), 2),
+            'revenue' => round((float) ($row->revenue ?? 0), app(StorefrontCurrency::class)->finestDecimals()),
         ];
     }
 
@@ -878,10 +1018,10 @@ class AnalyticsReporting
      * @param  array<string, float|int>  $previous
      * @return array<string, mixed>
      */
-    private function derivedRatio(array $current, array $previous, string $numerator, string $denominator): array
+    private function derivedRatio(array $current, array $previous, string $numerator, string $denominator, int $decimals = 2): array
     {
-        $now = $current[$denominator] > 0 ? round($current[$numerator] / $current[$denominator], 2) : null;
-        $was = $previous[$denominator] > 0 ? round($previous[$numerator] / $previous[$denominator], 2) : null;
+        $now = $current[$denominator] > 0 ? round($current[$numerator] / $current[$denominator], $decimals) : null;
+        $was = $previous[$denominator] > 0 ? round($previous[$numerator] / $previous[$denominator], $decimals) : null;
 
         return [
             'value' => $now,
@@ -961,34 +1101,14 @@ class AnalyticsReporting
         }
     }
 
-    private function realSessions(Carbon $from, Carbon $to): \Illuminate\Database\Query\Builder
+    private function realSessions(Carbon $from, Carbon $to): QueryBuilder
     {
-        $query = $this->connection()->table('analytics_sessions')->whereBetween('started_at', [$from, $to]);
-
-        if (app(AnalyticsPolicy::class)->excludeBots()) {
-            $query->where('is_bot', false);
-        }
-
-        if (app(AnalyticsPolicy::class)->excludeInternal()) {
-            $query->where('is_internal', false);
-        }
-
-        return $query;
+        return app(RealTraffic::class)->sessions(from: $from, to: $to);
     }
 
-    private function realEvents(Carbon $from, Carbon $to): \Illuminate\Database\Query\Builder
+    private function realEvents(Carbon $from, Carbon $to): QueryBuilder
     {
-        $query = $this->connection()->table('analytics_events')->whereBetween('occurred_at', [$from, $to]);
-
-        if (app(AnalyticsPolicy::class)->excludeBots()) {
-            $query->where('is_bot', false);
-        }
-
-        if (app(AnalyticsPolicy::class)->excludeInternal()) {
-            $query->where('is_internal', false);
-        }
-
-        return $query;
+        return app(RealTraffic::class)->events(from: $from, to: $to);
     }
 
     private function weekOffset(string $cohort, string $active): int

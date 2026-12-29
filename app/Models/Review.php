@@ -2,7 +2,10 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\StaffCountryProductRowScope;
+use App\Traits\HidesCustomerBalances;
 use App\Traits\StorageTrait;
+use App\Utils\RequestArea;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -29,6 +32,7 @@ use Illuminate\Support\Carbon;
  * */
 class Review extends Model
 {
+    use HidesCustomerBalances;
     use StorageTrait;
     /**
      * The attributes that are mass assignable.
@@ -63,6 +67,23 @@ class Review extends Model
     public function scopeActive($query): mixed
     {
         return $query->where('status', 1);
+    }
+
+    /** What a customer wrote is theirs to read and to correct, whether it is shown in the shop or not. */
+    /** The number of the next review of an order: the order's own number and a counter, and the first counter no other review stands under. */
+    public static function freeIdOf(int|string $orderId): string
+    {
+        $counter = static::withoutGlobalScope('active')->where('order_id', $orderId)->count();
+        do {
+            $id = $orderId . str_pad((string) ++$counter, 2, '0', STR_PAD_LEFT);
+        } while (static::withoutGlobalScope('active')->whereKey($id)->exists());
+
+        return $id;
+    }
+
+    public function scopeWrittenBy(Builder $query, int $customerId): Builder
+    {
+        return $query->withoutGlobalScope('active')->where('customer_id', $customerId);
     }
 
     public function user():HasOne
@@ -113,12 +134,13 @@ class Review extends Model
     {
         parent::boot();
         static::addGlobalScope('active', function (Builder $builder) {
-            if (str_contains(url()->current(), url('/') . '/admin') || str_contains(url()->current(), url('/') . '/seller') || str_contains(url()->current(), url('/') . '/vendor') || str_contains(url()->current(), url('/') . '/api/v2') || str_contains(url()->current(), url('/') . '/api/v3')) {
-                return $builder;
-            } else {
-                return $builder->where('status', 1);
-            }
+            return RequestArea::isPanel() ? $builder : $builder->where('status', 1);
         });
+
+        // A review is about one product, so it belongs to that product's market: a restricted employee reads and publishes only the reviews
+        // of their own countries' products (GCC-14c, slice 5). Inert for every request that binds no country, which is every request of the
+        // storefront, the apps and the vendor panel.
+        static::addGlobalScope(new StaffCountryProductRowScope());
 
         static::saved(function ($model) {
             cacheRemoveByType(type: 'reviews');

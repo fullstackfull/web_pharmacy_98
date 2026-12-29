@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers\Seller;
 
+use App\Models\Brand;
+use App\Models\Category;
+use App\Models\Product;
 use App\Models\SellerAutomationRule;
 use App\Services\SellerAutomation\AutomationEngine;
 use App\Services\SellerAutomation\AutomationRegistry;
@@ -73,7 +76,7 @@ class AutomationController extends SellerCenterController
 
     public function update(Request $request, int $rule): RedirectResponse
     {
-        $model = $this->findOrFail($request, $rule);
+        $model = $this->findToChange($request, $rule);
 
         try {
             $this->rules->update($model, $request->all(), $this->principal($request));
@@ -88,7 +91,7 @@ class AutomationController extends SellerCenterController
 
     public function setStatus(Request $request, int $rule): RedirectResponse
     {
-        $model = $this->findOrFail($request, $rule);
+        $model = $this->findToChange($request, $rule);
         $result = $this->rules->setStatus($model, (string) $request->input('status'), $this->principal($request));
 
         return $result['ok']
@@ -98,7 +101,7 @@ class AutomationController extends SellerCenterController
 
     public function destroy(Request $request, int $rule): RedirectResponse
     {
-        $model = $this->findOrFail($request, $rule);
+        $model = $this->findToChange($request, $rule);
         $this->rules->delete($model, $this->principal($request));
 
         return redirect()
@@ -116,9 +119,12 @@ class AutomationController extends SellerCenterController
     {
         $model = $this->findOrFail($request, $rule);
 
+        $preview = $this->engine->preview($model);
+
         return view('seller-views.automation.preview', [
             'rule' => $this->presenter->one($model),
-            'preview' => $this->engine->preview($model),
+            'preview' => $preview,
+            'products' => $this->productsById(array_column($preview['subjects'], 'subject_id')),
         ]);
     }
 
@@ -153,6 +159,7 @@ class AutomationController extends SellerCenterController
             'rule' => $model,
             'presented' => $model === null ? null : $this->presenter->one($model),
             'catalogue' => $catalogue,
+            'offered' => $this->offered((int) $principal->sellerId()),
             'chosenTrigger' => $trigger,
             'chosenAction' => $action,
             // Handed to the page so its plain-words sentence stays live while the seller types,
@@ -193,6 +200,38 @@ class AutomationController extends SellerCenterController
         $model = SellerAutomationRule::where('seller_id', $this->sellerId($request))->find($rule);
 
         abort_if($model === null, 404);
+
+        return $model;
+    }
+
+    /**
+     * What a rule may be narrowed to, by name: the shop's own products, and the brands and categories they stand under.
+     *
+     * @return array<string, array<int, string>>
+     */
+    private function offered(int $sellerId): array
+    {
+        $products = Product::withoutGlobalScope('translate')
+            ->where(['added_by' => 'seller', 'user_id' => $sellerId])
+            ->orderBy('name')
+            ->limit(500)
+            ->get(['id', 'name', 'brand_id', 'category_id']);
+        $namesOf = static fn (string $model, string $column): array => $model::withoutGlobalScope('translate')
+            ->whereIn('id', $products->pluck($column)->filter()->unique())->orderBy('name')->pluck('name', 'id')->map(fn ($name): string => (string) $name)->all();
+
+        return [
+            'brand_ids' => $namesOf(Brand::class, 'brand_id'),
+            'category_ids' => $namesOf(Category::class, 'category_id'),
+            'product_ids' => $products->pluck('name', 'id')->map(fn ($name): string => (string) $name)->all(),
+        ];
+    }
+
+    /** A rule that works in markets this person does not hold may be read, and is not theirs to change. */
+    private function findToChange(Request $request, int $rule): SellerAutomationRule
+    {
+        $model = $this->findOrFail($request, $rule);
+
+        abort_unless($this->engine->mayBeChanged($model), 403, translate('this_rule_works_in_markets_your_account_does_not'));
 
         return $model;
     }

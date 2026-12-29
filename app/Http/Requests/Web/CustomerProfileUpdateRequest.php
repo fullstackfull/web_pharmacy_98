@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests\Web;
 
+use App\Rules\OneAccountPerEmail;
+use App\Rules\OneAccountPerPhone;
 use App\Traits\CalculatorTrait;
 use App\Traits\ResponseHandler;
 use Illuminate\Foundation\Http\FormRequest;
@@ -21,6 +23,16 @@ class CustomerProfileUpdateRequest extends FormRequest
         return true;
     }
 
+    /** A number that was verified stands on the page as a closed field, which no browser sends: it is the number the account has. */
+    protected function prepareForValidation(): void
+    {
+        $customer = auth('customer')->user();
+
+        if ($customer && $customer['is_phone_verified']) {
+            $this->merge(['phone' => $customer['phone']]);
+        }
+    }
+
     public function rules(): array
     {
         return [
@@ -30,12 +42,14 @@ class CustomerProfileUpdateRequest extends FormRequest
                 'required',
                 'max:20',
                 Rule::unique('users', 'phone')->ignore(auth('customer')->id(), 'id'),
+                new OneAccountPerPhone(exceptAccountId: auth('customer')->id()),
             ],
             'email' => [
                 'nullable',
                 'email',
                 'max:255',
                 Rule::unique('users', 'email')->ignore(auth('customer')->id(), 'id'),
+                new OneAccountPerEmail(exceptAccountId: auth('customer')->id()),
             ],
             'image' => getRulesStringForImageValidation(
                 rules: ['nullable'],

@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 class VendorRegistrationReasonController extends BaseController
@@ -36,11 +37,14 @@ class VendorRegistrationReasonController extends BaseController
     public function getUpdateView(Request $request):JsonResponse
     {
         $vendorRegistrationReason = $this->vendorRegistrationReasonRepo->getFirstWhere(params: ['id'=>$request['id']]);
+        abort_if($vendorRegistrationReason === null, 404);
+
         return response()->json(['view'=>view('admin-views.business-settings.vendor-registration-setting.partial.update-reason-modal', compact('vendorRegistrationReason'))->render()]);
     }
     public function update(VendorRegistrationReasonRequest $request): RedirectResponse
     {
-        $this->vendorRegistrationReasonRepo->update(id:$request['id'],data:$this->vendorRegistrationSettingService->getVendorRegistrationReasonData(request:$request));
+        $data = $this->vendorRegistrationSettingService->getVendorRegistrationReasonData(request: $request);
+        $this->vendorRegistrationReasonRepo->update(id: $request['id'], data: $request->has('status') ? $data : Arr::except($data, ['status']));
         ToastMagic::success(translate('vendor_registration_reason_update_successfully'));
         return redirect()->back();
     }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Enums\PagedList;
 use App\Services\Analytics\Analytics;
 use App\Http\Controllers\Controller;
 use App\Models\Author;
@@ -15,6 +16,8 @@ use App\Models\Seller;
 use App\Models\Shop;
 use App\Models\StockClearanceProduct;
 use App\Models\StockClearanceSetup;
+use App\Services\Catalogue\PriceFilter;
+use App\Traits\LeavesAMissingPage;
 use App\Utils\CartManager;
 use App\Utils\CategoryManager;
 use App\Utils\ProductManager;
@@ -29,6 +32,8 @@ use Illuminate\Routing\Redirector;
 
 class ShopViewController extends Controller
 {
+    use LeavesAMissingPage;
+
     public function getShopInfoArray($shop, $shopProducts, $sellerType, $sellerId): array
     {
         $totalOrder = Order::when($sellerType == 'admin', function ($query) {
@@ -71,7 +76,7 @@ class ShopViewController extends Controller
         }
 
         if (getWebConfig(name: 'business_mode') == 'single' && $shop['author_type'] != 'admin') {
-            Toastr::error(translate('access_denied!!'));
+            Toastr::error(translate('access_Denied'));
             return redirect()->route('home');
         }
 
@@ -105,6 +110,7 @@ class ShopViewController extends Controller
 
         if ($request->ajax()) {
             return response()->json([
+                'total_product' => $products->total(),
                 'html_products' => view(VIEW_FILE_NAMES['products__ajax_partials'], compact('products', 'categories'))->render()
             ], 200);
         }
@@ -130,11 +136,11 @@ class ShopViewController extends Controller
 
         if (!$shop) {
             Toastr::error(translate('Shop_does_not_exist'));
-            return back();
+            return $this->leaveTheMissingPage();
         }
 
         if ($shop['author_type'] != 'admin' && $businessMode == 'single') {
-            Toastr::error(translate('access_denied!!'));
+            Toastr::error(translate('access_Denied'));
             return back();
         }
 
@@ -252,18 +258,21 @@ class ShopViewController extends Controller
 
     public function filterProductsAjaxResponse(Request $request): JsonResponse
     {
-        if ($request->has('min_price') && $request['min_price'] != '' && $request->has('max_price') && $request['max_price'] != '' && $request['min_price'] > $request['max_price']) {
-            if ($request->ajax()) {
-                return response()->json([
-                    'success' => 0,
-                    'message' => translate('Minimum_price_should_be_less_than_or_equal_to_maximum_price.'),
-                ]);
-            }
-            Toastr::error(translate('Minimum_price_should_be_less_than_or_equal_to_maximum_price.'));
-            redirect()->back();
+        // One reader for the two ends of the range (PriceFilter): a word is not a price, and `'banana' > '5'` is TRUE as a string
+        // comparison, so this used to tell a customer who typed a word that their minimum exceeded their maximum. The redirect is
+        // RETURNED: it was built and thrown away here, so the toast appeared and the page then rendered the range it had just refused.
+        // This method answers JSON and nothing else -- every other return in it is a `response()->json()`, and its signature says so.
+        // The copy it was made from carried a Toastr-and-redirect branch for a caller that did not send the AJAX header; a toast on a
+        // response nobody renders is invisible, and the redirect would not satisfy the declared return type, so the refusal is JSON.
+        if (PriceFilter::isTheWrongWayRound($request['min_price'] ?? null, $request['max_price'] ?? null)) {
+            return response()->json([
+                'success' => 0,
+                'message' => translate('Minimum_price_should_be_less_than_or_equal_to_maximum_price.'),
+            ]);
         }
+        abort_unless(view()->exists('theme-views.product._ajax-products'), 404);
 
-        $singlePageProductCount = $request['per_page_product'] ?? 25;
+        $singlePageProductCount = PagedList::sizeOrTheShopsDefault(asked: $request['per_page_product'] ?? 25);
         if ($request->has('shop_id')) {
             $shopID = $request['shop_id'];
             self::checkShopExistence($shopID);
@@ -351,10 +360,8 @@ class ShopViewController extends Controller
         if ($temporary_close || ($vacation_status && $current_date >= $vacation_start_date && $current_date <= $vacation_end_date)) {
             return response()->json(['status' => 'inactive']);
         } else {
-            $product_data = Product::find($request['id']);
-
             unset($request['added_by']);
-            $request['quantity'] = $product_data->minimum_order_qty;
+            $request['quantity'] = Product::active()->where('id', $request['id'])->value('minimum_order_qty');
 
             $cart = CartManager::add_to_cart($request);
             session()->forget('coupon_code');

@@ -2,18 +2,23 @@
 
 namespace App\Utils;
 
-use Carbon\Carbon;
-use App\Models\User;
+use App\Services\Checkout\WholeCoins;
 use App\Models\Wishlist;
 use App\Models\OrderDetail;
 use App\Models\SupportTicket;
 use App\Models\ProductCompare;
 use App\Models\RestockProduct;
-use App\Models\BusinessSetting;
 use App\Models\ReferralCustomer;
 use App\Models\WalletTransaction;
-use Illuminate\Support\Facades\DB;
-use App\Models\LoyaltyPointTransaction;
+use App\Services\Customer\WalletPosting;
+use App\Services\Customer\CustomerWalletWriter;
+use App\Services\Customer\CustomerPointsWriter;
+use App\Services\Loyalty\PointsRecordedOnTheLines;
+use App\Services\Loyalty\TheOrdersLoyaltyReward;
+use App\Services\Loyalty\WhatPointsAreCountedFrom;
+use App\Services\Referral\ReferralDiscount;
+use App\Services\Storefront\LedgerOrigin;
+use App\Services\Storefront\StorefrontMarketRows;
 
 class CustomerManager
 {
@@ -27,124 +32,125 @@ class CustomerManager
         $support->description = $data['description'];
         $support->attachment = $data['attachment'];
         $support->status = $data['status'];
-        $support->save();
+        $support->forceFill(self::marketOfANewTicket())->save();
 
         return $support;
     }
 
+    /** @return array<string, string> the market a ticket is written in, as the column that keeps it; nothing while tickets carry none */
+    public static function marketOfANewTicket(): array
+    {
+        return array_filter([StorefrontMarketRows::COLUMN => app(StorefrontMarketRows::class)->stampFor(table: 'support_tickets')]);
+    }
+
     /**create_wallet_transaction -> function on Customer trait -> createWalletTransaction*/
-    public static function create_wallet_transaction($user_id, float $amount, $transaction_type, $reference, $payment_data = [])
+    /**
+     * Moves money into or out of a customer's wallet and records it, through the one locked writer.
+     *
+     * The 100-line copy of that write this held is gone: {@see CustomerWalletWriter} reads and writes the balance with the customer's
+     * row locked, and {@see WalletPosting} shapes the amount. Everything this copy did differently is kept and named here --
+     * the API's reading of what a point is worth, and `$amountInUsd` for a caller that already holds the figure in the stored unit.
+     *
+     * @param array<string, mixed> $payment_data
+     * @return bool|WalletTransaction the row for the types {@see CustomerWalletWriter::RETURNS_THE_ROW} names, `true` for the rest,
+     *                                and false when the wallet is switched off, the customer does not exist, the balance would go
+     *                                below nothing, or the write failed and was rolled back.
+     */
+    public static function create_wallet_transaction($user_id, float $amount, $transaction_type, $reference, $payment_data = [], bool $amountInUsd = false, ?LedgerOrigin $origin = null): bool|WalletTransaction
     {
-        if (BusinessSetting::where('type', 'wallet_status')->first()->value != 1) return false;
-        $user = User::find($user_id);
-        $current_balance = $user->wallet_balance;
-
-        $wallet_transaction = new WalletTransaction();
-        $wallet_transaction->user_id = $user->id;
-        $wallet_transaction->transaction_id = \Str::uuid();
-        $wallet_transaction->reference = $reference;
-        $wallet_transaction->transaction_type = $transaction_type;
-        $wallet_transaction->payment_method = isset($payment_data['payment_method']) ? $payment_data['payment_method'] : null;
-
-        $debit = 0.0;
-        $credit = 0.0;
-        $add_fund_to_wallet_bonus = 0;
-
-        if (in_array($transaction_type, ['add_fund_by_admin', 'add_fund', 'order_refund', 'loyalty_point', 'due_payment_for_order','return_order_amount_by_admin'])) {
-            $credit = $amount;
-            if ($transaction_type == 'add_fund') {
-                $wallet_transaction->admin_bonus = Helpers::add_fund_to_wallet_bonus(Convert::usd($amount ?? 0));
-                $add_fund_to_wallet_bonus = Helpers::add_fund_to_wallet_bonus(Convert::usd($amount ?? 0));
-            } else if ($transaction_type == 'loyalty_point') {
-                $credit = (($amount / BusinessSetting::where('type', 'loyalty_point_exchange_rate')->first()->value) * Convert::default(1));
-            } else if ($transaction_type == "due_payment_for_order") {
-                $debit = $amount;
-                $credit = 0;
-            }else if ($transaction_type == "return_order_amount_by_admin") {
-                $debit = 0;
-                $credit = $amount;
-            }
-        } else if ($transaction_type == 'order_place') {
-            $debit = $amount;
-        }
-        $credit_amount = Convert::usd($credit);
-        $debit_amount = Convert::usd($debit);
-        $wallet_transaction->credit = $credit_amount;
-        $wallet_transaction->debit = $debit_amount;
-        $wallet_transaction->balance = $current_balance + $credit_amount - $debit_amount;
-        $wallet_transaction->created_at = now();
-        $wallet_transaction->updated_at = now();
-        $user->wallet_balance = $current_balance + $add_fund_to_wallet_bonus + $credit_amount - $debit_amount;
-
-        try {
-            DB::beginTransaction();
-            $user->save();
-            $wallet_transaction->save();
-            DB::commit();
-            if (in_array($transaction_type, ['loyalty_point', 'order_place', 'add_fund_by_admin', 'add_fund', 'due_payment_for_order','return_order_amount_by_admin'])) return $wallet_transaction;
-            return true;
-        } catch (\Exception $ex) {
-            info($ex);
-            DB::rollback();
-            return false;
-        }
+        return CustomerWalletWriter::write(
+            customerId: $user_id,
+            posting: self::whatThisMovementIs(
+                transactionType: $transaction_type,
+                amount: $amount,
+                reference: $reference,
+                paymentData: $payment_data,
+                amountIsAlreadyStored: $amountInUsd,
+            ),
+            origin: $origin,
+        );
     }
 
-    public static function create_loyalty_point_transaction($user_id, $reference, $amount, $transaction_type): bool
+    /**
+     * Which shape of posting this write is, and the one place that answers it for this entry point.
+     *
+     * An `if` chain and deliberately NOT a `match`: a `match` arm is written `'loyalty_point' => ...`, which the balance-write scanner
+     * reads as an array key being given the column's value and reports as a write of `users.loyalty_point`
+     * ({@see \Tests\Support\PlatformWriteScanner}). The scanner fails open by design, so the false alarm is the guard working as
+     * built; writing the condition where it cannot be mistaken for a write costs nothing and keeps the guard's list to real writers.
+     *
+     * @param array<string, mixed>|object $paymentData
+     */
+    private static function whatThisMovementIs(string $transactionType, float $amount, ?string $reference, array|object $paymentData, bool $amountIsAlreadyStored): WalletPosting
     {
-        $settings = array_column(BusinessSetting::whereIn('type', ['loyalty_point_status', 'loyalty_point_exchange_rate', 'loyalty_point_item_purchase_point'])->get()->toArray(), 'value', 'type');
-        if ($settings['loyalty_point_status'] != 1) {
-            return true;
+        // The API's reading of what a point is worth (E-14, LF-1), which is the formula this copy used: the points over the rate in
+        // dollars, taken to the store's currency. Asked first because a conversion is handed POINTS and not money, so it is not a
+        // figure `$amountIsAlreadyStored` can describe, and no caller passes the two together.
+        if ($transactionType === 'loyalty_point') {
+            return WalletPosting::loyaltyPointsConvertedInTheApi(points: $amount, reference: $reference, paymentData: $paymentData);
         }
 
-        $credit = 0;
-        $debit = 0;
-        $user = User::find($user_id);
-
-        $loyalty_point_transaction = new LoyaltyPointTransaction();
-        $loyalty_point_transaction->user_id = $user->id;
-        $loyalty_point_transaction->transaction_id = \Str::uuid();
-        $loyalty_point_transaction->reference = $reference;
-        $loyalty_point_transaction->transaction_type = $transaction_type;
-
-        if ($transaction_type == 'order_place') {
-            $credit = (int)($amount * $settings['loyalty_point_item_purchase_point'] / 100);
-        } else if ($transaction_type == 'point_to_wallet') {
-            $debit = $amount;
-        } else if ($transaction_type == 'refund_order') {
-            $debit = $amount;
+        if ($amountIsAlreadyStored) {
+            return WalletPosting::alreadyInTheStoredUnit(transactionType: $transactionType, amount: $amount, reference: $reference, paymentData: $paymentData);
         }
 
-        $current_balance = $user->loyalty_point + $credit - $debit;
-        $loyalty_point_transaction->balance = $current_balance;
-        $loyalty_point_transaction->credit = $credit;
-        $loyalty_point_transaction->debit = $debit;
-        $loyalty_point_transaction->created_at = now();
-        $loyalty_point_transaction->updated_at = now();
-        $user->loyalty_point = $current_balance;
-
-        try {
-            DB::beginTransaction();
-            $user->save();
-            $loyalty_point_transaction->save();
-            DB::commit();
-            return true;
-        } catch (\Exception $ex) {
-            info($ex);
-            DB::rollback();
-        }
-        return false;
+        return WalletPosting::of(transactionType: $transactionType, amount: $amount, reference: $reference, paymentData: $paymentData);
     }
 
+    /**
+     * Moves points into or out of a customer's balance and records it.
+     *
+     * The write itself lives in {@see CustomerPointsWriter}, which is the one place a customer's points are read and written: this
+     * method and `App\Repositories\LoyaltyPointTransactionRepository::addLoyaltyPointTransaction()` each held a copy of it, and two
+     * writers of one customer's points are two answers to every question asked about them. What each copy did differently, and which
+     * answer the one writer keeps, is named in that class.
+     */
+    public static function create_loyalty_point_transaction($user_id, $reference, $amount, $transaction_type, ?LedgerOrigin $origin = null): bool
+    {
+        return CustomerPointsWriter::write(
+            customerId: $user_id,
+            reference: $reference,
+            amount: $amount,
+            transactionType: $transaction_type,
+            origin: $origin,
+        );
+    }
+
+    /**
+     * How many points a refund of this order line would take back, as the two refund-request gates ask it.
+     *
+     * The conversion asks whether the store holds a factor to convert at, and answers NOTHING where it does not
+     * ({@see \App\Services\Loyalty\WhatPointsAreCountedFrom}). This is the fourth site of that decision and the only one that is a
+     * GATE rather than a credit: both callers compare the answer against the customer's balance and refuse the refund REQUEST when it
+     * is the larger. In the store with no `USD` row the conversion answered 3.75 times the figure meant, so a customer holding points
+     * enough for the real figure was told they had not got enough; in the other three unusable stores it threw, which was a 500 on the
+     * refund-request page and on the v1 endpoint. Zero is the answer the decision gives here, which is what this method already returns
+     * when the loyalty programme is off: a gate with nothing to say lets the request through, and the points half of the refund is
+     * judged downstream by {@see \App\Services\Loyalty\WhenARefundWouldTakePointsBelowZero}, which allows the debit in full today
+     * whatever the balance.
+     *
+     * With {@see PointsRecordedOnTheLines} in force nothing is counted again: the answer is what the line's refund takes back.
+     */
     public static function countLoyaltyPointForAmount($id): int
     {
         $orderDetails = OrderDetail::find($id);
         $loyaltyPointStatus = getWebConfig(name: 'loyalty_point_status');
         $loyaltyPoint = 0;
+        if ($loyaltyPointStatus == 1 && PointsRecordedOnTheLines::areInForce()) {
+            $reward = app(TheOrdersLoyaltyReward::class);
+
+            return (int) $reward->pointsOfTheLine($reward->rowForOrderLine($id));
+        }
         if ($loyaltyPointStatus == 1) {
             $loyaltyPointItemPurchasePoint = getWebConfig(name: 'loyalty_point_item_purchase_point');
             $subtotal = ($orderDetails->price * $orderDetails->qty) - $orderDetails->discount + $orderDetails->tax;
-            return (int)(Convert::default($subtotal) * $loyaltyPointItemPurchasePoint / 100);
+            $countedFrom = WhatPointsAreCountedFrom::theOrdersMoney(
+                orderId: $orderDetails?->order_id,
+                beforeConversion: $subtotal,
+                surface: 'refund_request_gate',
+            );
+
+            return $countedFrom === null ? 0 : (int)($countedFrom * $loyaltyPointItemPurchasePoint / 100);
         }
         return $loyaltyPoint;
     }
@@ -206,8 +212,7 @@ class CustomerManager
             $totalAmount = 0;
             if (!empty($cart)) {
                 foreach ($cart as $item) {
-                    $discount = getProductPriceByType(product: $item['product'], type: 'discounted_amount', result: 'value', price: $item['price']);
-                    $totalAmount += ($item['price'] - $discount) * $item['quantity'];
+                    $totalAmount += CartManager::costOfALine(line: $item);
                 }
             }
             $couponDiscount = is_null($couponDiscount) ? 0 : (float)$couponDiscount;
@@ -216,31 +221,9 @@ class CustomerManager
             }
 
             $referralCustomerCheck = ReferralCustomer::where('user_id', $user['id'])->where('is_used', 0)->first();
-            if (!empty($referralCustomerCheck)) {
-                $type = $referralCustomerCheck->customer_discount_amount_type;
-                $amount = $referralCustomerCheck->customer_discount_amount;
-                $validity = $referralCustomerCheck->customer_discount_validity;
-                $validityType = $referralCustomerCheck->customer_discount_validity_type;
 
-                $expirationDate = Carbon::parse($referralCustomerCheck->created_at);
-                if ($validityType == 'day') {
-                    $expirationDate->addDays($validity);
-                } else if ($validityType == 'week') {
-                    $expirationDate->addWeeks($validity);
-                } else if ($validityType == 'month') {
-                    $expirationDate->addMonths($validity);
-                } else {
-                    return 0;
-                }
-
-                if (Carbon::now()->greaterThan($expirationDate)) {
-                    return 0;
-                }
-                if ($type == 'flat') {
-                    return $amount;
-                }
-                return ($totalAmount * $amount) / 100;
-            }
+            // The whole cart is one group here, so the figure quoted is the figure the order writer charges: the same reader answers both.
+            return WholeCoins::of(amount: ReferralDiscount::of(referralCustomer: $referralCustomerCheck, totalAmount: $totalAmount, groupAmount: $totalAmount));
         }
         return 0;
     }

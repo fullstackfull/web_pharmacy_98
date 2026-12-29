@@ -156,6 +156,7 @@ class ShopService
         return match ($request->order_by) {
             'asc'               => $vendors->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE),
             'desc'              => $vendors->sortByDesc('name', SORT_NATURAL | SORT_FLAG_CASE),
+            'most-orders'       => $vendors->sortByDesc('orders_count'),
             'highest-products'  => $vendors->sortByDesc('products_count'),
             'lowest-products'   => $vendors->sortBy('products_count'),
             'rating-high-to-low'=> $vendors->sortByDesc('average_rating'),
@@ -176,10 +177,7 @@ class ShopService
             ? ($reviews->where('rating', '>=', 4)->count() * 100) / $shop->review_count
             : 0;
 
-        $today = now()->toDateString();
-        $shop->is_vacation_mode_now = $shop->vacation_status &&
-            $today >= $shop->vacation_start_date &&
-            $today <= $shop->vacation_end_date;
+        $shop->is_vacation_mode_now = checkVendorAbility(type: 'vendor', status: 'vacation_status', vendor: $shop);
 
         return $shop;
     }

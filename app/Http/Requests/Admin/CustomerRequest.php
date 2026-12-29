@@ -2,6 +2,10 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Rules\OneAccountPerEmail;
+use App\Rules\OneAccountPerPhone;
+use App\Services\Identity\CustomerPhone;
+use App\Services\Staff\StaffCustomerVisibility;
 use App\Traits\ResponseHandler;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Contracts\Validation\Validator;
@@ -30,8 +34,8 @@ class CustomerRequest extends FormRequest
         return [
             'f_name' => 'required',
             'l_name' => 'required',
-            'email' => 'required|email|unique:users',
-            'phone' => 'unique:users|min:4|max:20',
+            'email' => ['required', 'email', 'unique:users', new OneAccountPerEmail(message: 'this_email_already_taken')],
+            'phone' => (new OneAccountPerPhone(message: OneAccountPerPhone::ALREADY_REGISTERED))->before(['unique:users', 'min:4', 'max:20']),
         ];
     }
 
@@ -51,6 +55,31 @@ class CustomerRequest extends FormRequest
 
     protected function failedValidation(\Illuminate\Contracts\Validation\Validator $validator)
     {
-        throw new HttpResponseException(response()->json(['errors' => $this->errorProcessor($validator)], 422));
+        $errors = $this->showingTheAccountThatHoldsTheNumber(errors: $this->errorProcessor($validator));
+
+        throw new HttpResponseException(response()->json(['errors' => $errors], 422));
+    }
+
+    /**
+     * Added once the errors have been translated: a customer's name is not a sentence to look up in a language file, and must not be added to one.
+     *
+     * @param list<array{error_code: string, message: string}> $errors
+     * @return list<array{error_code: string, message: string}>
+     */
+    private function showingTheAccountThatHoldsTheNumber(array $errors): array
+    {
+        $holder = CustomerPhone::takenBy($this->input('phone'));
+        $account = $holder === null ? null : app(StaffCustomerVisibility::class)->labelOf(customerId: $holder, employee: auth('admin')->user());
+
+        if ($account === null) {
+            return $errors;
+        }
+
+        return array_map(
+            static fn (array $error): array => $error['error_code'] === 'phone'
+                ? array_merge($error, ['message' => $error['message'] . ': ' . $account])
+                : $error,
+            $errors,
+        );
     }
 }

@@ -2,6 +2,9 @@
 
 namespace Modules\TaxModule\app\Http\Controllers;
 
+use App\Services\Panel\MarketsOfTheReader;
+use App\Services\Storefront\StorefrontResolver;
+use App\Services\Storefront\StorefrontTax;
 use Illuminate\Contracts\Support\Renderable;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -33,7 +36,7 @@ class SystemTaxVatSetupController extends Controller
     public function index(Request $request): Renderable
     {
         $tax_payer = 'vendor';
-        $systemTaxVat = SystemTaxSetup::with('additionalData')
+        $systemTaxVat = SystemTaxSetup::ofThePlatform()->with('additionalData')
             ->where('tax_payer', $tax_payer)
             ->first();
 
@@ -58,7 +61,9 @@ class SystemTaxVatSetupController extends Controller
             'systemTaxVat' => $systemTaxVat,
             'country_code' => $country_code,
             'systemData' => $systemData,
-            'tax_payer' => $tax_payer
+            'tax_payer' => $tax_payer,
+            // Only the first market is taxed by the platform's setup: every other one by its own, or by none ({@see StorefrontTax}).
+            'marketsOfTheSetup' => array_intersect([StorefrontResolver::fromConfig()->defaultCountry()], app(MarketsOfTheReader::class)->of(admin: auth('admin')->user())),
         ]);
     }
 
@@ -89,7 +94,7 @@ class SystemTaxVatSetupController extends Controller
         $taxPayer = $request['tax_payer'] ?? 'vendor';
         if ($request['id'] == null) {
             $systemTaxVat = SystemTaxSetup::when($this->getCountryType() == 'single', function ($query) {
-                $query->where('is_default', true);
+                $query->ofThePlatform()->where('is_default', true);
             }, function ($query) use ($request) {
                 $query->where('country_code', $request['country_code']);
             })

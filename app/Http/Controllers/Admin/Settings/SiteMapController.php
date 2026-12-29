@@ -2,28 +2,27 @@
 
 namespace App\Http\Controllers\Admin\Settings;
 
-use App\Contracts\Repositories\ProductRepositoryInterface;
-use App\Contracts\Repositories\ShopRepositoryInterface;
-use App\Enums\WebConfigKey;
+use App\Enums\PagedList;
 use App\Http\Controllers\BaseController;
-use App\Models\BusinessPage;
+use App\Http\Middleware\ScopePromotionsToStaffCountries;
+use App\Jobs\WritePlatformSitemap;
+use App\Services\Seo\PlatformSitemap;
 use App\Traits\FileManagerTrait;
 use App\Utils\FileManagerLogic;
+use App\Utils\PlainFileName;
+use App\Utils\SitemapXml;
 use Carbon\Carbon;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
-use Modules\Blog\app\Models\Blog;
-use Spatie\Sitemap\SitemapGenerator;
-use Spatie\Sitemap\Tags\Url;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class SiteMapController extends BaseController
@@ -31,10 +30,12 @@ class SiteMapController extends BaseController
     use FileManagerTrait;
 
     public function __construct(
-        private readonly ProductRepositoryInterface $productRepo,
-        private readonly ShopRepositoryInterface    $shopRepo,
+        private readonly PlatformSitemap $platformSitemap,
     )
     {
+        // Slice 4 of the staff country scopes (GCC-14c): a restricted employee reaches only the products of their own countries on
+        // these screens, and only the themes of their own markets. Inert while the switch is off.
+        $this->middleware(ScopePromotionsToStaffCountries::class);
     }
 
     /**
@@ -50,7 +51,7 @@ class SiteMapController extends BaseController
         }
         $siteMapList = self::getAllSitemapFiles(directory: storage_path('app/public/sitemap'));
         $collection = new Collection($siteMapList);
-        $dataLimit = !empty(getWebConfig(name: WebConfigKey::PAGINATION_LIMIT)) ? getWebConfig(name: WebConfigKey::PAGINATION_LIMIT) : 25;
+        $dataLimit = PagedList::sizeOrTheShopsDefault();
         $currentPage = $offset ?? Paginator::resolveCurrentPage('page');
         $totalSize = $collection->count();
         $results = $collection->forPage($currentPage, $dataLimit);
@@ -65,7 +66,14 @@ class SiteMapController extends BaseController
 
     public function getGenerateAndDownload(Request $request): JsonResponse
     {
-        $filePath = self::processGenerateAndDownload(action: 'generate');
+        if ($this->isWrittenByAWorker()) {
+            WritePlatformSitemap::dispatch(isPublished: false);
+            ToastMagic::info(translate('the_sitemap_is_being_written_and_will_be_in_the_list_below'));
+
+            return response()->json(['status' => 1, 'isQueued' => true]);
+        }
+        $filePath = $this->processGenerateAndDownload(action: 'generate');
+
         return response()->json([
             'status' => 1,
             'filePath' => $filePath,
@@ -79,7 +87,16 @@ class SiteMapController extends BaseController
             ToastMagic::error(translate('you_can_not_update_this_on_demo_mode'));
             return redirect()->back();
         }
-        self::processGenerateAndDownload(action: 'upload');
+        $unwritable = $this->platformSitemap->filesThatCannotBeWritten();
+        if ($unwritable !== []) {
+            ToastMagic::error(translate('the_server_may_not_write_this_file') . ': ' . implode(', ', $unwritable));
+        } elseif ($this->isWrittenByAWorker()) {
+            WritePlatformSitemap::dispatch(isPublished: true);
+            ToastMagic::info(translate('the_sitemap_is_being_written_and_will_be_in_the_list_below'));
+        } else {
+            $this->processGenerateAndDownload(action: 'upload');
+        }
+
         return redirect()->route('admin.seo-settings.sitemap');
     }
 
@@ -108,159 +125,64 @@ class SiteMapController extends BaseController
         return $fileDetails;
     }
 
-    public function processGenerateAndDownload(string $action)
+    /** @return string the address of the file that was written */
+    public function processGenerateAndDownload(string $action): string
     {
-        Artisan::call('file:permission');
+        return dynamicStorage('storage/app/public/sitemap/' . $this->platformSitemap->write(isPublished: $action === 'upload'));
+    }
 
-        $currentTime = Carbon::now();
-        $generator = SitemapGenerator::create(url('/'));
-        $generator->shouldCrawl(function ($url) {
-            return !str_contains($url, '/products')
-                && !str_contains($url, '/product')
-                && !str_contains($url, '/vendor-shop');
-        });
-
-        // Installed languages drive hreflang alternates: with more than one language, each product URL
-        // advertises its per-language variants so AR/EN pages stop competing in search.
-        $languages = collect(getWebConfig(name: 'language') ?? [])->pluck('code')->filter()->values();
-
-        $productsUrl = $this->productRepo->getWebListWithScope(scope: 'active', dataLimit: 'all')->pluck('slug');
-        foreach ($productsUrl as $productSingleUrl) {
-            $productUrl = route('product', ['slug' => $productSingleUrl]);
-            $urlObject = Url::create($productUrl)
-                ->setLastModificationDate($currentTime)
-                ->setChangeFrequency('weekly')
-                ->setPriority(0.8);
-            if ($languages->count() > 1) {
-                foreach ($languages as $languageCode) {
-                    $urlObject->addAlternate($productUrl . '?language=' . $languageCode, $languageCode);
-                }
-            }
-            $generator->getSitemap()->add($urlObject);
-        }
-
-        $blogsUrl = Blog::active()->get();
-        foreach ($blogsUrl as $blogSingleUrl) {
-            $urlObject = Url::create(route('frontend.blog.details', ['slug' => $blogSingleUrl]))
-                ->setLastModificationDate($currentTime)
-                ->setChangeFrequency('weekly')
-                ->setPriority(0.8);
-            $generator->getSitemap()->add($urlObject);
-        }
-
-        $urlObject = Url::create(route('vendors'))
-            ->setLastModificationDate($currentTime)
-            ->setChangeFrequency('weekly')
-            ->setPriority(0.8);
-        $generator->getSitemap()->add($urlObject);
-
-        $urlObject = Url::create(route('vendor-shop', ['slug' => getInHouseShopConfig(key:'slug')]))
-            ->setLastModificationDate($currentTime)
-            ->setChangeFrequency('weekly')
-            ->setPriority(0.8);
-        $generator->getSitemap()->add($urlObject);
-
-        $shopsUrl = $this->shopRepo->getListWithScope(scope: 'active', dataLimit: 'all')->pluck('slug');
-        foreach ($shopsUrl as $shopSingleUrl) {
-            $urlObject = Url::create(route('vendor-shop', ['slug' => $shopSingleUrl]))
-                ->setLastModificationDate($currentTime)
-                ->setChangeFrequency('weekly')
-                ->setPriority(0.8);
-            $generator->getSitemap()->add($urlObject);
-        }
-
-        $policyPagesUrl = [
-            route('brands'),
-            route('vendors'),
-            route('home'),
-            route('categories'),
-            route('contacts'),
-            route('helpTopic'),
-            route('products'),
-            route('discounted-products'),
-            route('track-order.index'),
-        ];
-
-        foreach ($policyPagesUrl as $policyPage) {
-            $urlObject = Url::create($policyPage)
-                ->setLastModificationDate($currentTime)
-                ->setChangeFrequency('weekly')
-                ->setPriority(0.8);
-            $generator->getSitemap()->add($urlObject);
-        }
-
-        $businessPages = BusinessPage::where('status', 1)->get();
-        foreach ($businessPages as $businessPage) {
-            $urlObject = Url::create(route('business-page.view', ['slug' => $businessPage['slug']]))
-                ->setLastModificationDate($currentTime)
-                ->setChangeFrequency('weekly')
-                ->setPriority(0.8);
-            $generator->getSitemap()->add($urlObject);
-        }
-
-        $generator->hasCrawled(function (Url $url) use ($currentTime) {
-            $url->setPriority(0.8)
-                ->setLastModificationDate($currentTime)
-                ->setChangeFrequency('weekly');
-            return $url;
-        });
-
-        $directory = storage_path('app/public/sitemap');
-        if (!File::exists($directory)) {
-            File::makeDirectory($directory, 0777, true, true);
-        }
-
-        $fileName = 'sitemap-' . Str::slug(Carbon::now()) . '.xml';
-        $generator->writeToFile(storage_path('app/public/sitemap/' . $fileName));
-
-        if ($action == 'upload') {
-            $generator->writeToFile(public_path('sitemap.xml'));
-            $generator->writeToFile(base_path('sitemap.xml'));
-        } else{
-            return dynamicStorage('storage/app/public/sitemap/' . $fileName);
-        }
+    private function isWrittenByAWorker(): bool
+    {
+        return config('queue.default') !== 'sync';
     }
 
     public function getDownload(Request $request): BinaryFileResponse|RedirectResponse
     {
-        if ($request['path']) {
-            $fileName = base64_decode($request['path']);
-            if (File::exists(storage_path('app/public/sitemap/' . $fileName))) {
-                return response()->download(storage_path('app/public/sitemap/' . $fileName));
-            }
+        $filePath = $this->sitemapFilePath(encodedName: $request['path']);
+        if ($filePath !== null) {
+            return response()->download($filePath);
         }
         return redirect()->route('admin.seo-settings.sitemap');
     }
 
     public function getUpload(Request $request): RedirectResponse
     {
-        if ($request->file('xml_file')->getClientOriginalExtension() != 'xml') {
+        $sitemapFile = $request->file('xml_file');
+        $sitemapContent = $sitemapFile instanceof UploadedFile && $sitemapFile->isValid() && strtolower($sitemapFile->getClientOriginalExtension()) === 'xml'
+            ? (string)file_get_contents($sitemapFile->getRealPath())
+            : '';
+
+        if (!SitemapXml::isSitemap(xml: $sitemapContent)) {
             ToastMagic::error(translate('Please_upload_a_xml_file'));
-        } elseif ($request->file('xml_file')) {
-            $fileName = 'sitemap-' . Str::slug(Carbon::now()) . '.xml';
-            $request->file('xml_file')->storeAs('public/sitemap', $fileName);
-            if (File::exists(public_path('sitemap.xml'))) {
-                File::delete(public_path('sitemap.xml'));
-            }
-            if (File::exists(base_path('sitemap.xml'))) {
-                File::delete(base_path('sitemap.xml'));
-            }
-            File::put(public_path('sitemap.xml'), $request->file('xml_file'));
-            File::put(base_path('sitemap.xml'), $request->file('xml_file'));
-            ToastMagic::success(translate('successfully_upload'));
+            return redirect()->route('admin.seo-settings.sitemap');
         }
+
+        $fileName = 'sitemap-' . Str::slug(Carbon::now()) . '.xml';
+        $sitemapFile->storeAs('public/sitemap', $fileName, 'local');
+        foreach ([public_path('sitemap.xml'), base_path('sitemap.xml')] as $publishedPath) {
+            File::put($publishedPath, $sitemapContent);
+        }
+        ToastMagic::success(translate('successfully_upload'));
         return redirect()->route('admin.seo-settings.sitemap');
     }
 
     public function getDelete(Request $request): RedirectResponse
     {
-        if ($request['path']) {
-            $fileName = base64_decode($request['path']);
-            if (File::exists(storage_path('app/public/sitemap/' . $fileName))) {
-                File::delete(storage_path('app/public/sitemap/' . $fileName));
-                ToastMagic::success(translate('successfully_delete'));
-            }
+        $filePath = $this->sitemapFilePath(encodedName: $request['path']);
+        if ($filePath !== null) {
+            File::delete($filePath);
+            ToastMagic::success(translate('successfully_delete'));
         }
         return redirect()->route('admin.seo-settings.sitemap');
+    }
+
+    /** The stored sitemap the list names: the name is one plain segment of the sitemap directory, never a path (the link carries it base64-encoded). */
+    private function sitemapFilePath(mixed $encodedName): ?string
+    {
+        $decodedName = is_string($encodedName) ? base64_decode(string: $encodedName, strict: true) : null;
+        $fileName = PlainFileName::of(name: $decodedName);
+        $filePath = $fileName === null ? null : storage_path('app/public/sitemap/' . $fileName);
+
+        return $filePath !== null && is_file($filePath) ? $filePath : null;
     }
 }

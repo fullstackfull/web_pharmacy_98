@@ -3,6 +3,8 @@
 namespace App\Http\Requests\API\v1;
 
 use App\Models\WithdrawalMethod;
+use App\Rules\OneAccountPerEmail;
+use App\Rules\OneAccountPerPhone;
 use App\Traits\ResponseHandler;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -38,11 +40,13 @@ class UpdateProfileApiRequest extends FormRequest
                 'required',
                 'string',
                 Rule::unique('users', 'phone')->ignore($userId),
+                new OneAccountPerPhone(exceptAccountId: $userId, message: 'Phone_already_exists'),
             ],
             'email' => [
                 'nullable',
                 'email',
                 Rule::unique('users', 'email')->ignore($userId),
+                new OneAccountPerEmail(exceptAccountId: $userId, message: 'Email_already_exists'),
             ],
             'password' => ['nullable', 'string', 'min:6'],
             'image' => getRulesStringForImageValidation(
@@ -57,9 +61,9 @@ class UpdateProfileApiRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'f_name.required' => translate('First name is required!'),
-            'l_name.required' => translate('Last name is required!'),
-            'phone.required' => translate('Phone is required!'),
+            'f_name.required' => translate('first_name_is_required'),
+            'l_name.required' => translate('last_name_is_required'),
+            'phone.required' => translate('phone_is_required'),
             'phone.unique' => translate('Phone_already_exists'),
             'email.email' => translate('Invalid_email_format'),
             'email.unique' => translate('Email_already_exists'),

@@ -4,6 +4,7 @@ namespace App\Repositories;
 
 use App\Contracts\Repositories\AdminRepositoryInterface;
 use App\Models\Admin;
+use App\Services\Staff\StaffByMarket;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -40,9 +41,11 @@ class AdminRepository implements AdminRepositoryInterface
     {
         $query = $this->admin->with($relations)
                 ->when($searchValue, function ($query) use($searchValue){
-                    $query->where('name', 'like', "%$searchValue%")
-                        ->orWhere('phone', 'like', "%$searchValue%")
-                        ->orWhere('email', 'like', "%$searchValue%");
+                    $query->where(function ($query) use ($searchValue) {
+                        $query->where('name', 'like', "%$searchValue%")
+                            ->orWhere('phone', 'like', "%$searchValue%")
+                            ->orWhere('email', 'like', "%$searchValue%");
+                    });
                 })
                 ->when($filters['admin_role_id'] && $filters['admin_role_id'] !='all', function($query)use($filters){
                     $query->where('admin_role_id', $filters['admin_role_id']);
@@ -54,7 +57,9 @@ class AdminRepository implements AdminRepositoryInterface
 
     public function update(string $id, array $data): bool
     {
-        return $this->admin->find($id)->update($data);
+        $admin = $this->admin->find($id);
+
+        return $admin ? $admin->update($data) : false;
     }
 
     public function delete(array $params): bool
@@ -77,13 +82,16 @@ class AdminRepository implements AdminRepositoryInterface
             ->with($relations)
             ->whereNotIn('id', [1])
             ->when($searchValue, function ($query) use($searchValue){
-                $query->where('name', 'like', "%$searchValue%")
-                    ->orWhere('phone', 'like', "%$searchValue%")
-                    ->orWhere('email', 'like', "%$searchValue%");
+                $query->where(function ($query) use ($searchValue) {
+                    $query->where('name', 'like', "%$searchValue%")
+                        ->orWhere('phone', 'like', "%$searchValue%")
+                        ->orWhere('email', 'like', "%$searchValue%");
+                });
             })
             ->when($filters['admin_role_id'] && $filters['admin_role_id'] != 'all', function($query)use ($filters){
                 $query->where('admin_role_id', $filters['admin_role_id']);
             })
+            ->when($filters['market'] ?? null, fn ($query, $market) => $query->whereIn('id', app(StaffByMarket::class)->idsOf(market: $market)))
             ->when(!empty($orderBy), function ($query) use ($orderBy) {
                 $query->orderBy(array_key_first($orderBy),array_values($orderBy)[0]);
             });

@@ -2,8 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Builders\CustomerBuilder;
+use App\Models\Concerns\KeepsFieldsForItsOwner;
+use App\Services\Identity\CustomerIdentityClaims;
+use App\Services\Identity\CustomerPhone;
+use App\Services\Privacy\ReaderOfTheAnswer;
 use App\Traits\DemoMaskingTrait;
 use App\Traits\StorageTrait;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -50,12 +56,24 @@ use Laravel\Passport\HasApiTokens;
  * @property $temp_block_time
  * @property string|null $referral_code
  * @property int $referred_by
+ * @property string|null $canonical_phone
+ * @property int|null $added_by_seller_id
  *
  * @package App\Models
  */
 class User extends Authenticatable
 {
+    /** What a customer's wallet, loyalty and referral say about them: never part of a customer embedded in somebody else's payload (HidesCustomerBalances). */
+    public const BALANCE_ATTRIBUTES = ['wallet_balance', 'loyalty_point', 'referral_code'];
+
+    /** The account the till writes a sale on when nobody gave a name. */
+    public const EMAIL_OF_THE_TILLS_OWN_ACCOUNT = 'walking@customer.com';
+
     use Notifiable, HasApiTokens,StorageTrait, DemoMaskingTrait;
+    use KeepsFieldsForItsOwner;
+
+    /** What proves that an address of theirs is read by them. It is sent to the address, so nobody reads it here. */
+    private const FOR_ITS_OWNER = ['email_verification_token' => null];
 
     /**
      * The attributes that are mass assignable.
@@ -99,6 +117,7 @@ class User extends Authenticatable
         'temp_block_time',
         'referral_code',
         'referred_by',
+        'added_by_seller_id',
     ];
 
     /**
@@ -113,8 +132,16 @@ class User extends Authenticatable
         // tokens and gateway card data are server-side only. Flows that hand the app its
         // temporary_token do so as an explicit response key, which $hidden does not affect.
         'temporary_token', 'cm_firebase_token', 'cm_firebase_token_web',
+        'social_id', 'email_verification_token',
         'payment_card_last_four', 'payment_card_brand', 'payment_card_fawry_token',
+        // The platform's own bookkeeping about an account: which number it is known by, and which shop added it.
+        'canonical_phone', 'added_by_seller_id',
     ];
+
+    protected function isReadByItsOwner(ReaderOfTheAnswer $reader): bool
+    {
+        return false;
+    }
 
     /**
      * The attributes that should be cast to native types.
@@ -158,6 +185,8 @@ class User extends Authenticatable
         'temp_block_time' => 'datetime',
         'referral_code' => 'string',
         'referred_by' => 'integer',
+        'canonical_phone' => 'string',
+        'added_by_seller_id' => 'integer',
     ];
 
     // Old Relation: wish_list
@@ -166,9 +195,26 @@ class User extends Authenticatable
         return $this->hasMany(Wishlist::class, 'customer_id');
     }
 
+    /**
+     * THIS customer's orders, which is not every row carrying their id (A2-10).
+     *
+     * `orders.customer_id` holds a GUEST's id as readily as a customer's: a guest checkout keeps the id `guest_users`' own
+     * auto-increment counter gave it, and that counter's floor is 1 exactly as the customers' is. So the integer alone names two buyers
+     * at once and `is_guest` is the half that tells them apart -- the rule `Order::scopeOwnedByCustomer()` states for a query, stated
+     * here for the relation, so a reader who reaches for `$customer->orders` is not handed a stranger's purchases.
+     */
     public function orders(): hasMany
     {
-        return $this->hasMany(Order::class, 'customer_id');
+        return $this->hasMany(Order::class, 'customer_id')->where('is_guest', 0);
+    }
+
+    /**
+     * The customers without the account the till writes a sale on when nobody gave a name, which is no person. Most accounts opened with a telephone number
+     * have no e-mail address, and a comparison with none is neither true nor false, so they are named here beside it.
+     */
+    public function scopeWithoutTheTillsOwnAccount(Builder $query): void
+    {
+        $query->where(fn (Builder $customers) => $customers->whereNull($this->qualifyColumn('email'))->orWhere($this->qualifyColumn('email'), '!=', self::EMAIL_OF_THE_TILLS_OWN_ACCOUNT));
     }
 
     public function customer(): BelongsTo
@@ -180,9 +226,13 @@ class User extends Authenticatable
     {
         return $this->belongsTo(ShippingAddress::class, 'shipping_address');
     }
+    /**
+     * THIS customer's address book. `shipping_addresses.customer_id` carries a guest's id too, with `is_guest` = 1 beside it (the column
+     * is `2023_08_12_215933_add_is_guest_column_to_shipping_addresses_table`), so the pair is the question here as it is for orders.
+     */
     public function addresses(): HasMany
     {
-        return $this->hasMany(ShippingAddress::class, 'customer_id');
+        return $this->hasMany(ShippingAddress::class, 'customer_id')->where('is_guest', 0);
     }
     public function refundOrders(): HasMany
     {
@@ -216,9 +266,28 @@ class User extends Authenticatable
     }
     protected $appends = ['image_full_url'];
 
+    /**
+     * A customer is also written by mass updates, which raise no event: {@see CustomerBuilder} keeps the canonical number right there.
+     *
+     * @param \Illuminate\Database\Query\Builder $query
+     *
+     * @return CustomerBuilder<static>
+     */
+    public function newEloquentBuilder($query): CustomerBuilder
+    {
+        return new CustomerBuilder($query);
+    }
+
+    /** Every write of a customer passes here or through the builder, so an address or a number can be stored on one account and no second one. */
+    public function save(array $options = []): bool
+    {
+        return app(CustomerIdentityClaims::class)->whileSaving(customer: $this, save: fn (): bool => parent::save($options));
+    }
+
     protected static function boot(): void
     {
         parent::boot();
+        static::saving(static fn (self $customer) => CustomerPhone::writeBeside($customer));
         static::saved(function ($model) {
             if($model->isDirty('image')){
                 $storage = config('filesystems.disks.default') ?? 'public';

@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Admin\Marketplace;
 
 use App\Http\Controllers\BaseController;
+use App\Http\Middleware\ScopeMarketplaceToStaffCountries;
 use App\Models\Product;
 use App\Models\StockMovement;
+use App\Services\Marketplace\GoodsByNumber;
 use App\Services\Marketplace\InventoryService;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Contracts\View\View;
@@ -23,6 +25,10 @@ class InventoryAdjustmentController extends BaseController
 {
     public function __construct(private readonly InventoryService $inventory)
     {
+        // Slice 5 of the staff country scopes (GCC-14c): these four screens MOVE stock, so a restricted employee reaches only the
+        // products of their own countries on them -- the lists and the balances, and every write that names a product, a batch or a
+        // purchase order. Inert while the switch is off.
+        $this->middleware(ScopeMarketplaceToStaffCountries::class);
     }
 
     public function index(Request|null $request, ?string $type = null): View
@@ -46,6 +52,8 @@ class InventoryAdjustmentController extends BaseController
             'productId' => $productId,
             'movementType' => $movementType,
             'reasons' => StockMovement::REASONS,
+            'days' => collect($movements?->items() ?? [])->groupBy(static fn (StockMovement $movement): string => (string) $movement->created_at?->toDateString()),
+            'goods' => GoodsByNumber::of(productIds: collect($movements?->items() ?? [])->pluck('product_id')->push($product?->id)),
         ]);
     }
 
@@ -55,7 +63,10 @@ class InventoryAdjustmentController extends BaseController
             'product_id' => 'required|integer',
             'direction' => 'required|in:increase,decrease',
             'quantity' => 'required|integer|min:1',
-            'reason' => 'required|string|max:60',
+            // The word goes into stock_movements.reason, and this screen's own form is a closed select over
+            // StockMovement::REASONS -- the same list the seller app's twin has always asked for. Spelled as the
+            // twin spells it, so both writers of the column read alike.
+            'reason' => 'required|string|in:' . implode(',', StockMovement::REASONS),
             'note' => 'nullable|string|max:512',
         ]);
 

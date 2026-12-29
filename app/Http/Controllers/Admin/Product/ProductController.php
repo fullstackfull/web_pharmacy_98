@@ -21,32 +21,57 @@ use App\Contracts\Repositories\RestockProductCustomerRepositoryInterface;
 use App\Contracts\Repositories\RestockProductRepositoryInterface;
 use App\Contracts\Repositories\ReviewRepositoryInterface;
 use App\Contracts\Repositories\ShopRepositoryInterface;
-use App\Contracts\Repositories\StockClearanceProductRepositoryInterface;
-use App\Contracts\Repositories\StockClearanceSetupRepositoryInterface;
 use App\Contracts\Repositories\TranslationRepositoryInterface;
 use App\Contracts\Repositories\VendorRepositoryInterface;
 use App\Contracts\Repositories\WishlistRepositoryInterface;
-use App\Enums\WebConfigKey;
+use App\Enums\PagedList;
 use App\Events\ProductRequestStatusUpdateEvent;
 use App\Exports\ProductListExport;
 use App\Exports\RestockProductListExport;
 use App\Http\Controllers\BaseController;
+use App\Http\Middleware\ScopeProductsToStaffCountries;
 use App\Http\Requests\Admin\ProductDenyRequest;
 use App\Http\Requests\ProductAddRequest;
 use App\Http\Requests\ProductEditImageRequest;
 use App\Http\Requests\ProductUpdateRequest;
 use App\Repositories\DigitalProductPublishingHouseRepository;
+use App\Services\Catalog\BulkImportCountry;
+use App\Services\Catalog\PriceAsItIsMet;
+use App\Services\Catalog\ProductAtAGlance;
+use App\Services\Catalog\ProductShelf;
+use App\Services\DigitalProductFileService;
+use App\Services\Fulfillment\ProductFormProviderSelection;
+use App\Services\Fulfillment\ProviderStockOwnership;
+use App\Services\Notification\SellerPhones;
+use App\Services\Panel\OrderOfAList;
+use App\Services\ProductBarcodeSheetService;
 use App\Services\ProductService;
+use App\Services\StockClearanceProductService;
+use App\Services\Fulfillment\ProductSource;
+use App\Services\Storefront\ProductCountry;
 use App\Traits\FileManagerTrait;
 use App\Traits\ProductTrait;
+use App\Services\Catalog\ProductCodeScope;
+use App\Services\Seo\SlugRedirectSuggester;
+use App\Services\Catalog\ProductCopy;
+use App\Services\Catalogue\PostedProductFigures;
+use App\Services\Marketplace\InventoryService;
+use App\Services\Marketplace\ShelfCountedByHand;
+use App\Services\Catalogue\ShelfQuantity;
+use App\Services\Catalog\ProductCopyRefused;
+use App\Services\Catalog\ProductCopyToCountry;
+use App\Services\Storefront\StorefrontCatalog;
 use App\Utils\CartManager;
 use App\Utils\ProductManager;
+use App\Utils\DateRangeFilter;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
-use Carbon\Carbon;
+use App\Models\Product;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Maatwebsite\Excel\Facades\Excel;
 use Modules\TaxModule\app\Models\SystemTaxSetup;
 use Modules\TaxModule\app\Models\Taxable;
@@ -78,8 +103,7 @@ class ProductController extends BaseController
         private readonly RestockProductRepositoryInterface          $restockProductRepo,
         private readonly RestockProductCustomerRepositoryInterface  $restockProductCustomerRepo,
         private readonly DigitalProductVariationRepositoryInterface $digitalProductVariationRepo,
-        private readonly StockClearanceProductRepositoryInterface   $stockClearanceProductRepo,
-        private readonly StockClearanceSetupRepositoryInterface     $stockClearanceSetupRepo,
+        private readonly StockClearanceProductService             $stockClearanceProductService,
         private readonly ProductSeoRepositoryInterface              $productSeoRepo,
         private readonly VendorRepositoryInterface                  $sellerRepo,
         private readonly ColorRepositoryInterface                   $colorRepo,
@@ -93,8 +117,12 @@ class ProductController extends BaseController
         private readonly BannerRepositoryInterface                  $bannerRepo,
         private readonly ShopRepositoryInterface                    $shopRepo,
         private readonly ProductService                             $productService,
+        private readonly DigitalProductFileService                  $digitalFiles,
+        private readonly ProductCopyToCountry                       $productCopyToCountry,
+        private readonly SellerPhones                               $sellerPhones,
     )
     {
+        $this->middleware(ScopeProductsToStaffCountries::class);
     }
 
     /**
@@ -115,6 +143,9 @@ class ProductController extends BaseController
             'filter_category_ids' => $request['filter_category_ids'] ?? [],
             'filter_sub_category_ids' => $request['filter_sub_category_ids'] ?? [],
             'filter_sub_sub_category_ids' => $request['filter_sub_sub_category_ids'] ?? [],
+            // The execution source, beside the country (C-01). Empty while the column has not been added, so nothing is narrowed then.
+            'fulfillment_sources' => ProductSource::filterOf($request['filter_fulfillment_sources'] ?? null),
+            'shelf' => ProductShelf::asked(state: $request['shelf']),
         ];
 
         $taxData = $this->getTaxSystemType();
@@ -123,12 +154,14 @@ class ProductController extends BaseController
 
         $subCategories = collect();
         $subSubCategories = collect();
-        $paginationLimit = getWebConfig(name: WebConfigKey::PAGINATION_LIMIT) ? getWebConfig(name: WebConfigKey::PAGINATION_LIMIT) : 25;
+        $paginationLimit = PagedList::sizeOrTheShopsDefault();
 
         $filterWhereIn = ProductManager::getSortFilterWhereInArrays(request: $request);
+        $sorting = $this->orderOfTheProducts(request: $request);
         $products = $this->productRepo->getWebListWithScope(
+            orderBy: $sorting->orderBy(otherwise: []),
             searchValue: requestString('searchValue') ?: null,
-            filters: $filters,
+            filters: $sorting->isAsked() ? Arr::except($filters, 'filter_sort_by') : $filters,
             whereIn: $filterWhereIn,
             relations: ['clearanceSale' => function ($query) {
                 return $query->active();
@@ -138,6 +171,7 @@ class ProductController extends BaseController
                 });
             }], dataLimit: $paginationLimit);
 
+        $products->load(['brand', 'seller.shop', 'clearanceSale' => static fn ($sale) => $sale->active()] + ($productWiseTax ? ['taxVats' => static fn ($taxes) => $taxes->with('tax')->whereHas('tax', static fn ($tax) => $tax->where('is_active', 1))] : []));
         $sellers = $this->sellerRepo->getByStatusExcept(status: 'pending', relations: ['shop'], paginateBy: $paginationLimit);
         $brands = $this->brandRepo->getListWhere(orderBy: ['id' => 'desc'], dataLimit: 'all');
         $categories = $this->categoryRepo->getListWhere(filters: ['position' => 0], relations: ['childes.childes'], dataLimit: 'all');
@@ -151,8 +185,28 @@ class ProductController extends BaseController
             'subSubCategories',
             'filters',
             'type',
-            'productWiseTax'
-        ));
+            'productWiseTax',
+            'sorting'
+        ) + $this->howTheListStands(type: $type, filters: $filters));
+    }
+
+    private function orderOfTheProducts(Request $request): OrderOfAList
+    {
+        return OrderOfAList::asked(request: $request, columns: ['stock' => ['current_stock', OrderOfAList::FIGURES]], insteadOf: ['filter_sort_by']);
+    }
+
+    /** @return array{shelf: array<string, int>, requests: array<int, int>} how the goods of the list stand, and for the goods of the shops how many of them wait, are approved and were refused */
+    private function howTheListStands(string $type, array $filters): array
+    {
+        $isOfTheShops = $type === 'seller';
+        $goods = Product::query()
+            ->where('added_by', $isOfTheShops ? 'seller' : 'admin')
+            ->when($isOfTheShops && isset($filters['seller_id']) && $filters['seller_id'] !== 'all', static fn (Builder $products): Builder => $products->where('user_id', $filters['seller_id']));
+
+        return [
+            'requests' => $isOfTheShops ? $goods->clone()->toBase()->selectRaw('request_status, COUNT(*) AS many')->groupBy('request_status')->pluck('many', 'request_status')->all() : [],
+            'shelf' => ProductShelf::count(products: $goods->when($isOfTheShops && isset($filters['request_status']) && $filters['request_status'] !== 'all', static fn (Builder $products): Builder => $products->where('request_status', $filters['request_status']))),
+        ];
     }
 
     public function getAddView(): View
@@ -166,9 +220,13 @@ class ProductController extends BaseController
         $brandSetting = getWebConfig(name: 'product_brand');
         $digitalProductSetting = getWebConfig(name: 'digital_product');
         $colors = $this->colorRepo->getList(orderBy: ['name' => 'desc'], dataLimit: 'all');
-        $attributes = $this->attributeRepo->getList(orderBy: ['name' => 'desc'], dataLimit: 'all');
-        $languages = getWebConfig(name: 'pnc_language') ?? null;
-        $defaultLanguage = $languages[0];
+        $attributes = $this->attributeRepo->getListOfferedIn(
+            storefrontCountry: ProductCountry::countryOfForm(requestedCountry: old('storefront_country')),
+            orderBy: ['name' => 'desc'],
+            dataLimit: 'all',
+        );
+        $languages = webConfigList(name: 'pnc_language');
+        $defaultLanguage = $languages[0] ?? getDefaultLanguage();
         $digitalProductFileTypes = ['audio', 'video', 'document', 'software'];
         $digitalProductAuthors = $this->authorRepo->getListWhere(dataLimit: 'all');
         $publishingHouseList = $this->publishingHouseRepo->getListWhere(dataLimit: 'all');
@@ -201,9 +259,21 @@ class ProductController extends BaseController
             taxIds: $request['tax_ids'] ?? []
         );
 
+        $this->applyFulfillmentProviderSelection(request: $request, productId: $savedProduct->id);
+
         updateSetupGuideCacheKey(key: 'add_new_product', panel: 'admin');
         ToastMagic::success(translate('product_added_successfully'));
-        return redirect()->route('admin.products.list', ['in_house']);
+        return redirect()->route('admin.products.list', ['in-house']);
+    }
+
+    /** A refused provider change never fails the product save: the product stays as it was and the admin is told why. */
+    private function applyFulfillmentProviderSelection(Request $request, int|string $productId): void
+    {
+        $selection = app(ProductFormProviderSelection::class)->apply(request: $request, productId: (int) $productId);
+
+        if ($selection?->ok === false) {
+            ToastMagic::warning($selection->message());
+        }
     }
 
     public function updateProductAuthorAndPublishingHouse(object|array $request, object|array $product): void
@@ -247,6 +317,50 @@ class ProductController extends BaseController
         }
     }
 
+    /**
+     * Puts the same product in a second country, deliberately: an explicit target that is never the source's own country, the code, the barcode
+     * and the variant SKUs kept only where they are free, image files of the copy's own, no stock and no price carried, and an audit line. The
+     * admin lands on the copy's edit form, because the copy still needs its price, and is told there what the copy could not carry.
+     */
+    public function copyToCountry(Request $request, string|int $id): RedirectResponse
+    {
+        $product = $this->productRepo->getFirstWhereWithoutGlobalScope(params: ['id' => $id]);
+        if (!$product) {
+            ToastMagic::error(translate('product_not_found') . '!');
+
+            return redirect()->route('admin.products.product-gallery');
+        }
+
+        try {
+            $made = $this->productCopyToCountry->copy(source: $product, targetCountry: $request->input(StorefrontCatalog::COLUMN));
+        } catch (ProductCopyRefused $refused) {
+            ToastMagic::error($refused->getMessage());
+
+            return back();
+        }
+
+        ToastMagic::success(translate('the_copy_was_made_without_the_stock_or_the_price_of_the_original_set_them_here'));
+        if (!$made->carriedEverythingItCould()) {
+            ToastMagic::warning($this->whatTheCopyCouldNotCarry(made: $made));
+        }
+
+        return redirect()->route('admin.products.update', ['id' => $made->product->id]);
+    }
+
+    /** What the admin has to put back by hand: a variant SKU the target country already uses, and an image file that could not be read. */
+    private function whatTheCopyCouldNotCarry(ProductCopy $made): string
+    {
+        $notices = [];
+        if ($made->variantSkusNotKept !== []) {
+            $notices[] = translate('a_variation_sku_the_target_country_already_uses_was_cleared_on_the_copy') . ': ' . implode(', ', $made->variantSkusNotKept);
+        }
+        if ($made->imagesNotCopied !== []) {
+            $notices[] = translate('an_image_file_could_not_be_read_and_was_not_copied') . ': ' . implode(', ', $made->imagesNotCopied);
+        }
+
+        return implode(' ', $notices);
+    }
+
     public function getUpdateView(string|int $id): View|RedirectResponse
     {
         $taxData = $this->getTaxSystemType();
@@ -256,7 +370,7 @@ class ProductController extends BaseController
         $product = $this->productRepo->getFirstWhereWithoutGlobalScope(params: ['id' => $id], relations: ['digitalVariation', 'translations', 'seoInfo', 'digitalProductAuthors.author', 'digitalProductPublishingHouse.publishingHouse']);
         if (!$product) {
             ToastMagic::error(translate('product_not_found') . '!');
-            return redirect()->route('admin.products.list', ['in_house']);
+            return redirect()->route('admin.products.list', ['in-house']);
         }
         $productAuthorIds = $this->productService->getProductAuthorsInfo(product: $product)['ids'];
         $productPublishingHouseIds = $this->productService->getProductPublishingHouseInfo(product: $product)['ids'];
@@ -266,10 +380,15 @@ class ProductController extends BaseController
         $brands = $this->brandRepo->getListWhere(dataLimit: 'all');
         $brandSetting = getWebConfig(name: 'product_brand');
         $digitalProductSetting = getWebConfig(name: 'digital_product');
-        $languages = getWebConfig(name: 'pnc_language') ?? null;
+        $languages = webConfigList(name: 'pnc_language');
         $colors = $this->colorRepo->getList(orderBy: ['name' => 'desc'], dataLimit: 'all');
-        $attributes = $this->attributeRepo->getList(orderBy: ['name' => 'desc'], dataLimit: 'all');
-        $defaultLanguage = $languages[0];
+        $attributes = $this->attributeRepo->getListOfferedIn(
+            storefrontCountry: ProductCountry::countryOfForm(product: $product),
+            alwaysOffered: $this->productService->getProductAttributeIds(product: $product),
+            orderBy: ['name' => 'desc'],
+            dataLimit: 'all',
+        );
+        $defaultLanguage = $languages[0] ?? getDefaultLanguage();
         $digitalProductFileTypes = ['audio', 'video', 'document', 'software'];
         $digitalProductAuthors = $this->authorRepo->getListWhere(dataLimit: 'all');
         $publishingHouseList = $this->publishingHouseRepo->getListWhere(dataLimit: 'all');
@@ -284,7 +403,17 @@ class ProductController extends BaseController
             return response()->json([], 200);
         }
         $product = $this->productRepo->getFirstWhereWithoutGlobalScope(params: ['id' => $id], relations: ['digitalVariation', 'seoInfo']);
+        if (!$product) {
+            ToastMagic::error(translate('product_not_found') . '!');
+            return redirect()->back();
+        }
+
         $dataArray = $service->getUpdateProductData(request: $request, product: $product, updateBy: 'admin');
+        $submitted = $dataArray;
+        $dataArray = app(ProviderStockOwnership::class)->keepProviderStock(update: $dataArray, product: $product);
+        if ($dataArray !== $submitted) {
+            ToastMagic::warning(translate('stock_is_set_by_the_warehouse_sync'));
+        }
         $this->updateProductAuthorAndPublishingHouse(request: $request, product: $product);
 
         $this->productRepo->update(id: $id, data: $dataArray);
@@ -300,10 +429,16 @@ class ProductController extends BaseController
 
         $updatedProduct = $this->productRepo->getFirstWhere(params: ['id' => $product['id']]);
         $this->updateRestockRequestListAndNotify(product: $product, updatedProduct: $updatedProduct);
-        $this->updateStockClearanceProduct(product: $updatedProduct);
+        $this->stockClearanceProductService->deactivateWhenTheDiscountNowExceedsTheLowestPrice(product: $updatedProduct);
 
-        // Preserve SEO value on a slug change: auto-create a 301 from the old product URL to the new one.
-        app(\App\Services\Seo\SlugRedirectSuggester::class)->suggest('product', $product['slug'] ?? null, $updatedProduct['slug'] ?? null);
+        // Preserve SEO value on a slug change: auto-create a 301 from the old product URL to the new one, in this product's own market --
+        // the rules are read per market, so a Kuwaiti product's rule left unmarked would be served to Saudi shoppers instead of to Kuwait.
+        app(SlugRedirectSuggester::class)->suggest(
+            entityType: 'product',
+            oldSlug: $product['slug'] ?? null,
+            newSlug: $updatedProduct['slug'] ?? null,
+            market: app(ProductCodeScope::class)->countryOfProduct($updatedProduct),
+        );
 
         $cartList = $this->cartRepo->getListWhere(filters: ['product_id' => $product['id']], dataLimit: 'all');
         CartManager::updateProductShippingCost(cartList: $cartList);
@@ -316,6 +451,8 @@ class ProductController extends BaseController
             oldTaxIds: $taxVatIds
         );
 
+        $this->applyFulfillmentProviderSelection(request: $request, productId: $product['id']);
+
         updateSetupGuideCacheKey(key: 'add_new_product', panel: 'admin');
         ToastMagic::success(translate('product_updated_successfully'));
         return redirect()->route('admin.products.view', ['addedBy' => $product['added_by'] == "admin" ? 'in-house' : $product['added_by'], 'id' => $product['id']]);
@@ -324,6 +461,11 @@ class ProductController extends BaseController
     public function updateProductImages(ProductEditImageRequest $request, ProductService $productService, int|string $id): RedirectResponse
     {
         $product = $this->productRepo->getFirstWhereWithoutGlobalScope(params: ['id' => $id], relations: ['translations', 'seoInfo']);
+        if (!$product) {
+            ToastMagic::error(translate('product_not_found') . '!');
+            return redirect()->back();
+        }
+
         $storage = config('filesystems.disks.default') ?? 'public';
         $processedImages = $productService->getProcessedUpdateAdditionalImages(request: $request, product: $product);
         $updateData = [
@@ -343,28 +485,6 @@ class ProductController extends BaseController
         $this->productRepo->update(id: $product['id'], data: $updateData);
         ToastMagic::success(translate('product_image_updated_successfully'));
         return back();
-    }
-
-    public function updateStockClearanceProduct($product): void
-    {
-        $config = $this->stockClearanceSetupRepo->getFirstWhere(params: [
-            'setup_by' => $product['added_by'] == 'admin' ? $product['added_by'] : 'vendor',
-            'shop_id' => $product['added_by'] == 'admin' ? 0 : $product?->seller?->shop?->id,
-        ]);
-        $stockClearanceProduct = $this->stockClearanceProductRepo->getFirstWhere(params: ['product_id' => $product['id']]);
-
-        if ($config && $config['discount_type'] == 'product_wise' && $stockClearanceProduct && $stockClearanceProduct['discount_type'] == 'flat') {
-            $minimumPrice = $product['unit_price'];
-            foreach ((json_decode($product['variation'], true) ?? []) as $variation) {
-                if ($variation['price'] < $minimumPrice) {
-                    $minimumPrice = $variation['price'];
-                }
-            }
-
-            if ($minimumPrice < $stockClearanceProduct['discount_amount']) {
-                $this->stockClearanceProductRepo->updateByParams(params: ['product_id' => $product['id']], data: ['is_active' => 0]);
-            }
-        }
     }
 
     public function getDigitalProductUpdateProcess($request, $product): void
@@ -387,13 +507,13 @@ class ProductController extends BaseController
                     }
                     $uploadedFile = '';
                     if ($fileItem) {
-                        $uploadedFile = $this->fileUpload(dir: 'product/digital-product/', format: $fileItem->getClientOriginalExtension(), file: $fileItem);
+                        $uploadedFile = $this->digitalFiles->store(file: $fileItem);
                     }
                     $this->digitalProductVariationRepo->add(data: [
                         'product_id' => $product['id'],
                         'variant_key' => $request->input('digital_product_variant_key.' . $uniqueKey),
                         'sku' => $request->input('digital_product_sku.' . $uniqueKey),
-                        'price' => currencyConverter(amount: $request->input('digital_product_price.' . $uniqueKey)),
+                        'price' => PostedProductFigures::asStored(converted: currencyConverter(amount: $request->input('digital_product_price.' . $uniqueKey))),
                         'file' => $uploadedFile,
                     ]);
                 }
@@ -417,12 +537,12 @@ class ProductController extends BaseController
                     $uploadedFile = $variation['file'] ?? '';
                     $variation = $this->digitalProductVariationRepo->getFirstWhere(params: ['product_id' => $product['id'], 'variant_key' => $variation['variant_key']]);
                     if ($fileItem) {
-                        $uploadedFile = $this->fileUpload(dir: 'product/digital-product/', format: $fileItem->getClientOriginalExtension(), file: $fileItem);
+                        $uploadedFile = $this->digitalFiles->store(file: $fileItem);
                     }
                     $this->digitalProductVariationRepo->updateByParams(params: ['product_id' => $product['id'], 'variant_key' => $variation['variant_key']], data: [
                         'variant_key' => $request->input('digital_product_variant_key.' . $uniqueKey),
                         'sku' => $request->input('digital_product_sku.' . $uniqueKey),
-                        'price' => currencyConverter(amount: $request->input('digital_product_price.' . $uniqueKey)),
+                        'price' => PostedProductFigures::asStored(converted: currencyConverter(amount: $request->input('digital_product_price.' . $uniqueKey))),
                         'file' => $uploadedFile,
                     ]);
                 }
@@ -447,7 +567,7 @@ class ProductController extends BaseController
         $productActive = $this->productRepo->getFirstWhere(params: ['id' => $id], relations: ['digitalVariation', 'seoInfo']);
         if (!$productActive) {
             ToastMagic::error(translate('product_not_found') . '!');
-            return redirect()->route('admin.products.list', ['in_house']);
+            return redirect()->route('admin.products.list', ['in-house']);
         }
 
         $taxData = $this->getTaxSystemType();
@@ -466,21 +586,41 @@ class ProductController extends BaseController
 
         $product = $this->productRepo->getFirstWhereWithoutGlobalScope(params: ['id' => $id], relations: $relations);
 
-        $totalSellerProducts = $this->productRepo->getListWhere(filters: ['added_by' => 'seller', 'user_id' => $product['user_id']], dataLimit: 'all');
-        $totalAdminProducts = $this->productRepo->getListWhere(filters: ['added_by' => 'in_house', 'user_id' => $product['user_id']], dataLimit: 'all');
-        $product['priceSum'] = $product?->orderDelivered->sum('price') * $product?->orderDelivered->sum('qty');
+        $shopHas = Product::query()->where('added_by', $product['added_by'])->when($product['added_by'] === 'seller', fn (Builder $query) => $query->where('user_id', $product['user_id']))->count();
+        $product['priceSum'] = $product?->orderDelivered->sum(fn (object $sold): float => $sold->price * $sold->qty);
         $product['total_qty_sold'] = $product?->orderDelivered->sum('qty');
         $product['discountSum'] = $product?->orderDelivered->sum('discount');
         $productColors = [];
         $colors = is_array($product['colors']) ? $product['colors'] : json_decode($product['colors'] ?? '', true);
-        foreach ($colors as $color) {
+        foreach ($colors ?? [] as $color) {
             $getColor = $this->colorRepo->getFirstWhere(params: ['code' => $color]);
             if ($getColor) {
                 $productColors[$getColor['name']] = $colors;
             }
         }
-        $reviews = $this->reviewRepo->getListWhere(filters: ['product_id' => ['product_id' => $id], 'whereNull' => ['column' => 'delivery_man_id']], relations: ['customer', 'reply'], dataLimit: getWebConfig(name: 'pagination_limit'));
-        return view('admin-views.product.view', compact('product', 'reviews', 'productActive', 'productColors', 'addedBy', 'isActive', 'totalSellerProducts', 'totalAdminProducts', 'productWiseTax'));
+        $reviews = $this->reviewRepo->getListWhere(filters: ['product_id' => ['product_id' => $id], 'whereNull' => ['column' => 'delivery_man_id']], relations: ['customer', 'reply'], dataLimit: PagedList::sizeOrTheShopsDefault());
+        ['days' => $days, 'recently' => $recently] = app(ProductAtAGlance::class)->of(product: $product);
+
+        return view('admin-views.product.view', compact('product', 'reviews', 'productActive', 'productColors', 'addedBy', 'isActive', 'shopHas', 'productWiseTax', 'days', 'recently'));
+    }
+
+    /** The product as it is read beside its list. */
+    public function getQuickView(string|int $id, ProductAtAGlance $glance): JsonResponse
+    {
+        $product = $this->productRepo->getFirstWhere(params: ['id' => $id], relations: ProductAtAGlance::relations());
+        abort_if(boolean: is_null($product), code: 404);
+
+        return response()->json([
+            'title' => translate('Product') . ' ' . $product['id'],
+            'href' => route('admin.products.view', ['addedBy' => $product['added_by'] === 'seller' ? 'vendor' : 'in-house', 'id' => $product['id']]),
+            'view' => view('admin-views.product.partials._glance', $glance->of(product: $product))->render(),
+        ]);
+    }
+
+    /** What a customer will read as the price while the figures are still being typed. It writes nothing. */
+    public function getPriceAsMet(Request $request): JsonResponse
+    {
+        return response()->json(PriceAsItIsMet::askedBy(request: $request));
     }
 
     public function getSkuCombinationView(Request $request, ProductService $service): JsonResponse
@@ -515,6 +655,22 @@ class ProductController extends BaseController
             'status' => 0,
             'message' => translate('delete_unsuccessful')
         ]);
+    }
+
+    public function downloadDigitalFile(string|int $id): BinaryFileResponse
+    {
+        $product = $this->productRepo->getFirstWhereWithoutGlobalScope(params: ['id' => $id]);
+        abort_if($product === null, 404);
+
+        return $this->digitalFiles->download(name: $product['digital_file_ready']) ?? abort(404);
+    }
+
+    public function downloadDigitalVariationFile(string|int $id): BinaryFileResponse
+    {
+        $variation = $this->digitalProductVariationRepo->getFirstWhere(params: ['id' => $id]);
+        abort_if($variation === null, 404);
+
+        return $this->digitalFiles->download(name: $variation['file']) ?? abort(404);
     }
 
     public function updateFeaturedStatus(Request $request): JsonResponse
@@ -578,7 +734,7 @@ class ProductController extends BaseController
         if (count($ids) > self::BULK_LIMIT) {
             return response()->json([
                 'status' => 0,
-                'message' => translate('select_no_more_than') . ' ' . self::BULK_LIMIT . ' ' . translate('products'),
+                'message' => translate('select_no_more_than') . ' ' . countOf(of: 'product', count: self::BULK_LIMIT),
             ], 422);
         }
 
@@ -607,21 +763,27 @@ class ProductController extends BaseController
             'updated' => $updated,
             'skipped' => $skipped,
             'message' => $updated > 0
-                ? $updated . ' ' . translate('products_updated')
+                ? strtr(translate('updated_:things'), [':things' => countOf(of: 'product', count: $updated)])
                 : translate('no_products_could_be_updated'),
         ]);
     }
 
     public function deleteImage(Request $request, ProductService $service): RedirectResponse
     {
-        $this->deleteFile(filePath: '/product/' . $request['image']);
         $product = $this->productRepo->getFirstWhere(params: ['id' => $request['id']]);
+        if (!$product) {
+            ToastMagic::error(translate('product_not_found') . '!');
+            return back();
+        }
 
         if (count(json_decode($product['images'])) < 2) {
             ToastMagic::warning(translate('you_can_not_delete_all_images'));
             return back();
         }
 
+        if (in_array($request['image'], $service->imageNames(product: $product), true)) {
+            $this->deleteFile(filePath: '/product/' . $request['image']);
+        }
         $imageProcessing = $service->deleteImage(request: $request, product: $product);
 
         $updateData = [
@@ -664,6 +826,9 @@ class ProductController extends BaseController
             'filter_category_ids' => $request['filter_category_ids'] ?? [],
             'filter_sub_category_ids' => $request['filter_sub_category_ids'] ?? [],
             'filter_sub_sub_category_ids' => $request['filter_sub_sub_category_ids'] ?? [],
+            // The export carries the same filter as the screen it comes from (G1-06), the source included.
+            'fulfillment_sources' => ProductSource::filterOf($request['filter_fulfillment_sources'] ?? null),
+            'shelf' => ProductShelf::asked(state: $request['shelf']),
         ];
 
         $taxData = $this->getTaxSystemType();
@@ -680,9 +845,11 @@ class ProductController extends BaseController
         $relations = array_merge($productWiseTaxRelation, $relations);
 
         $filterWhereIn = ProductManager::getSortFilterWhereInArrays(request: $request);
+        $sorting = $this->orderOfTheProducts(request: $request);
         $products = $this->productRepo->getWebListWithScope(
+            orderBy: $sorting->orderBy(otherwise: []),
             searchValue: requestString('searchValue') ?: null,
-            filters: $filters,
+            filters: $sorting->isAsked() ? Arr::except($filters, 'filter_sort_by') : $filters,
             whereIn: $filterWhereIn,
             relations: $relations,
             dataLimit: 'all'
@@ -703,28 +870,37 @@ class ProductController extends BaseController
             'type' => $this->stringOr($request->type, $type),
             'seller' => $seller,
             'status' => $request->status ?? '',
+            'countryColumn' => app(ProductCodeScope::class)->enabled(),
+            'sourceColumn' => ProductSource::isTracked(),
             'productWiseTax' => $productWiseTax
         ];
         return Excel::download(new ProductListExport($data), ucwords($this->stringOr($request['type'], $type)) . '-' . 'product-list.xlsx');
     }
 
-    public function getBarcodeView(Request $request, string|int $id): View|RedirectResponse
+    public function getBarcodeView(Request $request, string|int $id, ProductBarcodeSheetService $barcodeSheet): View|RedirectResponse
     {
-        if ($request['limit'] > 270) {
-            ToastMagic::warning(translate('you_can_not_generate_more_than_270_barcode'));
+        $labels = $barcodeSheet->labelsAsked(quantity: $request['limit']);
+        if ($labels === null) {
+            ToastMagic::warning(translate('please_enter_from_1_to_270'));
             return back();
         }
         $product = $this->productRepo->getFirstWhere(params: ['id' => $id]);
-        $rangeData = range(1, $request->limit ?? 4);
-        $barcodes = array_chunk($rangeData, 21);
+        if (!$product) {
+            ToastMagic::error(translate('product_not_found') . '!');
+            return redirect()->back();
+        }
+
+        $barcodes = array_chunk(range(1, $labels), 21);
         return view('admin-views.product.barcode', compact('product', 'barcodes'));
     }
 
     public function getStockLimitListView(Request $request, string $type): View
     {
         $stockLimit = getWebConfig(name: 'stock_limit');
-        $sortOrderQty = $request['sortOrderQty'];
-        $searchValue = $request['searchValue'];
+        // What runs out first is what the page is opened for, and of two empty shelves the one that sells.
+        $sortOrderQty = requestString('sortOrderQty') ?: 'quantity_asc';
+        $searchValue = requestString('searchValue') ?: null;
+        $level = in_array($request['level'], ['gone', 'low'], true) ? $request['level'] : null;
         $withCount = ['orderDetails'];
         $status = $request['status'];
         $filters = [
@@ -736,7 +912,7 @@ class ProductController extends BaseController
 
         $orderBy = [];
         if ($sortOrderQty == 'quantity_asc') {
-            $orderBy = ['current_stock' => 'asc'];
+            $orderBy = ['current_stock' => 'asc', 'order_details_count' => 'desc'];
         } else if ($sortOrderQty == 'quantity_desc') {
             $orderBy = ['current_stock' => 'desc'];
         } elseif ($sortOrderQty == 'order_asc') {
@@ -746,8 +922,13 @@ class ProductController extends BaseController
         } elseif ($sortOrderQty == 'default') {
             $orderBy = ['id' => 'asc'];
         }
-        $products = $this->productRepo->getStockLimitListWhere(orderBy: $orderBy, searchValue: $searchValue, filters: $filters, withCount: $withCount, dataLimit: getWebConfig(name: WebConfigKey::PAGINATION_LIMIT));
-        return view('admin-views.product.stock-limit-list', compact('products', 'searchValue', 'status', 'sortOrderQty', 'stockLimit'));
+        $products = $this->productRepo->getStockLimitListWhere(orderBy: $orderBy, searchValue: $searchValue, filters: $filters + ['level' => $level], withCount: $withCount, dataLimit: PagedList::sizeOrTheShopsDefault());
+        $counts = [];
+        foreach (['gone', 'low'] as $state) {
+            $counts[$state] = $this->productRepo->getStockLimitListWhere(searchValue: $searchValue, filters: $filters + ['level' => $state], dataLimit: 1)->total();
+        }
+
+        return view('admin-views.product.stock-limit-list', compact('products', 'searchValue', 'status', 'sortOrderQty', 'stockLimit', 'level', 'counts'));
     }
 
     public function delete(string|int $id, ProductService $service): RedirectResponse
@@ -772,7 +953,7 @@ class ProductController extends BaseController
             ToastMagic::error(translate('invalid_product'));
         }
         if ($addedBy === "admin") {
-            return redirect()->route('admin.products.list', ['type' => 'in_house']);
+            return redirect()->route('admin.products.list', ['type' => 'in-house']);
         } else {
             return redirect()->back();
         }
@@ -780,6 +961,11 @@ class ProductController extends BaseController
 
     public function deleteRestock(string|int $id): RedirectResponse
     {
+        if (!$this->restockProductRepo->getFirstWhere(params: ['id' => $id])) {
+            ToastMagic::error(translate('product_restock_removed_failed'));
+            return back();
+        }
+
         $this->restockProductRepo->delete(params: ['id' => $id]);
         $this->restockProductCustomerRepo->delete(params: ['restock_product_id' => $id]);
         ToastMagic::success(translate('product_restock_removed_successfully'));
@@ -789,6 +975,10 @@ class ProductController extends BaseController
     public function getVariations(Request $request): JsonResponse
     {
         $product = $this->productRepo->getFirstWhere(params: ['id' => $request['id']]);
+        if (!$product) {
+            return response()->json(['status' => 0, 'message' => translate('product_not_found')], 404);
+        }
+
         $restockId = $request['restock_id'];
         $restockVariants = $this->restockProductRepo->getListWhereBetween(filters: ['product_id' => $request['id']])?->pluck('variant')->toArray() ?? [];
 
@@ -799,13 +989,29 @@ class ProductController extends BaseController
 
     public function updateQuantity(Request $request): RedirectResponse
     {
+        if (app(ProviderStockOwnership::class)->controllingProvider((int) $request['product_id']) !== null) {
+            ToastMagic::warning(translate('stock_is_set_by_the_warehouse_sync'));
+            return back();
+        }
+
+        // Every figure this screen posts per variant, bounded by the rule set the six product forms use. Before this, the loop below
+        // took them raw: `abs($request['price_S'])` and `abs($request['qty_S'])` were reached with the posted string, so a word or an
+        // empty box was `abs(): Argument #1 ($num) must be of type int|float, string given` -- a 500 -- and a posted -5 was stored as
+        // +5. The price field is HIDDEN on this form, so a bad one was not even something the operator could see and correct. The loop
+        // also sits above the shelf refusal, so while a variant figure was bad the screen's own `product_quantity_can_not_be_less_than_0_`
+        // was unreachable: the 500 came first. The total is NOT named here; this screen judges it itself, two lines down.
+        $request->validate(PostedProductFigures::variantRules(fields: array_keys($request->all())));
+
         $variations = [];
-        $stockCount = $request['current_stock'];
+        // The shelf is a whole number of units. `$stockCount >= 0` below refused a negative and nothing else, because
+        // `'banana' >= 0` is TRUE in PHP 8: a word and a fraction both reached the INTEGER column, where SQLite keeps the
+        // string and MySQL in strict mode refuses the UPDATE. The judge is the one the seller API's two stock doors ask.
+        $stockCount = ShelfQuantity::unitsOnTheShelf($request['current_stock']);
         if ($request->has('type')) {
             foreach ($request['type'] as $key => $str) {
                 $item = [];
                 $item['type'] = $str;
-                $item['price'] = currencyConverter(amount: abs($request['price_' . str_replace('.', '_', $str)]));
+                $item['price'] = PostedProductFigures::asStored(converted: currencyConverter(amount: abs($request['price_' . str_replace('.', '_', $str)])));
                 $item['sku'] = $request['sku_' . str_replace('.', '_', $str)];
                 $item['qty'] = abs($request['qty_' . str_replace('.', '_', $str)]);
                 $variations[] = $item;
@@ -816,9 +1022,20 @@ class ProductController extends BaseController
             'variation' => json_encode($variations),
         ];
 
-        if ($stockCount >= 0) {
+        if ($stockCount !== null) {
             $product = $this->productRepo->getFirstWhere(params: ['id' => $request['product_id']]);
-            $this->productRepo->updateByParams(params: ['id' => $request['product_id']], data: $dataArray);
+            // The posted id names a product. Without this, an id matching no row ran an UPDATE over nothing and then handed the two nulls
+            // its own lookups returned to `updateRestockRequestListAndNotify(object|array, object|array)`, whose parameters are not
+            // nullable: a TypeError, answered to the operator as HTTP 500. The vendor twin refuses here, in this place, with this key.
+            if (!$product) {
+                ToastMagic::error(translate('product_not_found') . '!');
+                return back();
+            }
+            $refusal = app(ShelfCountedByHand::class)->set(productId: $product['id'], units: $stockCount, variation: $dataArray['variation']);
+            if ($refusal !== null) {
+                ToastMagic::warning(ShelfCountedByHand::inWords($refusal));
+                return back();
+            }
             $updatedProduct = $this->productRepo->getFirstWhere(params: ['id' => $request['product_id']]);
             $this->updateRestockRequestListAndNotify(product: $product, updatedProduct: $updatedProduct);
 
@@ -843,10 +1060,11 @@ class ProductController extends BaseController
         $dataArray = $service->getImportBulkProductData(request: $request, addedBy: 'admin', shopId: $shopId);
         if (!$dataArray['status']) {
             ToastMagic::error($dataArray['message']);
-            return back();
+            return back()->withInput($request->only(BulkImportCountry::FIELD))->with('sheetRefusal', ['said' => $dataArray['message'], 'faults' => array_slice($dataArray['faults'] ?? [], 0, 200)]);
         }
-        $this->productRepo->addArray(data: $dataArray['products']);
-        $products = \App\Models\Product::whereIn('code', array_keys($dataArray['productsTax']))->get();
+        $importedProductIds = $this->productRepo->addArrayAndGetIds(data: $dataArray['products']);
+        app(InventoryService::class)->recordWhatAnImportBrought(productIds: $importedProductIds);
+        $productTaxIds = array_combine($importedProductIds, $dataArray['productsTax']);
         $SystemTaxVat = SystemTaxSetup::where('is_active', 1)->where('is_default', 1)->first();
 
         $allTaxIds = collect($dataArray['productsTax'])->flatten()->map(function ($ids) {
@@ -854,14 +1072,13 @@ class ProductController extends BaseController
         })->flatten()->unique();
         $validTaxIds = \Modules\TaxModule\app\Models\Tax::whereIn('id', $allTaxIds)->pluck('id')->toArray();
         $rowsToInsert = [];
-        \Modules\TaxModule\app\Models\Taxable::where('tax_for', 'tax_for_orders')->where('taxable_type', ' App\Models\Product')->whereIn('taxable_id', $products->pluck('id')->toArray() ?? [0])->delete();
-        foreach ($products as $product) {
-            $taxIds = explode(',', $dataArray['productsTax'][$product->code]);
+        foreach ($productTaxIds as $productId => $productTaxList) {
+            $taxIds = explode(',', $productTaxList);
             foreach ($taxIds as $taxId) {
                 if (in_array($taxId, $validTaxIds)) {
                     $rowsToInsert[] = [
                         'taxable_type' => 'App\Models\Product',
-                        'taxable_id' => $product->id,
+                        'taxable_id' => $productId,
                         'system_tax_setup_id' => $SystemTaxVat->id,
                         'tax_id' => $taxId,
                         'tax_for' => 'tax_for_orders',
@@ -881,24 +1098,30 @@ class ProductController extends BaseController
 
     public function updatedProductList(Request $request, ?string $type = null): View
     {
-        $type == 'vendor' ? 'seller' : 'in_house';
         $filters = [
             'added_by' => $type,
             'is_shipping_cost_updated' => 0,
+            'filter_sort_by' => $request['filter_sort_by'] ?? 'latest',
+            'filter_category_ids' => $request['filter_category_ids'] ?? [],
+            'filter_sub_category_ids' => $request['filter_sub_category_ids'] ?? [],
+            'filter_sub_sub_category_ids' => $request['filter_sub_sub_category_ids'] ?? [],
         ];
-        $searchValue = $request['searchValue'];
+        $searchValue = requestString('searchValue') ?: null;
         $taxData = $this->getTaxSystemType();
         $productWiseTax = $taxData['productWiseTax'] && !$taxData['is_included'];
         $taxVats = $taxData['taxVats'];
 
         $subCategories = collect();
         $subSubCategories = collect();
-        $paginationLimit = getWebConfig(name: WebConfigKey::PAGINATION_LIMIT) ? getWebConfig(name: WebConfigKey::PAGINATION_LIMIT) : 25;
+        $paginationLimit = PagedList::sizeOrTheShopsDefault();
         $sellers = $this->sellerRepo->getByStatusExcept(status: 'pending', relations: ['shop'], paginateBy: $paginationLimit);
         $brands = $this->brandRepo->getListWhere(orderBy: ['id' => 'desc'], dataLimit: 'all');
         $categories = $this->categoryRepo->getListWhere(filters: ['position' => 0], relations: ['childes.childes'], dataLimit: 'all');
 
-        $products = $this->productRepo->getListWhere(orderBy: ['id' => 'desc'], searchValue: $searchValue, filters: $filters, dataLimit: getWebConfig(name: WebConfigKey::PAGINATION_LIMIT));
+        // The drawer of filters on this page is the one of the product list, so what it asks for is read as it is there.
+        $products = $this->productRepo->getWebListWithScope(searchValue: $searchValue, filters: $filters, whereIn: ProductManager::getSortFilterWhereInArrays(request: $request), dataLimit: $paginationLimit);
+        $products->load('seller.shop');
+
         return view('admin-views.product.updated-product-list', compact(
             'products',
             'searchValue',
@@ -937,10 +1160,7 @@ class ProductController extends BaseController
         ];
         $this->productRepo->update(id: $request['id'], data: $dataArray);
         $product = $this->productRepo->getFirstWhereWithoutGlobalScope(params: ['id' => $request['id']]);
-        $vendor = $this->sellerRepo->getFirstWhere(params: ['id' => $product['user_id']]);
-        if ($vendor['cm_firebase_token']) {
-            ProductRequestStatusUpdateEvent::dispatch('product_request_rejected_message', 'seller', $vendor['app_language'] ?? getDefaultLanguage(), $vendor['cm_firebase_token']);
-        }
+        $this->tellTheShopAboutItsProduct(product: $product, key: 'product_request_rejected_message');
         return response()->json(['message' => translate('product_request_denied') . '.']);
     }
 
@@ -951,11 +1171,20 @@ class ProductController extends BaseController
             'request_status' => ($product['request_status'] == 0) ? 1 : 0
         ];
         $this->productRepo->update(id: $request['id'], data: $dataArray);
-        $vendor = $this->sellerRepo->getFirstWhere(params: ['id' => $product['user_id']]);
-        if ($vendor['cm_firebase_token']) {
-            ProductRequestStatusUpdateEvent::dispatch('product_request_approved_message', 'seller', $vendor['app_language'] ?? getDefaultLanguage(), $vendor['cm_firebase_token']);
-        }
+        $this->tellTheShopAboutItsProduct(product: $product, key: 'product_request_approved_message');
         return response()->json(['message' => translate('product_request_approved') . '.']);
+    }
+
+    private function tellTheShopAboutItsProduct(object $product, string $key): void
+    {
+        $vendor = $this->sellerRepo->getFirstWhere(params: ['id' => $product['user_id']]);
+
+        foreach ($this->sellerPhones->ofProduct(seller: $vendor, product: $product) as $phone) {
+            $this->sellerPhones->inTheLanguageOf(
+                phone: $phone,
+                send: fn () => ProductRequestStatusUpdateEvent::dispatch($key, 'seller', $phone->language ?? getDefaultLanguage(), $phone->token),
+            );
+        }
     }
 
     public function getSearchedProductsView(Request $request): JsonResponse
@@ -1081,14 +1310,14 @@ class ProductController extends BaseController
                 return $query->with(['tax'])->wherehas('tax', function ($query) {
                     return $query->where('is_active', 1);
                 });
-            }], dataLimit: getWebConfig(name: WebConfigKey::PAGINATION_LIMIT));
+            }], dataLimit: PagedList::sizeOrTheShopsDefault());
 
         $products->map(function ($product) {
             if ($product->product_type == 'physical' && count(json_decode($product->choice_options)) > 0 || count(json_decode($product->colors)) > 0) {
                 $colorName = [];
                 $colorsCollection = collect(json_decode($product->colors));
                 $colorsCollection->map(function ($color) use (&$colorName) {
-                    $colorName[] = $this->colorRepo->getFirstWhere(['code' => $color])->name;
+                    $colorName[] = $this->colorRepo->getFirstWhere(['code' => $color])?->name ?? $color;
                 });
                 $product['colorsName'] = $colorName;
             }
@@ -1150,6 +1379,10 @@ class ProductController extends BaseController
     public function deletePreviewFile(Request $request): JsonResponse
     {
         $product = $this->productRepo->getFirstWhereWithoutGlobalScope(params: ['id' => $request['product_id']]);
+        if (!$product) {
+            return response()->json(['status' => 0, 'message' => translate('product_not_found')], 404);
+        }
+
         $this->productService->deletePreviewFile(product: $product);
         $this->productRepo->update(id: $request['product_id'], data: ['preview_file' => null]);
         return response()->json([
@@ -1167,35 +1400,33 @@ class ProductController extends BaseController
             'sub_category_id' => $request['sub_category_id'],
         ];
 
-        $restockDate = $this->stringOr($request['restock_date']);
+        $restockDate = DateRangeFilter::askedIn(request: $request, field: 'restock_date');
         $startDate = '';
         $endDate = '';
         $subCategories = collect();
 
-        try {
-            if (!empty($restockDate)) {
-                $dates = explode(' - ', $restockDate);
-                $startDate = Carbon::createFromFormat('d M Y', $dates[0])->startOfDay();
-                $endDate = Carbon::createFromFormat('d M Y', $dates[1])->endOfDay();
+        if (!empty($restockDate)) {
+            $range = DateRangeFilter::fromMDY(value: $restockDate);
+            if (!$range) {
+                ToastMagic::error(translate('Invalid_date_range_format'));
+                return redirect()->back();
             }
-        } catch (\Exception $exception) {
-            ToastMagic::error($exception->getMessage());
-            return redirect()->back();
+            [$startDate, $endDate] = $range;
         }
 
         $restockProducts = $this->restockProductRepo->getListWhereBetween(
-            orderBy: ['updated_at' => 'desc'],
+            orderBy: requestString('sort') === 'waiting' ? ['restock_product_customers_count' => 'desc'] : ['updated_at' => 'desc'],
             searchValue: requestString('searchValue') ?: null,
             filters: $filters,
             relations: ['product'],
             whereBetween: 'created_at',
             whereBetweenFilters: $startDate && $endDate ? [$startDate, $endDate] : [],
-            dataLimit: getWebConfig(name: WebConfigKey::PAGINATION_LIMIT),
+            dataLimit: PagedList::sizeOrTheShopsDefault(),
         );
         $brands = $this->brandRepo->getListWhere(filters: ['status' => 1], dataLimit: 'all');
         $categories = $this->categoryRepo->getListWhere(filters: ['position' => 0], dataLimit: 'all');
         $subCategory = $this->categoryRepo->getFirstWhere(params: ['id' => $request['sub_category_id']]);
-        $totalRestockProducts = $this->restockProductRepo->getListWhere(filters: $filters, dataLimit: 'all')->count();
+        $totalRestockProducts = $restockProducts->total();
 
         if ($request->has('category_id')) {
             $subCategories = $this->categoryRepo->getListWhere(filters: ['parent_id' => $request['category_id']]);
@@ -1221,13 +1452,12 @@ class ProductController extends BaseController
             'sub_category_id' => $request['sub_category_id'],
         ];
 
-        $restockDate = $this->stringOr($request['restock_date']);
+        $restockDate = DateRangeFilter::askedIn(request: $request, field: 'restock_date');
         $startDate = '';
         $endDate = '';
-        if (!empty($restockDate)) {
-            $dates = explode(' - ', $restockDate);
-            $startDate = Carbon::createFromFormat('m/d/Y', $dates[0])->startOfDay();
-            $endDate = Carbon::createFromFormat('m/d/Y', $dates[1])->endOfDay();
+        $range = DateRangeFilter::fromMDY(value: $restockDate);
+        if ($range) {
+            [$startDate, $endDate] = $range;
         }
 
         $restockProducts = $this->restockProductRepo->getListWhereBetween(

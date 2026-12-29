@@ -2,254 +2,153 @@
 
 namespace App\Services\Admin\Reports;
 
+use App\Services\Reports\TotalsInCurrencyBlocks;
+
+/**
+ * The totals a transaction-report DOCUMENT prints, each one the total of the column the SCREEN it summarises shows.
+ *
+ * This class used to work every figure out a second time, and so did ~120 inline lines of
+ * `Vendor/TransactionReportController::order_transaction_summary_pdf()`: three copies of one set of rules, which had drifted.
+ * Measured before they were collapsed, over the same transactions: the documents left the referral discount in the discounted
+ * amount the screen takes it out of; this one added `deliveryman_charge` for every order with no condition at all, including a
+ * parcel no deliveryman carried; its `total_referral_discount` was initialised and then never added to, so the row printed
+ * 0.00 whatever the orders held; neither copy had the `seller_is` clauses the screen's coupon predicates have; and both still
+ * applied two terms of the vendor's net income that the screen had commented out, so the figure in the document was not the one on
+ * their screen. {@see TransactionReportService::getNetIncomes()} now answers for the screen and every document.
+ *
+ * So there is one owner of the figures -- the rows {@see TransactionReportService::getOrderTransactionListFormatedData()}
+ * builds -- and this class totals them. A row of the document named after a column of the screen IS that column's total.
+ *
+ * ONE DELIBERATE EXCEPTION, pinned by
+ * {@see \Tests\Feature\Reports\ASummaryOfTheTransactionReportTotalsItsOwnColumnsTest}: `total_order_amount` nets the two order
+ * EDIT columns into the order's own money, because the screen shows the three side by side and the document has one row for
+ * them.
+ *
+ * AND IN WHICH CURRENCY. The screen prints every row in the money its own order was sold in (D1-06); this class added them all
+ * into one scalar per column and the view printed that in the panel's own currency, so on a six-market platform the document's
+ * own totals were riyals plus dinars, multiplied by one further rate. {@see totalsInBlocks()} is the answer and
+ * {@see HowATotalOverManyCurrenciesIsPrinted} is the decision: the same labelled totals once per currency, shipped off.
+ * `calculateTotals()` is unchanged and is what the default reading still prints.
+ */
 class TransectionReportPdfService
 {
+    /** Each money row of the document, and the column of the screen it totals. */
+    private const COLUMN_TOTALLED_BY = [
+        'total_ordered_product_price' => 'total_product_amount',
+        'total_product_discount' => 'product_discount',
+        'total_coupon_discount' => 'coupon_discount',
+        'total_referral_discount' => 'referral_discount',
+        'total_discounted_amount' => 'discounted_amount',
+        'total_tax' => 'tax',
+        'total_delivery_charge' => 'shipping_charge',
+        'total_admin_discount' => 'admin_discount',
+        'total_seller_discount' => 'vendor_discount',
+        'total_admin_commission' => 'admin_commission',
+        'total_admin_net_income' => 'admin_net_income',
+        'total_seller_net_income' => 'vendor_net_income',
+        'total_deliveryman_incentive' => 'deliveryman_incentive',
+    ];
+
     private object|array $transactions;
+
+    private TransactionReportService $reportService;
+
     private array $totals;
 
-    public function __construct($transactions)
+    public function __construct($transactions, ?TransactionReportService $reportService = null)
     {
         $this->transactions = $transactions;
+        $this->reportService = $reportService ?? app(TransactionReportService::class);
         $this->initializeTotals();
     }
 
     private function initializeTotals(): void
     {
-        $this->totals = [
-            'total_ordered_product_price' => 0,
-            'total_product_discount' => 0,
-            'total_coupon_discount' => 0,
-            'total_referral_discount' => 0,
-            'total_discounted_amount' => 0,
-            'total_tax' => 0,
-            'total_delivery_charge' => 0,
-            'total_order_amount' => 0,
-            'total_admin_discount' => 0,
-            'total_seller_discount' => 0,
-            'total_admin_commission' => 0,
-            'total_admin_net_income' => 0,
-            'total_seller_net_income' => 0,
-            'total_admin_shipping_discount' => 0,
-            'total_seller_shipping_discount' => 0,
-            'total_deliveryman_incentive' => 0,
-        ];
+        $this->totals = self::noTotalsYet();
     }
 
     public function calculateTotals(): array
     {
-        foreach ($this->transactions as $transaction) {
-            if (!$transaction->order) {
-                continue;
-            }
-            $this->calculateOrderedProductPrice($transaction);
-            $this->calculateProductDiscount($transaction);
-            $this->calculateCouponDiscount($transaction);
-            $this->calculateDiscountedAmount($transaction);
-            $this->calculateTax($transaction);
-            $this->calculateDeliveryCharge($transaction);
-            $this->calculateOrderAmount($transaction);
-            $this->calculateAdminDiscount($transaction);
-            $this->calculateSellerDiscount($transaction);
-            $this->calculateAdminCommission($transaction);
-            $this->calculateDeliverymanIncentive($transaction);
-            $this->calculateAdminNetIncome($transaction);
-            $this->calculateSellerNetIncome($transaction);
+        $this->initializeTotals();
+
+        foreach ($this->reportService->getOrderTransactionListFormatedData($this->transactions) as $row) {
+            $this->addRowTo($this->totals, $row);
         }
+
         return $this->totals;
     }
 
-    private function calculateOrderedProductPrice($transaction): void
+    /**
+     * The same labelled totals, once per currency the period's orders were sold in -- or once in all, as today.
+     *
+     * The decision is {@see HowATotalOverManyCurrenciesIsPrinted}: the screen this document summarises prints every row in the money
+     * its own order was sold in, and the document added riyals to dinars and printed the sum in the panel's own currency. **On the
+     * default reading this returns exactly one block whose currency is null**, which the view renders through `orderMoney()` with a
+     * null currency -- byte for byte the expression the document has always used. So the document does not move until the setting does.
+     *
+     * Each block carries the currency as a pseudo-order (`currency_code` and `currency_rate`), which is what
+     * {@see \App\Services\Storefront\StorefrontCurrency::withinOrderCurrency()} reads. The caption and the figures of a block are
+     * therefore read through ONE call path and cannot name different money: a block whose recorded pair the platform will not honour
+     * renders in the panel's currency AND is captioned in it. That is the invariant, not a coincidence of the view.
+     *
+     * Which block a row belongs in, and the order the blocks print in, is {@see TotalsInCurrencyBlocks::groupsOf()}'s: 'sar' and
+     * 'SAR' are one block and not two identically printed ones, and a currency recorded at a rate the platform will not honour is a
+     * different state from the same currency at rate 1, prints differently, and is a block of its own that says so.
+     *
+     * @return array<int, array{currency_code: ?string, currency_rate: float|int|string|null, totals: array<string, float|int>}>
+     */
+    public function totalsInBlocks(): array
     {
-        $this->totals['total_ordered_product_price'] += $transaction->orderDetails[0]?->order_details_sum_price ?? 0;
-    }
-
-    private function calculateProductDiscount($transaction): void
-    {
-        $this->totals['total_product_discount'] += $transaction->orderDetails[0]?->order_details_sum_discount ?? 0;
-    }
-
-    private function calculateCouponDiscount($transaction): void
-    {
-        $this->totals['total_coupon_discount'] += $transaction->order->discount_amount;
-    }
-
-    private function calculateDiscountedAmount($transaction): void
-    {
-        $orderDetailsPrice = $transaction->orderDetails[0]?->order_details_sum_price ?? 0;
-        $orderDetailsDiscount = $transaction->orderDetails[0]?->order_details_sum_discount ?? 0;
-        $couponDiscount = isset($transaction->order->coupon) && $transaction->order->coupon->coupon_type != 'free_delivery'
-            ? $transaction->order->discount_amount
-            : 0;
-
-        $this->totals['total_discounted_amount'] += $orderDetailsPrice - $orderDetailsDiscount - $couponDiscount;
-    }
-
-    private function calculateTax($transaction): void
-    {
-        $this->totals['total_tax'] += $transaction->tax;
-    }
-
-    private function calculateDeliveryCharge($transaction): void
-    {
-        $this->totals['total_delivery_charge'] += $transaction->order->shipping_cost;
-    }
-
-    private function calculateOrderAmount($transaction): void
-    {
-        $orderAmount = ($transaction?->order?->order_amount ?? 0)
-            + ($transaction?->order?->edit_due_amount ?? 0)
-            - ($transaction?->order?->edit_return_amount ?? 0);
-
-        $this->totals['total_order_amount'] += $orderAmount;
-    }
-
-    private function calculateAdminDiscount($transaction): void
-    {
-        $adminCouponDiscount = $this->getAdminCouponDiscount($transaction);
-        $adminShippingDiscount = $this->getAdminShippingDiscount($transaction);
-        $referAndEarnDiscount = $transaction?->order?->refer_and_earn_discount ?? 0;
-
-        $this->totals['total_admin_discount'] += $adminCouponDiscount + $adminShippingDiscount + $referAndEarnDiscount;
-        $this->totals['total_admin_shipping_discount'] += $adminShippingDiscount;
-    }
-
-    private function calculateSellerDiscount($transaction): void
-    {
-        $sellerCouponDiscount = $this->getSellerCouponDiscount($transaction);
-        $sellerShippingDiscount = $this->getSellerShippingDiscount($transaction);
-
-        $this->totals['total_seller_discount'] += $sellerCouponDiscount + $sellerShippingDiscount;
-        $this->totals['total_seller_shipping_discount'] += $sellerShippingDiscount;
-    }
-
-    private function calculateAdminCommission($transaction): void
-    {
-        $this->totals['total_admin_commission'] += $transaction->admin_commission;
-    }
-
-    private function calculateDeliverymanIncentive($transaction): void
-    {
-        $this->totals['total_deliveryman_incentive'] += $transaction->order->deliveryman_charge;
-    }
-
-    private function calculateAdminNetIncome($transaction): void
-    {
-        $adminNetIncome = $this->getAdminNetIncome($transaction);
-        $this->totals['total_admin_net_income'] += $adminNetIncome;
-    }
-
-    private function calculateSellerNetIncome($transaction): void
-    {
-        $sellerNetIncome = $this->getSellerNetIncome($transaction);
-        $this->totals['total_seller_net_income'] += $sellerNetIncome;
-    }
-
-    private function getAdminCouponDiscount($transaction)
-    {
-        return ($transaction->order->coupon_discount_bearer == 'inhouse' && $transaction->order->discount_type == 'coupon_discount')
-            ? $transaction->order->discount_amount
-            : 0;
-    }
-
-    private function getAdminShippingDiscount($transaction)
-    {
-        return ($transaction->order->is_shipping_free && $transaction->order->free_delivery_bearer == 'admin')
-            ? $transaction->order->extra_discount
-            : 0;
-    }
-
-    private function getSellerCouponDiscount($transaction)
-    {
-        return ($transaction->order->coupon_discount_bearer == 'seller' && $transaction->order->discount_type == 'coupon_discount')
-            ? $transaction->order->discount_amount
-            : 0;
-    }
-
-    private function getSellerShippingDiscount($transaction)
-    {
-        return ($transaction->order->is_shipping_free && $transaction->order->free_delivery_bearer == 'seller')
-            ? $transaction->order->extra_discount
-            : 0;
-    }
-
-    private function getAdminNetIncome($transaction)
-    {
-        $adminNetIncome = 0;
-        $order = $transaction->order;
-
-        if ($transaction['seller_is'] == 'admin') {
-            $adminNetIncome += $transaction['order_amount'];
+        if (!app(HowATotalOverManyCurrenciesIsPrinted::class)->aBlockPerCurrency()) {
+            return [['currency_code' => null, 'currency_rate' => null, 'totals' => $this->calculateTotals()]];
         }
 
-        if (isset($order->deliveryMan) && $order->deliveryMan->seller_id == 0) {
-            $adminNetIncome += $transaction['delivery_charge'];
-        } elseif (!isset($order->deliveryMan) && ($transaction['seller_is'] == 'seller') && ($order->shipping_responsibility == 'inhouse_shipping' || $transaction['seller_is'] == 'admin')) {
-            $shippingCost = $order->is_shipping_free && $order->free_delivery_bearer == 'admin' ? 0 : $order->shipping_cost;
-            $adminNetIncome += $shippingCost;
-        }
+        $rows = $this->reportService->getOrderTransactionListFormatedData($this->transactions);
 
-        $adminNetIncome += $transaction['admin_commission'];
-        $adminNetIncome -= $transaction?->order?->refer_and_earn_discount ?? 0;
-
-        if ((empty($order->delivery_type) || $order->delivery_type == 'self_delivery')
-            && ($order->shipping_responsibility == 'inhouse_shipping' || $order->seller_is == 'admin')) {
-            $adminNetIncome -= $order->deliveryman_charge;
-        }
-
-        if ($transaction['seller_is'] == 'seller') {
-            $adminCouponDiscount = $this->getAdminCouponDiscount($transaction);
-            $adminNetIncome -= $order->coupon_discount_bearer == 'inhouse' ? $adminCouponDiscount : 0;
-        }
-
-        if ($order->shipping_responsibility == 'inhouse_shipping') {
-            if ($order->is_shipping_free) {
-                $adminNetIncome += 0;
-            } elseif (($order->coupon_discount_bearer == 'seller' && isset($order->coupon) && $order->coupon->coupon_type == 'free_delivery')) {
-                $sellerCouponDiscount = $this->getSellerCouponDiscount($transaction);
-                $adminNetIncome += $sellerCouponDiscount;
-            }
-        } elseif ($order->shipping_responsibility == 'sellerwise_shipping' && $transaction['seller_is'] == 'seller') {
-            $adminShippingDiscount = $this->getAdminShippingDiscount($transaction);
-            $adminNetIncome -= $order->free_delivery_bearer == 'admin' ? $adminShippingDiscount : 0;
-        }
-
-        return $adminNetIncome;
+        return array_values(array_map(fn (array $sameCurrency): array => [
+            'currency_code' => $sameCurrency['currency_code'],
+            'currency_rate' => $sameCurrency['currency_rate'],
+            'totals' => $this->totalsOf(rows: $sameCurrency['rows']),
+        ], TotalsInCurrencyBlocks::groupsOf(rows: $rows)));
     }
 
-    private function getSellerNetIncome($transaction)
+    /**
+     * @param iterable<array<string, mixed>> $rows
+     *
+     * @return array<string, float|int>
+     */
+    private function totalsOf(iterable $rows): array
     {
-        $sellerNetIncome = 0;
-        $order = $transaction->order;
+        $totals = self::noTotalsYet();
 
-        if ($transaction['seller_is'] == 'seller') {
-            $sellerNetIncome += $transaction['order_amount'] - $transaction['admin_commission'];
-
-            if (isset($order->deliveryMan) && $order->deliveryMan->seller_id != 0) {
-                $sellerNetIncome += $transaction['delivery_charge'];
-            }
+        foreach ($rows as $row) {
+            $this->addRowTo($totals, $row);
         }
 
-        if ((empty($order->delivery_type) || $order->delivery_type == 'self_delivery')
-            && $order->shipping_responsibility == 'sellerwise_shipping'
-            && $order->seller_is == 'seller') {
-            $sellerNetIncome -= $order->deliveryman_charge;
+        return $totals;
+    }
+
+    /** One row's figures added to one set of totals: the thirteen columns the screen shows, and the netted order amount. */
+    private function addRowTo(array &$totals, array $row): void
+    {
+        foreach (self::COLUMN_TOTALLED_BY as $total => $column) {
+            $totals[$total] += (float) ($row[$column] ?? 0);
         }
 
-        if ($transaction['seller_is'] == 'seller') {
-            $adminCouponDiscount = $this->getAdminCouponDiscount($transaction);
-            $sellerNetIncome += $order->coupon_discount_bearer == 'inhouse' ? $adminCouponDiscount : 0;
-        }
+        $totals['total_order_amount'] += $this->orderAmountOf($row);
+    }
 
-        if ($transaction['seller_is'] == 'seller') {
-            if ($order->shipping_responsibility == 'inhouse_shipping') {
-                $sellerNetIncome -= $order->shipping_cost;
-                $sellerNetIncome += $order->free_delivery_bearer == 'admin' && $order->is_shipping_free ? $order->shipping_cost : 0;
-            } elseif ($order->shipping_responsibility == 'sellerwise_shipping') {
-                $sellerNetIncome += $order->free_delivery_bearer == 'admin' ? $order->shipping_cost : 0;
-                $sellerNetIncome -= ($order->free_delivery_bearer == 'seller') ? $order->shipping_cost : 0;
-            }
-        }
+    /** @return array<string, float|int> */
+    private static function noTotalsYet(): array
+    {
+        return array_fill_keys([...array_keys(self::COLUMN_TOTALLED_BY), 'total_order_amount'], 0);
+    }
 
-        return $sellerNetIncome;
+    /** The order's own money and what a later edit added to or took off it, which the screen shows as three columns. */
+    private function orderAmountOf(array $row): float
+    {
+        return (float) ($row['order_amount'] ?? 0)
+            + (float) ($row['edit_due_amount'] ?? 0)
+            - (float) ($row['edit_return_amount'] ?? 0);
     }
 }

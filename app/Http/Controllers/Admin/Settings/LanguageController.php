@@ -31,7 +31,7 @@ class LanguageController extends BaseController
      */
     public function index(Request|null $request, ?string $type = null): View
     {
-        $languageList = getWebConfig(name: 'language');
+        $languageList = webConfigList(name: 'language');
         if (request()->has('search') && !empty(request()->input('search'))) {
             $searchTerm = strtolower(request()->input('search'));
             $languageList = array_filter($languageList, function ($language) use ($searchTerm) {
@@ -175,8 +175,7 @@ class LanguageController extends BaseController
     {
         $fullData = include(base_path('resources/lang/' . $lang . '/messages.php'));
         unset($fullData[$request['key']]);
-        $string = "<?php return " . var_export($fullData, true) . ";";
-        file_put_contents(base_path('resources/lang/' . $lang . '/messages.php'), $string);
+        $this->languageService->writeMessagesFile(path: base_path('resources/lang/' . $lang . '/messages.php'), messages: $fullData);
     }
 
     public function updateTranslate(Request $request, $lang): JsonResponse
@@ -191,17 +190,13 @@ class LanguageController extends BaseController
                 $dataFiltered[removeSpecialCharacters(text: $key)] = $data;
             }
             $dataFiltered[base64_decode($request['key'])] = removeSpecialCharacters($request['value']);
-            $this->languageService->updateAdvancedSearchKeyWords($lang, $textKey, removeSpecialCharacters($request['value']));
-            $string = "<?php return " . var_export($dataFiltered, true) . ";";
-            file_put_contents(base_path('resources/lang/' . $lang . '/messages.php'), $string);
+            $this->languageService->writeMessagesFile(path: base_path('resources/lang/' . $lang . '/messages.php'), messages: $dataFiltered);
         } elseif (array_key_exists($textKey, $newMessagesArray)) {
             foreach ($newMessagesArray as $key => $data) {
                 $dataFiltered[removeSpecialCharacters(text: $key)] = $data;
             }
             $dataFiltered[base64_decode($request['key'])] = removeSpecialCharacters($request['value']);
-            $this->languageService->updateAdvancedSearchKeyWords($lang, $textKey, removeSpecialCharacters($request['value']));
-            $string = "<?php return " . var_export($dataFiltered, true) . ";";
-            file_put_contents(base_path('resources/lang/' . $lang . '/new-messages.php'), $string);
+            $this->languageService->writeMessagesFile(path: base_path('resources/lang/' . $lang . '/new-messages.php'), messages: $dataFiltered);
         }
         return response()->json(['message' => translate('Message_Updated')]);
     }
@@ -222,11 +217,9 @@ class LanguageController extends BaseController
                 }
 
                 $translated = autoTranslator($textKey, 'en', $langCode);
-                $this->languageService->updateAdvancedSearchKeyWords($lang,$textKey, removeSpecialCharacters($translated));
                 $dataFiltered[$textKey] = removeSpecialCharacters($translated);
 
-                $string = "<?php return " . var_export($dataFiltered, true) . ";";
-                file_put_contents(base_path('resources/lang/' . $lang . '/messages.php'), $string);
+                $this->languageService->writeMessagesFile(path: base_path('resources/lang/' . $lang . '/messages.php'), messages: $dataFiltered);
                 return response()->json(['translated_data' => $translated]);
             } elseif (array_key_exists($textKey, $newMessagesArray)) {
                 foreach ($newMessagesArray as $key => $data) {
@@ -234,11 +227,9 @@ class LanguageController extends BaseController
                 }
 
                 $translated = autoTranslator($textKey, 'en', $langCode);
-                $this->languageService->updateAdvancedSearchKeyWords($lang, $textKey, removeSpecialCharacters($translated));
                 $dataFiltered[$textKey] = removeSpecialCharacters($translated);
 
-                $string = "<?php return " . var_export($dataFiltered, true) . ";";
-                file_put_contents(base_path('resources/lang/' . $lang . '/new-messages.php'), $string);
+                $this->languageService->writeMessagesFile(path: base_path('resources/lang/' . $lang . '/new-messages.php'), messages: $dataFiltered);
                 return response()->json(['translated_data' => $translated]);
             }
         }
@@ -248,7 +239,7 @@ class LanguageController extends BaseController
     public function getAutoTranslateAllMessages(Request $request, $lang, LanguageService $languageService): JsonResponse|RedirectResponse
     {
         if (config('app.mode') == 'demo') {
-            ToastMagic::info(translate('This_option_is_disabled_for_demo'));
+            ToastMagic::info(translate('this_option_is_disabled_for_demo'));
             return back();
         }
 
@@ -257,19 +248,23 @@ class LanguageController extends BaseController
             'status' => $response['status'],
             'message' => $response['message'],
             'due_message' => $response['due_message'],
-            'translate_success_message' => $response['translateCountSuccess'] > 0 ? translate('your') . ' ' . $response['translateCountSuccess'] . ' ' . translate('messages_successfully_translated') : translate('all_messages_are_in_translated'),
+            'translate_success_message' => $response['translateCountSuccess'] > 0 ? strtr(translate(':words_were_translated'), [':words' => countOf(of: 'text', count: $response['translateCountSuccess'])]) : translate('all_messages_are_in_translated'),
         ]);
     }
 
     public function delete($lang, LanguageService $languageService): RedirectResponse
     {
         $language = $this->businessSettingRepo->getFirstWhere(params: ['type' => 'language']);
+        if (!$languageService->canBeDeleted(language: $language, code: $lang)) {
+            ToastMagic::error(translate('the_language_code_is_not_valid'));
+            return back();
+        }
         $languageArray = $languageService->getLangDelete(language: $language, code: $lang);
         $this->businessSettingRepo->updateOrInsert(type: 'language', value: $languageArray);
 
         $languages = array();
         $pncLanguage = $this->businessSettingRepo->getFirstWhere(params: ['type' => 'pnc_language']);
-        foreach (json_decode($pncLanguage['value'], true) as $key => $data) {
+        foreach (settingRowList($pncLanguage) as $data) {
             if ($data != $lang) {
                 $languages[] = $data;
             }
@@ -280,7 +275,7 @@ class LanguageController extends BaseController
         array_unshift($languages, 'en');
         $this->businessSettingRepo->updateOrInsert(type: 'pnc_language', value: json_encode($languages));
 
-        //language json file delete
+        // Until 2026-12 a language had an index of the search of its own; a server that still holds one loses it with the language.
         $filePath = public_path('json/admin/lang/' . $lang . '.json');
         if (file_exists($filePath)) {
             @unlink($filePath);

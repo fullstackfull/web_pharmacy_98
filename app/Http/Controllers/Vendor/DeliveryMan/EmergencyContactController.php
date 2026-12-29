@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Vendor\DeliveryMan;
 
 use App\Contracts\Repositories\EmergencyContactRepositoryInterface;
+use App\Enums\PagedList;
 use App\Http\Controllers\BaseController;
 use App\Http\Requests\Vendor\EmergencyContactRequest;
 use App\Services\DeliveryManService;
 use App\Services\EmergencyContactService;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -37,7 +39,7 @@ class EmergencyContactController extends BaseController
      */
     public function index(?Request $request, ?string $type = null): \Illuminate\Contracts\View\View|Collection|LengthAwarePaginator|null|callable|RedirectResponse
     {
-        $contacts = $this->emergencyContactRepo->getListWhere(filters: ['user_id' => auth('seller')->id()], dataLimit: getWebConfig(name: 'pagination_limit'));
+        $contacts = $this->emergencyContactRepo->getListWhere(filters: ['user_id' => auth('seller')->id()], dataLimit: PagedList::sizeOrTheShopsDefault());
         return view('vendor-views.delivery-man.emergency-contact.index', compact('contacts'));
     }
 
@@ -54,14 +56,20 @@ class EmergencyContactController extends BaseController
 
     public function getUpdateView($id): JsonResponse
     {
-        $emergencyContact = $this->emergencyContactRepo->getFirstWhere(params: ['id' => $id]);
+        $emergencyContact = $this->getOwnEmergencyContact(id: $id);
+        abort_if(boolean: !$emergencyContact, code: 404);
         return response()->json(['view' => view('vendor-views.delivery-man.emergency-contact._update-emergency-contact', compact('emergencyContact'))->render()]);
 
     }
 
     public function update(EmergencyContactRequest $request, $id): RedirectResponse
     {
-        $this->emergencyContactRepo->update(id: $id, data: $this->emergencyContactService->getEmergencyContactUpdateData(request: $request));
+        $emergencyContact = $this->getOwnEmergencyContact(id: $id);
+        if (!$emergencyContact) {
+            ToastMagic::error(translate('access_Denied') . '!');
+            return back();
+        }
+        $this->emergencyContactRepo->update(id: $emergencyContact['id'], data: $this->emergencyContactService->getEmergencyContactUpdateData(request: $request));
         ToastMagic::success(translate('emergency_contact_update_successfully'));
         return back();
     }
@@ -72,7 +80,13 @@ class EmergencyContactController extends BaseController
      */
     public function updateStatus(Request $request): JsonResponse
     {
-        $contact = $this->emergencyContactRepo->getFirstWhere(params: ['user_id' => auth('seller')->id(), 'id' => $request['id']]);
+        $contact = $this->getOwnEmergencyContact(id: $request['id']);
+        if (!$contact) {
+            return response()->json([
+                'message' => translate('access_Denied') . '!',
+                'fail' => 1]
+            );
+        }
         $status = $this->emergencyContactRepo->update(id: $contact['id'], data: ['status' => $request['status'] ?? 0]);
         if ($status === true) {
             return response()->json([
@@ -99,5 +113,10 @@ class EmergencyContactController extends BaseController
             ToastMagic::error(translate('emergency_contact_delete_failed') . '!');
         }
         return redirect()->back();
+    }
+
+    private function getOwnEmergencyContact(string|int|null $id): ?Model
+    {
+        return $this->emergencyContactRepo->getFirstWhere(params: ['user_id' => auth('seller')->id(), 'id' => $id]);
     }
 }

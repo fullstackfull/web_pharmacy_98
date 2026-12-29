@@ -14,6 +14,7 @@ use App\Http\Requests\Admin\ProductSettingsUpdateRequest;
 use App\Services\DeepLink\AppLinkService;
 use App\Services\DeepLink\AssociationFileWriter;
 use App\Services\SettingService;
+use App\Services\Storefront\MarketOfASettingsRow;
 use App\Traits\CalculatorTrait;
 use App\Traits\PaymentGatewayTrait;
 use Carbon\Carbon;
@@ -351,7 +352,7 @@ class BusinessSettingsController extends BaseController
         }
         try {
             $this->businessSettingRepo->updateOrInsert(
-                type: $request['type'],
+                type: 'app_deep_link',
                 value: json_encode([
                     'android_package_name' => $request['android_package_name'],
                     'ios_bundle_id' => $request['ios_bundle_id'],
@@ -374,7 +375,8 @@ class BusinessSettingsController extends BaseController
 
             ToastMagic::success(translate('updated_successfully'));
         } catch (\Exception $e) {
-            ToastMagic::error(translate('update_failed') . ': ' . $e->getMessage());
+            report($e);
+            ToastMagic::error(translate('update_failed'));
         }
 
         return back();
@@ -392,12 +394,14 @@ class BusinessSettingsController extends BaseController
 
     public function getAnalyticsView(): View
     {
-        $analytics = $this->analyticScriptRepo->getListWhere(dataLimit: 'all');
+        $markets = app(MarketOfASettingsRow::class);
+        $market = $markets->shownBy(request: request(), table: 'analytic_scripts');
+        $analytics = $markets->servedIn(rows: $this->analyticScriptRepo->getListWhere(dataLimit: 'all'), table: 'analytic_scripts', market: $market);
         $analyticsData = [];
         foreach ($analytics as $analytic) {
             $analyticsData[$analytic['type']] = $analytic;
         }
-        return view('admin-views.third-party.analytics.index', compact('analyticsData'));
+        return view('admin-views.third-party.analytics.index', compact('analyticsData', 'market'));
     }
 
     public function updateAnalytics(Request $request): RedirectResponse
@@ -414,7 +418,8 @@ class BusinessSettingsController extends BaseController
             return back();
         }
 
-        $this->analyticScriptRepo->updateOrInsert(params: ['type' => $request['type']], data: [
+        $market = app(MarketOfASettingsRow::class)->attributesFrom(request: $request, table: 'analytic_scripts');
+        $this->analyticScriptRepo->updateOrInsert(params: ['type' => $request['type']] + $market, data: [
             'name' => ucwords(str_replace('_', ' ', $request['type'])),
             'type' => $request['type'],
             'script_id' => $request['script_id'],

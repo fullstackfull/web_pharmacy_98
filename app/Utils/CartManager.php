@@ -2,7 +2,14 @@
 
 namespace App\Utils;
 
+use App\Services\Checkout\WholeCoins;
 use App\Services\Analytics\Analytics;
+use App\Services\Checkout\BundleDiscount;
+use App\Services\Identity\GuestIdentifier;
+use App\Services\Shipping\ChosenShippingMethod;
+use App\Services\Shipping\DestinationShippingCost;
+use App\Services\Storefront\StorefrontCatalog;
+use App\Services\Tax\IncludedTax;
 use App\Models\DigitalProductVariation;
 use App\Models\ShippingMethod;
 use App\Models\Cart;
@@ -10,9 +17,12 @@ use App\Models\CartShipping;
 use App\Models\CategoryShippingCost;
 use App\Models\Color;
 use App\Models\Product;
+use App\Models\Scopes\StorefrontCartScope;
 use App\Models\ShippingType;
 use App\Models\Shop;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Modules\TaxModule\app\Traits\VatTaxManagement;
 
@@ -24,34 +34,57 @@ class CartManager
     {
         $user = Helpers::getCustomerInformation($request);
         if (session()->has('guest_id') || (!is_null($request) && !is_null($request->guest_id)) ) {
-            $guestId = session('guest_id') ?? $request->guest_id;
-            $cartList = Cart::where(['is_guest' => 1, 'customer_id' => $guestId])->get();
-            foreach ($cartList as $cart) {
+            self::moveGuestCartToCustomer(guestId: session('guest_id') ?? $request->guest_id, customerId: $user['id']);
+        }
+    }
+
+    /**
+     * Moves the rows of a guest's cart into the cart of a customer. Guests and customers count their ids separately, so a number alone names
+     * no owner: the customer's own rows are the ones that are not a guest's. It runs in every storefront, so the rows of each country join
+     * the cart of that country and none stays behind because the login was served from another one.
+     *
+     * The id has to be the caller's own (A2-07). `APIGuestMiddleware` asks `GuestIdentifier` that question of `guest_id` in front of
+     * every guest route, but NEITHER caller of this method is covered by it: `RestAPI\v1\CartController::getMergeGuestCart()` reads
+     * `cart_guest_id`, a different parameter the gate does not look at, and `RestAPI\v1\auth\SocialAuthController::social_login()` hands
+     * over `$request->guest_id` on a route of the auth group, which the gate does not sit in front of. So a value of another shape reached a
+     * `bigInteger` column: a strict server refuses it (MySQL 1366, a 500 to the caller) and a lenient one SILENTLY READS IT AS 0, the cart of
+     * guest 0. The question belongs here, where every caller passes, rather than at each door.
+     */
+    public static function moveGuestCartToCustomer(int|string $guestId, int|string $customerId): void
+    {
+        if (!app(GuestIdentifier::class)->belongsToTheCaller($guestId)) {
+            return;
+        }
+
+        StorefrontCatalog::inEveryStorefront(function () use ($guestId, $customerId) {
+            foreach (Cart::where(['is_guest' => 1, 'customer_id' => $guestId])->get() as $cart) {
                 $databaseCart = Cart::where([
-                    'customer_id' => $user['id'],
+                    'customer_id' => $customerId,
+                    'is_guest' => 0,
                     'seller_id' => $cart['seller_id'],
                     'seller_is' => $cart['seller_is']
                 ])->first();
 
                 Cart::where([
-                    'customer_id' => $user['id'],
+                    'customer_id' => $customerId,
+                    'is_guest' => 0,
                     'product_id' => $cart['product_id'],
                     'variant' => $cart['variant'],
                     'seller_id' => $cart['seller_id'],
                     'seller_is' => $cart['seller_is']
                 ])->delete();
 
-                $cart->cart_group_id = isset($databaseCart) ? $databaseCart['cart_group_id'] : str_replace('guest', $user['id'], $cart['cart_group_id']);
-                $cart->customer_id = $user['id'];
+                $cart->cart_group_id = isset($databaseCart) ? $databaseCart['cart_group_id'] : str_replace('guest', $customerId, $cart['cart_group_id']);
+                $cart->customer_id = $customerId;
                 $cart->is_guest = 0;
                 $cart->save();
             }
-        }
+        });
     }
 
     public static function getCartListQuery($groupId = null, $type = null): Collection|array
     {
-        ProductManager::updateProductPriceInCartList(request: request()->all());
+        ProductManager::updateProductPriceInCartList(request: request());
         self::updateOrderSummaryShippingCost($groupId, $type);
 
         $cartItems = Cart::with(['product' => function ($query) {
@@ -92,12 +125,12 @@ class CartManager
             );
         }
 
-        return $cartItems;
+        return app(BundleDiscount::class)->addTo(lines: $cartItems);
     }
 
     public static function getCartListQueryAPI($request = null, $groupId = null, $type = null): Collection|array
     {
-        ProductManager::updateProductPriceInCartList(request: $request ?? request()->all());
+        ProductManager::updateProductPriceInCartList(request: $request ?? request());
 
         $cartItems = Cart::with(['product' => function ($query) {
                 return $query->active()->with(['clearanceSale' => function ($query) {
@@ -108,7 +141,7 @@ class CartManager
                 return $query->active();
             })
             ->when($groupId == null, function ($query) use ($request) {
-                return $query->whereIn('cart_group_id', CartManager::get_cart_group_ids($request ?? request()->all()));
+                return $query->whereIn('cart_group_id', CartManager::get_cart_group_ids($request ?? request()));
             })
             ->when($groupId, function ($query) use ($groupId) {
                 return $query->where('cart_group_id', $groupId);
@@ -125,7 +158,7 @@ class CartManager
                     price: $item->price
                 );
             }
-        return $cartItems;
+        return app(BundleDiscount::class)->addTo(lines: $cartItems);
     }
 
     public static function getCartListGroupQuery($groupId = null, $type = null): Collection|array
@@ -157,7 +190,7 @@ class CartManager
                 price: $item->price
             );
         }
-        return $cartItems->groupBy('cart_group_id');
+        return app(BundleDiscount::class)->addTo(lines: $cartItems)->groupBy('cart_group_id');
     }
 
     public static function get_cart_group_ids($request = null, $type = null)
@@ -167,7 +200,7 @@ class CartManager
         return Cart::whereHas('product', function ($query) {
                 return $query->active();
             })->when($user == 'offline', function ($query) use ($request) {
-                return $query->where(['customer_id' => session('guest_id') ?? (request('guest_id') ?? 0), 'is_guest' => 1]);
+                return $query->where(['customer_id' => session('guest_id') ?? app(GuestIdentifier::class)->idNamedByTheCaller(request('guest_id')), 'is_guest' => 1]);
             })->when($user != 'offline', function ($query) use ($user) {
                 return $query->where(['customer_id' => $user['id'], 'is_guest' => '0']);
             })
@@ -177,6 +210,45 @@ class CartManager
             ->groupBy('cart_group_id')
             ->pluck('cart_group_id')
             ->toArray();
+    }
+
+    /**
+     * Which rule produced the shipping charge this cart group was quoted (H1-08).
+     *
+     * The charge alone cannot be explained afterwards, because three different things can produce it and they all land in the same column:
+     *
+     *   `zone:{id}`      a destination zone's rate decided it
+     *   `method:{id}`    the shipping method the customer chose decided it
+     *   `product_wise`   the lines decided it, each product carrying its own cost
+     *   `category_wise`  the same, by category
+     *
+     * The first two are recorded on the cart when the method is chosen. The last two are not recorded there at all and cannot be: a shop
+     * that charges per product or per category keeps NO cart-shipping row, because the cost lives on each line -- the same code that
+     * computes those line costs deletes the group's row and writes the type onto the lines, which is what this reads.
+     *
+     * Null for a group quoted before any of this existed, and null on a shop whose column has not been created.
+     */
+    public static function getShippingRateSource(string|int|null $groupId): ?string
+    {
+        if ($groupId === null) {
+            return null;
+        }
+
+        if (Schema::hasTable('cart_shippings') && Schema::hasColumn('cart_shippings', 'rate_source')) {
+            $source = DB::table('cart_shippings')->where('cart_group_id', $groupId)->value('rate_source');
+
+            if (is_string($source) && $source !== '') {
+                return $source;
+            }
+        }
+
+        if (!Schema::hasTable('carts') || !Schema::hasColumn('carts', 'shipping_type')) {
+            return null;
+        }
+
+        $type = (string) DB::table('carts')->where('cart_group_id', $groupId)->value('shipping_type');
+
+        return in_array($type, ['product_wise', 'category_wise'], true) ? $type : null;
     }
 
     public static function get_shipping_cost($groupId = null, $type = null)
@@ -241,7 +313,14 @@ class CartManager
                 return $query->where(['cart_group_id' => $groupId]);
             })
             ->when($user == 'offline', function ($query) {
-                return $query->where(['customer_id' => request('guest_id'), 'is_guest' => 1]);
+                // The session first, as `get_cart_group_ids()` two methods above asks it, and for the two reasons that expression
+                // exists. The website sends no `guest_id`: a visitor's id is in their session, so asking the request alone made this
+                // method select `customer_id = null` for every signed-out visitor and write nothing -- the per-product shipping cost of
+                // a guest's lines was never refreshed, while a signed-in customer's was. And this method WRITES (updateProductShippingCost
+                // updates `carts.shipping_cost` and `shipping_type` and deletes the group's `cart_shippings` row), so with a group named --
+                // `Helpers::sales_commission_before_order()` and `cart_grand_total(groupId:)` pass one straight through -- the owner filter
+                // was the only thing between the write and the rows of whichever guest the caller named.
+                return $query->where(['customer_id' => session('guest_id') ?? app(GuestIdentifier::class)->idNamedByTheCaller(request('guest_id')), 'is_guest' => 1]);
             })
             ->when($user != 'offline', function ($query) use ($user) {
                 return $query->where(['customer_id' => $user['id'], 'is_guest' => '0']);
@@ -260,6 +339,13 @@ class CartManager
         $cartListGroup = $cartList?->groupBy('cart_group_id');
 
         foreach($cartListGroup as $cartGroupItems) {
+            // Deliberately not 'order_wise'. A shop whose `shipping_method` setting is missing, or holds any other value, falls through
+            // both branches and is then treated as NOT order-wise: its cart-shipping row is dropped and each line is given the product's
+            // or the category's own shipping cost, which is a real and working path -- `products.shipping_cost` is what such a shop
+            // charges. Defaulting this to 'order_wise' makes the charge ZERO for those shops instead, because nothing has written a
+            // cart-shipping row; 39 tests across the address and storefront groups say so. The order's `shipping_type` column is resolved
+            // separately and records 'order_wise' in that state, so the two disagree about the LABEL -- but the money comes from the lines,
+            // and it is right.
             $shippingType = '';
             if ($shippingMethod == 'inhouse_shipping') {
                 $shippingType = isset($adminShipping) ? $adminShipping->shipping_type : 'order_wise';
@@ -291,13 +377,26 @@ class CartManager
         }
     }
 
+    /** What comes off one unit now: the product's own discount worked out again, never the one the row was saved with, and the unit's share of what a set takes off. */
+    public static function discountOfAUnit(Cart $line): float
+    {
+        $ofTheProduct = (float) getProductPriceByType(product: $line->product, type: 'discounted_amount', result: 'value', price: $line->price);
+
+        return $line->bundleDiscount > 0 ? $ofTheProduct + $line->bundleDiscount / $line->quantity : $ofTheProduct;
+    }
+
+    /** What a line comes to, with what is taken off it counted in whole coins. */
+    public static function costOfALine(Cart $line): float
+    {
+        return $line->price * $line->quantity - WholeCoins::of(amount: self::discountOfAUnit(line: $line) * $line->quantity);
+    }
+
     public static function getCartListTotalAppliedDiscount($cart): float|int
     {
         $total = 0;
         if (!empty($cart)) {
             foreach ($cart as $item) {
-                $discount = getProductPriceByType(product: $item['product'], type: 'discounted_amount', result: 'value', price: $item['price']);
-                $productSubtotal = ($item['price'] - $discount) * $item['quantity'];
+                $productSubtotal = self::costOfALine(line: $item);
                 $total += $productSubtotal;
             }
         }
@@ -316,8 +415,7 @@ class CartManager
         $total = 0;
         if (!empty($cart)) {
             foreach ($cart as $item) {
-                $discount = getProductPriceByType(product: $item['product'], type: 'discounted_amount', result: 'value', price: $item['price']);
-                $productSubtotal = ($item['price'] - $discount) * $item['quantity'];
+                $productSubtotal = self::costOfALine(line: $item);
                 $total += $productSubtotal;
             }
             $total += $shippingCost;
@@ -335,8 +433,7 @@ class CartManager
         $total = 0;
         if (!empty($cart)) {
             foreach ($cart as $item) {
-                $discount = getProductPriceByType(product: $item['product'], type: 'discounted_amount', result: 'value', price: $item['price']);
-                $productSubtotal = ($item['price'] - $discount) * $item['quantity'];
+                $productSubtotal = self::costOfALine(line: $item);
                 $total += $productSubtotal;
             }
         }
@@ -366,7 +463,7 @@ class CartManager
         // into an order, and once the cart rows are deleted the link cannot be made again.
         self::markAbandonedCartsRecovered($cartGroupIDs);
 
-        CartShipping::whereIn('cart_group_id', $cartGroupIDs)->delete();
+        CartShipping::whereIn('cart_group_id', $cartGroupIDs)->whereNotIn('cart_group_id', self::cartGroupsSharedWithOtherStorefronts($cartGroupIDs))->delete();
         Cart::whereIn('cart_group_id', $cartGroupIDs)->where(['is_checked' => 1])->delete();
 
         session()->forget('coupon_code');
@@ -381,6 +478,32 @@ class CartManager
         session()->forget('order_note');
 
         cacheRemoveByType(type: 'carts');
+    }
+
+    /**
+     * A legacy cart group can hold the rows of two countries. The checkout of one storefront leaves the rows of the other, so the group keeps
+     * the shipping choice they were given.
+     *
+     * @return list<string>
+     */
+    private static function cartGroupsSharedWithOtherStorefronts(array $cartGroupIDs): array
+    {
+        if (StorefrontCatalog::storefront() === null) {
+            return [];
+        }
+
+        return Cart::withoutGlobalScope(StorefrontCartScope::class)
+            ->whereIn('cart_group_id', $cartGroupIDs)
+            ->whereNotIn('id', Cart::whereIn('cart_group_id', $cartGroupIDs)->select('id'))
+            ->distinct()
+            ->pluck('cart_group_id')
+            ->all();
+    }
+
+    /** Whether the caller's own cart, in the storefront of the request, holds this cart group: a group id in a request names no owner. */
+    public static function holdsCartGroup(mixed $cartGroupId, $request = null): bool
+    {
+        return in_array((string) $cartGroupId, array_map('strval', self::get_cart_group_ids(request: $request)), true);
     }
 
     /**
@@ -417,14 +540,14 @@ class CartManager
         $variations = [];
 
         $user = Helpers::getCustomerInformation($request);
-        $guestId = session('guest_id') ?? ($request->guest_id ?? 0);
+        $guestId = session('guest_id') ?? app(GuestIdentifier::class)->idNamedByTheCaller($request->guest_id);
 
         if (($product['product_type'] == 'physical') && ($product['current_stock'] < $request['quantity'])) {
-            return ['status' => 0, 'message' => translate('out_of_stock!')];
+            return ['status' => 0, 'message' => translate('Out_Of_Stock')];
         }
 
         if ($product['minimum_order_qty'] > $request['quantity']) {
-            return ['status' => 0, 'message' => translate('Minimum_order_quantity').' '. $product['minimum_order_qty']];
+            return ['status' => 0, 'message' => translate('Minimum_Order_Quantity').' '. $product['minimum_order_qty']];
         }
 
         if ($user == 'offline') {
@@ -474,7 +597,7 @@ class CartManager
             foreach (json_decode($product->variation) ?? [] as $productVariation) {
                 if ($productVariation->type == $string) {
                     if ($productVariation->qty < $request['quantity']) {
-                        return ['status' => 0, 'message' => translate('out_of_stock!')];
+                        return ['status' => 0, 'message' => translate('Out_Of_Stock')];
                     }
                     $price = $productVariation->price;
                     break;
@@ -579,13 +702,30 @@ class CartManager
                     if (!isset($shipping)) {
                         $shipping = new CartShipping();
                     }
-                    $getShippingCost = ShippingMethod::find($request['shipping_method_id']);
-                    if (!$getShippingCost) {
+                    // The third write of a cart-shipping row, and the same question the two shipping steps ask: whether the id the
+                    // device sent names a method THIS cart group may be charged (H1-14). `$sellerShippingList` above is that list, and
+                    // this used to look the id up with `ShippingMethod::find()` beside it.
+                    $chosenMethod = app(ChosenShippingMethod::class)->offeredFor(
+                        cartGroupId: $cart['cart_group_id'],
+                        methodId: $request['shipping_method_id'],
+                    );
+                    if (!$chosenMethod) {
                         return ['status' => 0, 'message' => translate('Selected_shipping_method_not_found')];
                     }
+                    // And the same destination rate, so a charge banked here and one banked at the shipping step are one rule. No address
+                    // has been chosen at this point in most baskets, and the quote then falls back to the method's own cost, as before.
+                    $quote = app(DestinationShippingCost::class)->quoteFor(
+                        cartGroupId: $cart['cart_group_id'],
+                        methodCost: (float) $chosenMethod->cost,
+                        addressId: session('address_id'),
+                        methodId: $chosenMethod->id,
+                    );
                     $shipping['cart_group_id'] = $cart['cart_group_id'];
-                    $shipping['shipping_method_id'] = $request['shipping_method_id'];
-                    $shipping['shipping_cost'] = $getShippingCost->cost ?? 0;
+                    $shipping['shipping_method_id'] = $chosenMethod->id;
+                    $shipping['shipping_cost'] = $quote['cost'];
+                    if (Schema::hasColumn('cart_shippings', 'rate_source')) {
+                        $shipping['rate_source'] = $quote['source'];
+                    }
                     $shipping->save();
 
                     $cart['free_delivery_order_amount'] = OrderManager::getFreeDeliveryOrderAmountArray($cart['cart_group_id']);
@@ -594,7 +734,7 @@ class CartManager
                         'status' => 1,
                         'redirect_to' => 'checkout',
                         'cart' => $cart,
-                        'cart_shipping_cost' => $getShippingCost->cost ?? 0,
+                        'cart_shipping_cost' => $quote['cost'],
                         'message' => translate('successfully_added') . '!',
                     ];
                 }
@@ -638,7 +778,7 @@ class CartManager
     public static function addToCartDigitalProduct($request, $product, $shippingType, $sellerShippingList): array
     {
         if ($product['minimum_order_qty'] > $request['quantity']) {
-            return ['status' => 0, 'message' => translate('Minimum_order_quantity').' '. $product['minimum_order_qty']];
+            return ['status' => 0, 'message' => translate('Minimum_Order_Quantity').' '. $product['minimum_order_qty']];
         }
 
         $price = $product->unit_price;
@@ -647,7 +787,7 @@ class CartManager
             $price = $digitalVariation['price'];
         }
         $user = Helpers::getCustomerInformation($request);
-        $guestId = session('guest_id') ?? ($request->guest_id ?? 0);
+        $guestId = session('guest_id') ?? app(GuestIdentifier::class)->idNamedByTheCaller($request->guest_id);
 
         if ($user == 'offline') {
             $customerId = $guestId;
@@ -748,16 +888,54 @@ class CartManager
         ];
     }
 
+    /**
+     * The whole number of units a customer is asking for, or null when what was posted is not one.
+     *
+     * The add path had no such question. It had two checks that happened to refuse SOME non-quantities, and both are string
+     * comparisons: `$product['current_stock'] < $request['quantity']` and `$product['minimum_order_qty'] > $request['quantity']`.
+     * PHP 8 compares an integer with a non-numeric string as TEXT, so whether a word was refused depended on how the shelf
+     * figure's digits sorted against the word's. Measured against one in-house product, quantity `'1abc'`: a shelf of 10
+     * answered "Out of stock!", a shelf of 2 and a shelf of 4 accepted the line. A shelf of 40 accepted `'3abc'`, a shelf of 7
+     * accepted `'5abc'`. The digital add path has no stock check at all, so `'abc'` was accepted there whatever the shelf said.
+     *
+     * The row that reaches the carts table is then a quantity nobody can act on. `carts.quantity` is an integer column, so on
+     * MySQL and MariaDB in strict mode the INSERT is refused outright; on SQLite the string is stored as it stands, the cast on
+     * `Cart` reads it back as 0, and `cart_grand_total()` prices the line at nothing. A fraction is worse because it is accepted
+     * everywhere: `2.5` was stored as 2.5, read back as 2, and priced at 200.0 against a unit price of 100 -- the money and the
+     * units disagree, and the engine decides by how much.
+     *
+     * `update_cart_qty()` has asked this question since the round that found a line edited to -50 (two items totalling 6,100
+     * became -276,950). Its comment reasoned that `add_to_cart()` was safe because `1 > -50` refuses a negative, which is true
+     * of a NEGATIVE and not of a word or a fraction. Both paths now ask the same question of the same figure, in the same place:
+     * before anything is compared, stored or multiplied.
+     */
+    public static function wholeUnitsACustomerMayOrder(mixed $quantity): ?int
+    {
+        $units = filter_var($quantity, FILTER_VALIDATE_INT);
+
+        return $units === false || $units < 1 ? null : $units;
+    }
+
+    /** The refusal all three cart writers make when the posted quantity is not a number of units, in the shape each already answers in. */
+    public static function theQuantityIsNotUnits(?Product $product): string
+    {
+        return translate('Minimum_Order_Quantity') . ' ' . max(1, (int) $product?->minimum_order_qty);
+    }
+
     public static function add_to_cart($request, $from_api = false): array
     {
         cacheRemoveByType(type: 'carts');
 
-        $product = Product::with(['digitalVariation', 'clearanceSale' => function ($query) {
+        $product = Product::active()->with(['digitalVariation', 'clearanceSale' => function ($query) {
             return $query->active();
         }])->where(['id' => $request['id']])->first();
 
-        if($product['status'] == 0){
+        if (!$product || !StorefrontCatalog::offers(product: $product)) {
             return ['status' => 0, 'message' => translate('Product_is_unavailable')];
+        }
+
+        if (self::wholeUnitsACustomerMayOrder($request['quantity']) === null) {
+            return ['status' => 0, 'message' => self::theQuantityIsNotUnits($product)];
         }
 
         $authorType = $product['added_by'] == 'admin' ? 'inhouse' : ($product['added_by'] == 'seller' ? 'vendor' : null);
@@ -776,15 +954,15 @@ class CartManager
         $sellerShippingList = null;
         if ($shippingMethod == 'inhouse_shipping') {
             $shippingType = isset($adminShipping) ? $adminShipping->shipping_type : 'order_wise';
-            $sellerShippingList = $shippingType == 'order_wise' ? ShippingMethod::where(['status' => 1])->where(['creator_type' => 'admin'])->get() : null;
+            $sellerShippingList = $shippingType == 'order_wise' ? ShippingMethod::where(['status' => 1])->where(['creator_type' => 'admin'])->forStorefront()->get() : null;
         } else {
             if ($product['added_by'] == 'admin') {
                 $shippingType = isset($adminShipping) ? $adminShipping->shipping_type : 'order_wise';
-                $sellerShippingList = $shippingType == 'order_wise' ? ShippingMethod::where(['status' => 1])->where(['creator_type' => 'admin'])->get() : null;
+                $sellerShippingList = $shippingType == 'order_wise' ? ShippingMethod::where(['status' => 1])->where(['creator_type' => 'admin'])->forStorefront()->get() : null;
             } else {
                 $sellerShipping = ShippingType::where('seller_id', $product['user_id'])->first();
                 $shippingType = isset($sellerShipping) ? $sellerShipping->shipping_type : 'order_wise';
-                $sellerShippingList = ShippingMethod::where(['status' => 1])->where(['creator_id' => $product['user_id'], 'creator_type' => 'seller'])->get();
+                $sellerShippingList = ShippingMethod::where(['status' => 1])->where(['creator_id' => $product['user_id'], 'creator_type' => 'seller'])->forStorefront()->get();
             }
         }
 
@@ -800,10 +978,12 @@ class CartManager
         cacheRemoveByType(type: 'carts');
 
         $user = Helpers::getCustomerInformation($request);
-        $guest_id = session('guest_id') ?? ($request->guest_id ?? 0);
+        $guest_id = session('guest_id') ?? app(GuestIdentifier::class)->idNamedByTheCaller($request->guest_id);
         $status = 1;
         $qty = 0;
-        $cart = Cart::where(['id' => $request->key, 'customer_id' => ($user == 'offline' ? $guest_id : $user['id'])])->first();
+        // Guests and customers count their ids separately, so a number alone names no owner.
+        $ownCarts = ['customer_id' => ($user == 'offline' ? $guest_id : $user['id']), 'is_guest' => ($user == 'offline' ? 1 : 0)];
+        $cart = Cart::where($ownCarts + ['id' => $request->key])->first();
 
         if (!$cart) {
             return [
@@ -823,14 +1003,14 @@ class CartManager
         // became -276,950 once one line was set to -50. The customer controls the sign, and
         // therefore the total.
         //
-        // add_to_cart() was never exposed: its minimum_order_qty check (1 > -50) already refused
-        // these. Only the update path was missing the guard.
-        $requestedQuantity = filter_var($request->quantity, FILTER_VALIDATE_INT);
-        if ($requestedQuantity === false || $requestedQuantity < 1) {
+        // add_to_cart() asks the same question now, through the same judge: its own minimum_order_qty
+        // check refused a negative by accident of PHP's string comparison and let a word through.
+        $requestedQuantity = self::wholeUnitsACustomerMayOrder($request->quantity);
+        if ($requestedQuantity === null) {
             return [
                 'status' => 0,
                 'qty' => $cart['quantity'],
-                'message' => translate('Minimum_order_quantity') . ' ' . max(1, (int) $product?->minimum_order_qty),
+                'message' => self::theQuantityIsNotUnits($product),
             ];
         }
 
@@ -841,7 +1021,7 @@ class CartManager
             return [
                 'status' => 0,
                 'qty' => $cart['quantity'],
-                'message' => translate('Minimum_order_quantity') . ' ' . $minimumOrderQty,
+                'message' => translate('Minimum_Order_Quantity') . ' ' . $minimumOrderQty,
             ];
         }
 
@@ -873,9 +1053,8 @@ class CartManager
         $cart->save();
 
         if ($request['buy_now'] == 1) {
-            Cart::where(['customer_id' => ($user == 'offline' ? $guest_id : $user['id']), 'is_guest' => ($user == 'offline' ? 1 : 0)])
-                ->update(['is_checked' => 0]);
-            Cart::where(['id' => $request->key, 'customer_id' => ($user == 'offline' ? $guest_id : $user['id'])])->update(['is_checked' => 1]);
+            Cart::where($ownCarts)->update(['is_checked' => 0]);
+            Cart::where($ownCarts + ['id' => $request->key])->update(['is_checked' => 1]);
         }
 
         // Analytics: recorded here rather than in the two controllers that call this, because web
@@ -892,7 +1071,7 @@ class CartManager
         return [
             'status' => $status,
             'qty' => $qty,
-            'message' => $status == 1 ? translate('successfully_updated!') : translate('sorry_stock_is_limited')
+            'message' => $status == 1 ? translate('successfully_updated') : translate('sorry_stock_is_limited')
         ];
     }
 
@@ -923,12 +1102,12 @@ class CartManager
             }
 
             if ($shippingMethod == 'inhouse_shipping') {
-                $categoryShippingCost = CategoryShippingCost::where('seller_id', 0)->where('category_id', $categoryID)->first();
+                $categoryShippingCost = CategoryShippingCost::where('seller_id', 0)->where('category_id', $categoryID)->forStorefront()->first();
             } else {
                 if ($product['added_by'] == 'admin') {
-                    $categoryShippingCost = CategoryShippingCost::where('seller_id', 0)->where('category_id', $categoryID)->first();
+                    $categoryShippingCost = CategoryShippingCost::where('seller_id', 0)->where('category_id', $categoryID)->forStorefront()->first();
                 } else {
-                    $categoryShippingCost = CategoryShippingCost::where('seller_id', $product['user_id'])->where('category_id', $categoryID)->first();
+                    $categoryShippingCost = CategoryShippingCost::where('seller_id', $product['user_id'])->where('category_id', $categoryID)->forStorefront()->first();
                 }
             }
 
@@ -1009,9 +1188,41 @@ class CartManager
         return $status;
     }
 
+    /**
+     * Whether there is a tax setup for the figures below to be worked out from.
+     *
+     * `getTaxModuleSystemTypesConfig()` answers `SystemTaxVat => null` on every installation where the tax add-on is not published -- the
+     * module absent, switched off in `modules_statuses.json`, or its `Addon/info.php` unpublished -- and pairs that null with the
+     * `order_wise` type and `is_included => 0`. Every order-wise reader below then reaches into the null for its rate list, PHP warns on the
+     * offset, Laravel's handler turns the warning into an `ErrorException`, and a cart calculation dies. There is no tax to charge without a
+     * setup, so each entry answers that instead of raising. A null setup is always `order_wise` (the type is read off the same null object),
+     * so this can never suppress a product-wise or category-wise rate that comes from the product rather than from the setup.
+     *
+     * @param array<string, mixed> $taxConfig
+     */
+    private static function hasATaxSetup(array $taxConfig): bool
+    {
+        return ($taxConfig['SystemTaxVat'] ?? null) !== null;
+    }
+
     public static function getAppliedTaxIds($product = null, $taxConfig = []): array
     {
-        if (!isset($taxConfig['is_included']) || $taxConfig['is_included']) {
+        if (!isset($taxConfig['is_included']) || $taxConfig['is_included'] || !self::hasATaxSetup($taxConfig)) {
+            return [];
+        }
+
+        return self::taxesOfALine(product: $product, taxConfig: $taxConfig);
+    }
+
+    /**
+     * The taxes the setup in force puts on one line, whether they are added to its price or already inside it.
+     *
+     * @param array<string, mixed> $taxConfig
+     * @return array<array-key, array<string, mixed>|null>
+     */
+    public static function taxesOfALine($product, array $taxConfig): array
+    {
+        if (!self::hasATaxSetup($taxConfig)) {
             return [];
         }
         $taxType = $taxConfig['SystemTaxVatType'] ?? 'order_wise';
@@ -1031,9 +1242,25 @@ class CartManager
         return $taxIds ?? [];
     }
 
+    /**
+     * The taxes the setup in force puts on the shipping charge.
+     *
+     * @param array<string, mixed> $taxConfig
+     * @return array<int, array<string, mixed>>
+     */
+    public static function taxesOfTheShipping(array $taxConfig): array
+    {
+        if (!self::hasATaxSetup($taxConfig)) {
+            return [];
+        }
+        $taxIds = collect($taxConfig['SystemTaxVat']['additionalData'])->pluck('tax_ids')->flatten()->all();
+
+        return collect($taxConfig['taxVats'])->whereIn('id', $taxIds)->values()->toArray();
+    }
+
     public static function getAppliedShippingTaxIds($taxConfig = []): array
     {
-        if (!isset($taxConfig['is_included']) || $taxConfig['is_included']) {
+        if (!isset($taxConfig['is_included']) || $taxConfig['is_included'] || !self::hasATaxSetup($taxConfig)) {
             return [];
         }
 
@@ -1042,13 +1269,77 @@ class CartManager
 
     public static function getAppliedTaxAmount($product = null, $taxConfig = [], $totalDiscountedPrice = 0, $appliedDiscountedAmount = 0): float|int
     {
-        if (!isset($taxConfig['is_included']) || $taxConfig['is_included']) {
+        if (!isset($taxConfig['is_included']) || $taxConfig['is_included'] || !self::hasATaxSetup($taxConfig)) {
             return 0;
         }
-        $taxPercent = 0;
+
+        $taxPercent = self::applicableTaxPercent(product: $product, taxConfig: $taxConfig);
+
+        return (($totalDiscountedPrice - $appliedDiscountedAmount) * $taxPercent) / 100;
+    }
+
+    public static function getAppliedShippingTaxAmount($taxConfig = [], $totalShippingCost = 0, $totalDiscountedPrice = 0, $applicableShippingAmount = 0): float|int
+    {
+        if (!isset($taxConfig['is_included']) || $taxConfig['is_included'] || !self::hasATaxSetup($taxConfig)) {
+            return 0;
+        }
+
+        $taxRate = self::applicableShippingTaxPercent(taxConfig: $taxConfig);
+
+        if ($totalShippingCost <= 0 || $applicableShippingAmount <= 0) {
+            return 0;
+        }
+
+        return ((($totalShippingCost * $totalDiscountedPrice) / $applicableShippingAmount) * $taxRate) / 100;
+    }
+
+    /**
+     * The tax inside one line of a TAX-INCLUDED order (D1-07): zero on every other order, and zero until
+     * `gcc.tax.record_included_amount` is on.
+     *
+     * The rates come from `applicableTaxPercent`, the same resolver the charged tax uses, so there is one answer to "which rates apply
+     * to this line" and not a second one written for included prices. What differs is only the arithmetic: the rate was already applied
+     * to a smaller number, so the tax is a share of the gross rather than an addition to it (App\Services\Tax\IncludedTax).
+     *
+     * Nothing the customer pays changes: the caller records this in a column of its own.
+     */
+    public static function getIncludedTaxAmount($product = null, $taxConfig = [], $totalDiscountedPrice = 0, $appliedDiscountedAmount = 0): float|int
+    {
+        if (empty($taxConfig['is_included']) || !self::hasATaxSetup($taxConfig)) {
+            return 0;
+        }
+
+        return app(IncludedTax::class)->withinGross(
+            gross: $totalDiscountedPrice - $appliedDiscountedAmount,
+            percent: self::applicableTaxPercent(product: $product, taxConfig: $taxConfig),
+        );
+    }
+
+    /** The tax inside the share of the shipping charge this line carries, on a tax-included order (D1-07). */
+    public static function getIncludedShippingTaxAmount($taxConfig = [], $totalShippingCost = 0, $totalDiscountedPrice = 0, $applicableShippingAmount = 0): float|int
+    {
+        if (empty($taxConfig['is_included']) || !self::hasATaxSetup($taxConfig) || $totalShippingCost <= 0 || $applicableShippingAmount <= 0) {
+            return 0;
+        }
+
+        return app(IncludedTax::class)->withinGross(
+            gross: ($totalShippingCost * $totalDiscountedPrice) / $applicableShippingAmount,
+            percent: self::applicableShippingTaxPercent(taxConfig: $taxConfig),
+        );
+    }
+
+    /**
+     * Which rates apply to one line, added up, by the type of the setup in force. Extracted from `getAppliedTaxAmount` unchanged so that
+     * the included-tax figure is worked out from the same rates as the charged one.
+     *
+     * @param array<string, mixed> $taxConfig
+     */
+    private static function applicableTaxPercent($product, array $taxConfig): float|int
+    {
         $taxType = $taxConfig['SystemTaxVatType'] ?? 'order_wise';
 
         if ($taxType == 'product_wise') {
+            $taxPercent = 0;
             if (isset($product['taxVats']) && count($product['taxVats']) > 0) {
                 foreach ($product['taxVats'] as $taxVat) {
                     if ($taxVat?->tax?->tax_rate) {
@@ -1056,7 +1347,12 @@ class CartManager
                     }
                 }
             }
-        } elseif ($taxType == 'category_wise') {
+
+            return $taxPercent;
+        }
+
+        if ($taxType == 'category_wise') {
+            $taxPercent = 0;
             if (isset($product['category']['taxVats']) && count($product['category']['taxVats']) > 0) {
                 foreach ($product['category']['taxVats'] as $taxVat) {
                     if ($taxVat?->tax?->tax_rate) {
@@ -1064,37 +1360,32 @@ class CartManager
                     }
                 }
             }
-        } else {
-            if (is_array($taxConfig['taxVats'])) {
-                $taxPercent = collect($taxConfig['taxVats'])->whereIn('id', $taxConfig['SystemTaxVat']['tax_ids'])->sum('tax_rate');
-            } else {
-                $taxPercent = $taxConfig['taxVats']->whereIn('id', $taxConfig['SystemTaxVat']['tax_ids'])->sum('tax_rate');
-            }
+
+            return $taxPercent;
         }
 
-        return (($totalDiscountedPrice - $appliedDiscountedAmount) * $taxPercent) / 100;
+        if (is_array($taxConfig['taxVats'])) {
+            return collect($taxConfig['taxVats'])->whereIn('id', $taxConfig['SystemTaxVat']['tax_ids'])->sum('tax_rate');
+        }
+
+        return $taxConfig['taxVats']->whereIn('id', $taxConfig['SystemTaxVat']['tax_ids'])->sum('tax_rate');
     }
 
-    public static function getAppliedShippingTaxAmount($taxConfig = [], $totalShippingCost = 0, $totalDiscountedPrice = 0, $applicableShippingAmount = 0): float|int
+    /**
+     * The rates charged on shipping, added up. Extracted from `getAppliedShippingTaxAmount` unchanged, for the same reason.
+     *
+     * @param array<string, mixed> $taxConfig
+     */
+    private static function applicableShippingTaxPercent(array $taxConfig): float|int
     {
-        if (!isset($taxConfig['is_included']) || $taxConfig['is_included']) {
-            return 0;
-        }
-
         $allTaxIds = collect($taxConfig['SystemTaxVat']['additionalData'])
             ->pluck('tax_ids')->flatten()->toArray();
 
         if (is_array($taxConfig['taxVats'])) {
-            $taxRate = collect($taxConfig['taxVats'])->whereIn('id', $allTaxIds)->sum('tax_rate');
-        } else {
-            $taxRate = $taxConfig['taxVats']->whereIn('id', $allTaxIds)->sum('tax_rate');
+            return collect($taxConfig['taxVats'])->whereIn('id', $allTaxIds)->sum('tax_rate');
         }
 
-        if ($totalShippingCost <= 0 || $applicableShippingAmount <= 0) {
-            return 0;
-        }
-
-        return ((($totalShippingCost * $totalDiscountedPrice) / $applicableShippingAmount) * $taxRate) / 100;
+        return $taxConfig['taxVats']->whereIn('id', $allTaxIds)->sum('tax_rate');
     }
 
     public static function getCartListTaxAmount(array $data  = [], ?string $cartGroupId = null): array

@@ -5,23 +5,35 @@ namespace App\Http\Controllers\Admin;
 use App\Contracts\Repositories\CustomerRepositoryInterface;
 use App\Contracts\Repositories\VendorRepositoryInterface;
 use App\Enums\ExportFileNames\Admin\Report;
-use App\Exports\ExpenseTransactionReportExport;
+use App\Enums\PagedList;
 use App\Exports\OrderTransactionReportExport;
+use App\Exports\WalletBonusReportExport;
 use App\Services\Admin\Reports\TransactionReportService;
 use App\Services\Admin\Reports\TransectionReportPdfService;
+use App\Services\Dashboard\DashboardPeriod;
+use App\Services\Panel\MarketsOfTheReader;
+use App\Services\Panel\OrderOfAList;
+use App\Services\Reports\HowTheOrdersWerePaid;
+use App\Services\Reports\ReportWindow;
+use App\Services\Reports\WalletBonusReport;
+use App\Services\Reports\WhatWasSoldOverTime;
 use App\Utils\Helpers;
 use App\Http\Controllers\Controller;
-use App\Models\BusinessSetting;
+use App\Services\Staff\PickerChoices;
+use App\Services\Staff\StaffCustomerPickers;
+use App\Services\Storefront\StorefrontCurrency;
+use App\Http\Middleware\ScopeOrdersToStaffCountries;
 use App\Models\Order;
 use App\Models\OrderTransaction;
 use App\Models\Product;
 use App\Models\Seller;
 use App\Models\Shop;
 use App\Models\User;
+use App\Models\WalletTransaction;
 use Carbon\Carbon;
-use Carbon\CarbonPeriod;
 use Illuminate\Contracts\View\View as ViewResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\View;
 use Maatwebsite\Excel\Facades\Excel;
@@ -30,11 +42,18 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 class TransactionReportController extends Controller
 {
     public function __construct(
+        private readonly PickerChoices $pickerChoices,
         private readonly VendorRepositoryInterface   $vendorRepo,
         private readonly CustomerRepositoryInterface $customerRepo,
         private readonly TransactionReportService $transactionReportService,
+        private readonly HowTheOrdersWerePaid $payments,
+        private readonly WhatWasSoldOverTime $overTime,
+        private readonly StaffCustomerPickers $customerPickers,
+        private readonly WalletBonusReport $walletBonusReport,
+        private readonly MarketsOfTheReader $marketsOfTheReader,
     )
     {
+        $this->middleware(ScopeOrdersToStaffCountries::class);
     }
 
     public function order_transaction_list(Request $request) : ViewResponse
@@ -45,21 +64,20 @@ class TransactionReportController extends Controller
         $customer_id = $request['customer_id'] ?? 'all';
         $seller_id = $request['seller_id'] ?? 'all';
         $status = $request['status'] ?? 'all';
-        $date_type = $request['date_type'] ?? 'this_year';
+        $date_type = ReportWindow::typeAsked(request: $request);
         $payment_status = $request['payment_status'] ?? 'all';
 
         $transactions = self::order_transaction_table_data_filter($request);
 
-        $totalStores = $transactions->get()->unique(function ($item) {
-            return $item->seller_id . '_' . $item->seller_is;
-        })->count();
+        $totalStores = $transactions->clone()->toBase()->distinct()->get(['seller_id', 'seller_is'])->count();
 
         $query_param = ['search' => $search, 'status' => $status, 'customer_id' => $customer_id, 'date_type' => $date_type, 'from' => $from, 'to' => $to];
-        $transactions = $transactions->latest('created_at')->paginate(Helpers::pagination_limit())->appends($query_param);
+        $sorting = $this->orderOfTheTransactions(request: $request);
+        $transactions = $sorting->of(rows: $transactions->latest('created_at')->latest('id'))->paginate(Helpers::pagination_limit())->appends($query_param);
 
         $order_transaction_chart = self::order_transaction_chart_filter($request);
 
-        $customers = User::whereNotIn('id', [0])->get();
+        $customers = $this->pickerChoices->customers(request: $request, list: OrderTransaction::class, chosen: $customer_id, everybody: ['id' => 'all', 'text' => translate('All_Customer')]);
         $sellers = Seller::where(['status' => 'approved'])->get();
 
         $in_house_orders_query = Order::where(['seller_is' => 'admin']);
@@ -94,7 +112,9 @@ class TransactionReportController extends Controller
             'total_stores' => $totalStores,
         ];
 
-        $payment_data = self::getOrderTransactionPaymentFormattedData(request: $request);
+        $payments = $this->payments->ofOrders(orders: self::order_transaction_piechart_query($request, Order::query()));
+        $payment_data = $payments['statistics'];
+        $payment_blocks = $payments['statistics_blocks'];
         $transactionsTableData = $this->transactionReportService->getOrderTransactionListFormatedData($transactions);
 
         $chartDataOrderAmountLabel = array_values(collect(array_keys($order_transaction_chart['order_amount']))->map(function ($item) use ($request) {
@@ -104,80 +124,39 @@ class TransactionReportController extends Controller
             return $item;
         })->toArray());
 
-        return view('admin-views.transaction.order-list', compact('transactionsTableData', 'customers', 'sellers', 'transactions', 'search', 'status',
-            'from', 'to', 'customer_id', 'seller_id', 'payment_status', 'order_data', 'date_type', 'payment_data', 'order_transaction_chart', 'chartDataOrderAmountLabel'));
+        $period = new DashboardPeriod(type: $date_type, window: ReportWindow::make(type: $date_type, from: $from, to: $to));
+        $sold = $this->overTime->of(
+            orders: fn (ReportWindow $window) => self::order_transaction_date_common_query($request, $window->from, $window->to),
+            period: $period,
+        );
+
+        return view('admin-views.transaction.order-list', compact('period', 'sold', 'transactionsTableData', 'customers', 'sellers', 'transactions', 'search', 'status',
+            'from', 'to', 'customer_id', 'seller_id', 'payment_status', 'order_data', 'date_type', 'payment_data', 'payment_blocks',
+            'order_transaction_chart', 'chartDataOrderAmountLabel', 'sorting'));
     }
 
-    public function getOrderTransactionPaymentFormattedData(object|array $request): array
+    private function orderOfTheTransactions(Request $request): OrderOfAList
     {
-        $digitalPaymentQuery = Order::whereNotIn('payment_method', ['cash', 'cash_on_delivery', 'pay_by_wallet', 'offline_payment']);
-        $digitalPayment = self::order_transaction_piechart_query($request, $digitalPaymentQuery)->sum('init_order_amount');
+        $areOfOneMoney = $this->marketsOfTheReader->shareOneMoney(markets: $this->marketsOfTheReader->of(admin: auth('admin')->user()));
 
-        $cashPaymentQuery = Order::whereIn('payment_method', ['cash', 'cash_on_delivery']);
-        $cashPayment = self::order_transaction_piechart_query($request, $cashPaymentQuery)->sum('init_order_amount');
+        return OrderOfAList::asked(request: $request, columns: [
+            'number' => ['created_at', OrderOfAList::DAYS],
+            'amount' => $areOfOneMoney ? [Order::query()->select('order_amount')->whereColumn('orders.id', 'order_transactions.order_id'), OrderOfAList::FIGURES] : null,
+        ], byItself: '-number');
+    }
 
-        $walletPaymentQuery = Order::where(['payment_method' => 'pay_by_wallet']);
-        $walletPayment = self::order_transaction_piechart_query($request, $walletPaymentQuery)->sum('init_order_amount');
+    private function orderOfTheBonuses(Request $request): OrderOfAList
+    {
+        $areOfOneMoney = $this->marketsOfTheReader->shareOneMoney(
+            markets: $this->marketsOfTheReader->of(admin: auth('admin')->user()),
+            chosen: $this->walletBonusReport->filtersOf(request: $request)['country'],
+        );
 
-        $offlinePaymentQuery = Order::where(['payment_method' => 'offline_payment']);
-        $offlinePayment = self::order_transaction_piechart_query($request, $offlinePaymentQuery)->sum('init_order_amount');
-
-        $orderEditHistory = self::order_transaction_piechart_query($request, Order::with(['orderEditHistory']))->get();
-        $orderEditDigitalPayment = 0;
-        $orderEditCashPayment = 0;
-        $orderEditWalletPayment = 0;
-        $orderEditOfflinePayment = 0;
-        $orderEditReturnAmount = 0;
-
-        foreach ($orderEditHistory as $editHistory) {
-
-            $orderEditDigitalPayment += $editHistory?->orderEditHistory?->filter(function ($item) use ($request) {
-                if ($item?->order_due_payment_method != null && $item?->order_due_payment_status == 'paid' && !in_array($item->order_due_payment_method, ['cash_on_delivery', 'wallet', 'offline_payment'])) {
-                    return $item;
-                }
-                return null;
-            })->sum('order_due_amount');
-
-            $orderEditCashPayment += $editHistory?->orderEditHistory?->filter(function ($item) use ($request) {
-                if ($item?->order_due_payment_method == 'cash_on_delivery' && $item?->order_due_payment_status == 'paid') {
-                    return $item;
-                }
-                return null;
-            })->sum('order_due_amount');
-
-            $orderEditWalletPayment += $editHistory?->orderEditHistory?->filter(function ($item) use ($request) {
-                if ($item?->order_due_payment_method == 'wallet' && $item?->order_due_payment_status == 'paid') {
-                    return $item;
-                }
-                return null;
-            })->sum('order_due_amount');
-
-            $orderEditOfflinePayment += $editHistory?->orderEditHistory?->filter(function ($item) use ($request) {
-                if ($item?->order_due_payment_method == 'offline_payment' && $item?->order_due_payment_status == 'paid') {
-                    return $item;
-                }
-                return null;
-            })->sum('order_due_amount');
-
-            $orderEditReturnAmount += $editHistory?->orderEditHistory?->filter(function ($item) use ($request) {
-                if ($item?->order_return_payment_status == 'returned') {
-                    return $item;
-                }
-                return null;
-            })->sum('order_return_amount');
-        }
-
-        $editTotalPayment = $orderEditCashPayment + $orderEditWalletPayment + $orderEditDigitalPayment + $orderEditOfflinePayment;
-        $totalPayment = $cashPayment + $walletPayment + $digitalPayment + $offlinePayment;
-
-        return [
-            'digital_payment' => $digitalPayment + $orderEditDigitalPayment,
-            'cash_payment' => $cashPayment + $orderEditCashPayment,
-            'wallet_payment' => $walletPayment + $orderEditWalletPayment,
-            'offline_payment' => $offlinePayment + $orderEditOfflinePayment,
-            'total_payment' => ($totalPayment + $editTotalPayment) - $orderEditReturnAmount,
-            'return_amount' => $orderEditReturnAmount,
-        ];
+        return OrderOfAList::asked(request: $request, columns: [
+            'date' => ['created_at', OrderOfAList::DAYS],
+            'paid_in' => $areOfOneMoney ? ['credit', OrderOfAList::FIGURES] : null,
+            'bonus' => $areOfOneMoney ? ['admin_bonus', OrderOfAList::FIGURES] : null,
+        ], byItself: '-date');
     }
 
     /**
@@ -188,10 +167,11 @@ class TransactionReportController extends Controller
         $search = $request['search'];
         $from = $request['from'];
         $to = $request['to'];
-        $dateType = $request['date_type'] ?? 'this_year';
-        $vendor = $request['seller_id'] != 'all' ? $this->vendorRepo->getFirstWhere(params: ['id' => $request['seller_id']]) : 'all';
+        $dateType = ReportWindow::typeAsked(request: $request);
+        $sellerId = $request['seller_id'] ?? 'all';
+        $vendor = in_array($sellerId, ['all', 'inhouse'], true) ? $sellerId : $this->vendorRepo->getFirstWhere(params: ['id' => $sellerId]);
         $customer = isset($request['customer_id']) && $request['customer_id'] != 'all' ? $this->customerRepo->getFirstWhere(params: ['id' => $request['customer_id']]) : 'all';
-        $transactions = self::order_transaction_table_data_filter($request)->latest('created_at')->get();
+        $transactions = $this->orderOfTheTransactions(request: $request)->of(rows: self::order_transaction_table_data_filter($request)->latest('created_at'))->get();
         $transactionsTableData = $this->transactionReportService->getOrderTransactionListFormatedData($transactions);
 
         $data = [
@@ -213,17 +193,16 @@ class TransactionReportController extends Controller
 
     public function order_transaction_summary_pdf(Request $request)
     {
-        $company_phone = BusinessSetting::where('type', 'company_phone')->first()->value;
-        $company_email = BusinessSetting::where('type', 'company_email')->first()->value;
-        $company_name = BusinessSetting::where('type', 'company_name')->first()->value;
-        $company_web_logo = getWebConfig('company_web_logo');
+        $company_phone = getWebConfig(name: 'company_phone');
+        $company_email = getWebConfig(name: 'company_email');
+        $company_name = getWebConfig(name: 'company_name');
 
         $from = $request['from'];
         $to = $request['to'];
         $customer_id = $request['customer_id'] ?? 'all';
         $seller_id = $request['seller_id'] ?? 'all';
         $status = $request['status'] ?? 'all';
-        $date_type = $request['date_type'] ?? 'this_year';
+        $date_type = ReportWindow::typeAsked(request: $request);
 
         $duration = $this->formatDuration($date_type, $from, $to);
 
@@ -231,14 +210,15 @@ class TransactionReportController extends Controller
         $customer_info = $this->getCustomerInfo($customer_id);
         $transactions = self::order_transaction_table_data_filter($request)->latest('created_at')->get();
 
-        $transactionService = new TransectionReportPdfService($transactions);
-        $totals = $transactionService->calculateTotals();
-        $orderStats = $this->calculateOrderStats($request, $seller_id, $date_type, $from, $to);
-        $data = array_merge($totals, $orderStats);
+        // One block of labelled totals per currency the period's orders were sold in, or one block in all on the default reading --
+        // see HowATotalOverManyCurrenciesIsPrinted. The money of this document comes from here and from nowhere else, so the document
+        // and the screen it summarises cannot name different currencies; `$data` carries the order COUNTS, which no currency applies to.
+        $moneyBlocks = (new TransectionReportPdfService($transactions))->totalsInBlocks();
+        $data = $this->calculateOrderStats($request, $seller_id, $date_type, $from, $to);
 
         $mpdf_view = View::make(
             'admin-views.transaction.order_transaction_summary_report_pdf',
-            compact('data', 'company_phone', 'company_name', 'company_email', 'company_web_logo', 'status', 'duration', 'seller_info', 'customer_info')
+            compact('data', 'moneyBlocks', 'company_phone', 'company_name', 'company_email', 'status', 'duration', 'seller_info', 'customer_info')
         );
 
         Helpers::gen_mpdf($mpdf_view, 'order_transaction_summary_report_', $date_type);
@@ -314,19 +294,24 @@ class TransactionReportController extends Controller
 
     public function pdf_order_wise_transaction(Request $request)
     {
-        $company_phone = BusinessSetting::where('type', 'company_phone')->first()->value;
-        $company_email = BusinessSetting::where('type', 'company_email')->first()->value;
-        $company_name = BusinessSetting::where('type', 'company_name')->first()->value;
-        $company_web_logo = getWebConfig('company_web_logo');
+        $company_phone = getWebConfig(name: 'company_phone');
+        $company_email = getWebConfig(name: 'company_email');
+        $company_name = getWebConfig(name: 'company_name');
 
         $transaction = OrderTransaction::with(['seller.shop', 'customer', 'order', 'orderDetails'])
             ->withSum('orderDetails', 'price')
             ->withSum('orderDetails', 'discount')
             ->withSum('orderDetails', 'qty')
-            ->where('order_id', $request->order_id)->first();
+            ->where('order_id', $request->order_id)->firstOrFail();
 
-        $mpdf_view = View::make('admin-views.transaction.order_wise_pdf', compact('company_phone', 'company_name', 'company_email', 'company_web_logo', 'transaction'));
-        Helpers::gen_mpdf($mpdf_view, 'order_transaction_', $request->order_id);
+        // One order's document, so one order's money is in force for all of it -- the same scoping
+        // `Admin\Order\OrderController::generateInvoice` puts around an invoice, rather than a call per cell: every figure in this PDF
+        // belongs to this one sale, including the sums the view computes from it, and a figure added to the document later is right
+        // without being found first. An order that records no currency is printed exactly as it was.
+        app(StorefrontCurrency::class)->withinOrderCurrency(order: $transaction?->order, callback: function () use ($request, $company_phone, $company_name, $company_email, $transaction): void {
+            $mpdf_view = View::make('admin-views.transaction.order_wise_pdf', compact('company_phone', 'company_name', 'company_email', 'transaction'));
+            Helpers::gen_mpdf($mpdf_view, 'order_transaction_', $request->order_id);
+        });
     }
 
     public function order_transaction_count_query($query, $request)
@@ -336,7 +321,7 @@ class TransactionReportController extends Controller
         $customer_id = $request['customer_id'] ?? 'all';
         $seller_id = $request['seller_id'] ?? 'all';
         $status = $request['status'] ?? 'all';
-        $date_type = $request['date_type'] ?? 'this_year';
+        $date_type = ReportWindow::typeAsked(request: $request);
 
         $query_data = $query->when($status != 'all', function ($query) use ($status) {
             return $query->whereHas('orderTransaction', function ($q) use ($status) {
@@ -344,7 +329,9 @@ class TransactionReportController extends Controller
             });
         })
             ->when($customer_id != 'all', function ($query) use ($customer_id) {
-                $query->where('customer_id', $customer_id);
+                // The PICKED customer's own orders (A2-10): `customer_id` alone also matched the guest orders filed under that
+                // integer, so the figure a vendor or an operator read for one customer carried a stranger's money.
+                $query->ownedByCustomer(customerId: $customer_id);
             })
             ->when($seller_id != 'all', function ($query) use ($seller_id) {
                 $query->when($seller_id == 'inhouse', function ($q) {
@@ -364,7 +351,7 @@ class TransactionReportController extends Controller
         $customer_id = $request['customer_id'] ?? 'all';
         $seller_id = $request['seller_id'] ?? 'all';
         $status = $request['status'] ?? 'all';
-        $date_type = $request['date_type'] ?? 'this_year';
+        $date_type = ReportWindow::typeAsked(request: $request);
 
         $query_data = $query->where(['payment_status' => 'paid'])
             ->whereHas('orderTransaction', function ($query) use ($status) {
@@ -373,7 +360,9 @@ class TransactionReportController extends Controller
                 });
             })
             ->when($customer_id != 'all', function ($query) use ($customer_id) {
-                $query->where('customer_id', $customer_id);
+                // The PICKED customer's own orders (A2-10): `customer_id` alone also matched the guest orders filed under that
+                // integer, so the figure a vendor or an operator read for one customer carried a stranger's money.
+                $query->ownedByCustomer(customerId: $customer_id);
             })
             ->when($seller_id != 'all', function ($query) use ($seller_id) {
                 $query->when($seller_id == 'inhouse', function ($q) {
@@ -390,19 +379,19 @@ class TransactionReportController extends Controller
     {
         $from = $request['from'];
         $to = $request['to'];
-        $date_type = $request['date_type'] ?? 'this_year';
+        $date_type = ReportWindow::typeAsked(request: $request);
 
         if ($date_type == 'this_year') { //this year table
             $number = 12;
             $default_inc = 1;
             $currentStartYear = date('Y-01-01');
-            $currentEndYear = date('Y-12-31');
-            $from_year = Carbon::parse($from)->format('Y');
+            $currentEndYear = date('Y-12-31 23:59:59');
+            $from_year = date('Y');
 
             return self::order_transaction_same_year($request, $currentStartYear, $currentEndYear, $from_year, $number, $default_inc);
         } elseif ($date_type == 'this_month') { //this month table
             $current_month_start = date('Y-m-01');
-            $current_month_end = date('Y-m-t');
+            $current_month_end = date('Y-m-t 23:59:59');
             $inc = 1;
             $month = date('m');
             $number = date('d', strtotime($current_month_end));
@@ -438,9 +427,9 @@ class TransactionReportController extends Controller
         $year_month = date('Y-m', strtotime($start_date));
         $month = substr(date("F", strtotime("$year_month")), 0, 3);
         $orders = self::order_transaction_date_common_query($request, $start_date, $end_date)
-            ->selectRaw('sum(CASE WHEN delivery_type="self_delivery" AND shipping_responsibility="inhouse_shipping" THEN (order_amount - deliveryman_charge) ELSE order_amount END) as order_amount, YEAR(created_at) year, MONTH(created_at) month, DAY(created_at) day')
-            ->groupBy(DB::raw("DATE_FORMAT(created_at, '%D')"))
-            ->latest('created_at')->get();
+            ->selectRaw("sum(CASE WHEN delivery_type='self_delivery' AND shipping_responsibility='inhouse_shipping' THEN (order_amount - deliveryman_charge) ELSE order_amount END) as order_amount, YEAR(created_at) year, MONTH(created_at) month, DAY(created_at) day")
+            ->groupBy(DB::raw('YEAR(created_at), MONTH(created_at), DAY(created_at)'))
+            ->orderByRaw('max(created_at) desc')->get();
 
         for ($inc = $default_inc; $inc <= $number; $inc++) {
             $order_amount[$inc] = 0;
@@ -462,9 +451,9 @@ class TransactionReportController extends Controller
         $end_date = Carbon::now()->endOfWeek();
         $orders = self::order_transaction_date_common_query($request, $start_date, $end_date)
             ->select(
-                DB::raw('sum(CASE WHEN delivery_type="self_delivery" AND shipping_responsibility="inhouse_shipping" THEN (order_amount - deliveryman_charge) ELSE order_amount END) as order_amount'),
+                DB::raw("sum(CASE WHEN delivery_type='self_delivery' AND shipping_responsibility='inhouse_shipping' THEN (order_amount - deliveryman_charge) ELSE order_amount END) as order_amount"),
                 DB::raw("(DATE_FORMAT(created_at, '%W')) as day")
-            )->groupBy(DB::raw("DATE_FORMAT(created_at, '%D')"))->latest('created_at')->get();
+            )->groupBy(DB::raw("DATE_FORMAT(created_at, '%W')"))->orderByRaw('max(created_at) desc')->get();
 
         return array(
             'order_amount' => $this->transactionReportService->getThisWeekOrderAmount($orders),
@@ -480,11 +469,11 @@ class TransactionReportController extends Controller
 
         $orders = self::order_transaction_date_common_query($request, $start_date, $end_date)
             ->select(
-                DB::raw('sum(CASE WHEN delivery_type="self_delivery" AND shipping_responsibility="inhouse_shipping" THEN (order_amount - deliveryman_charge) ELSE order_amount END) as order_amount'),
+                DB::raw("sum(CASE WHEN delivery_type='self_delivery' AND shipping_responsibility='inhouse_shipping' THEN (order_amount - deliveryman_charge) ELSE order_amount END) as order_amount"),
                 DB::raw("(DATE_FORMAT(created_at, '%W')) as day")
             )
-            ->groupBy(DB::raw("DATE_FORMAT(created_at, '%D')"))
-            ->latest('created_at')->get();
+            ->groupBy(DB::raw("DATE_FORMAT(created_at, '%W')"))
+            ->orderByRaw('max(created_at) desc')->get();
 
         for ($inc = 0; $inc < $number; $inc++) {
             $order_amount[$dayName[$inc]] = 0;
@@ -504,9 +493,9 @@ class TransactionReportController extends Controller
     {
 
         $orders = self::order_transaction_date_common_query($request, $start_date, $end_date)
-            ->selectRaw('sum(CASE WHEN delivery_type="self_delivery" AND shipping_responsibility="inhouse_shipping" THEN (order_amount - deliveryman_charge) ELSE order_amount END) as order_amount, YEAR(created_at) year, MONTH(created_at) month')
-            ->groupBy(DB::raw("DATE_FORMAT(created_at, '%M')"))
-            ->latest('created_at')->get();
+            ->selectRaw("sum(CASE WHEN delivery_type='self_delivery' AND shipping_responsibility='inhouse_shipping' THEN (order_amount - deliveryman_charge) ELSE order_amount END) as order_amount, YEAR(created_at) year, MONTH(created_at) month")
+            ->groupBy(DB::raw('YEAR(created_at), MONTH(created_at)'))
+            ->orderByRaw('YEAR(created_at) DESC, MONTH(created_at) DESC')->get();
 
         for ($inc = $default_inc; $inc <= $number; $inc++) {
             $month = substr(date("F", strtotime("2023-$inc-01")), 0, 3);
@@ -527,9 +516,9 @@ class TransactionReportController extends Controller
     {
 
         $orders = self::order_transaction_date_common_query($request, $start_date, $end_date)
-            ->selectRaw('sum(CASE WHEN delivery_type="self_delivery" AND shipping_responsibility="inhouse_shipping" THEN (order_amount - deliveryman_charge) ELSE order_amount END) as order_amount, YEAR(created_at) year')
-            ->groupBy(DB::raw("DATE_FORMAT(created_at, '%Y')"))
-            ->latest('created_at')->get();
+            ->selectRaw("sum(CASE WHEN delivery_type='self_delivery' AND shipping_responsibility='inhouse_shipping' THEN (order_amount - deliveryman_charge) ELSE order_amount END) as order_amount, YEAR(created_at) year")
+            ->groupBy(DB::raw('YEAR(created_at)'))
+            ->orderByRaw('YEAR(created_at) DESC')->get();
 
         for ($inc = $from_year; $inc <= $to_year; $inc++) {
             $order_amount[$inc] = 0;
@@ -560,7 +549,9 @@ class TransactionReportController extends Controller
                 });
             })
             ->when($customer_id != 'all', function ($query) use ($customer_id) {
-                $query->where('customer_id', $customer_id);
+                // The PICKED customer's own orders (A2-10): `customer_id` alone also matched the guest orders filed under that
+                // integer, so the figure a vendor or an operator read for one customer carried a stranger's money.
+                $query->ownedByCustomer(customerId: $customer_id);
             })
             ->when($seller_id != 'all', function ($query) use ($seller_id) {
                 $query->when($seller_id == 'inhouse', function ($q) {
@@ -580,23 +571,32 @@ class TransactionReportController extends Controller
         $customer_id = $request['customer_id'] ?? 'all';
         $seller_id = $request['seller_id'] ?? 'all';
         $status = $request['status'] ?? 'all';
-        $date_type = $request['date_type'] ?? 'this_year';
+        $date_type = ReportWindow::typeAsked(request: $request);
 
         $transaction_query = OrderTransaction::with(['seller.shop', 'customer', 'order.deliveryMan', 'order'])
             ->with(['orderDetails' => function ($query) {
-                $query->selectRaw("*, sum(qty*price) as order_details_sum_price, sum(discount) as order_details_sum_discount")
+                // One aggregate row per order, so `select *` named every other column of an arbitrary line of it:
+                // error 1055 on `order_details.id` under ONLY_FULL_GROUP_BY, and a line picked at random without it.
+                // The only columns read off these rows are the two sums (TransactionReportService,
+                // TransectionReportPdfService and the order_wise_pdf views), plus `order_id`, which is what the
+                // relation matches on. The sums are the same sums.
+                $query->selectRaw('order_id, sum(qty*price) as order_details_sum_price, sum(discount) as order_details_sum_discount')
                     ->groupBy('order_id');
             }])
             ->whereHas('order')
             ->when($search, function ($q) use ($search) {
-                $q->orWhere('order_id', 'like', "%{$search}%")
-                    ->orWhere('transaction_id', 'like', "%{$search}%");
+                $q->where(function ($q) use ($search) {
+                    $q->orWhere('order_id', 'like', "%{$search}%")
+                        ->orWhere('transaction_id', 'like', "%{$search}%");
+                });
             })
             ->when($status != 'all', function ($query) use ($status) {
                 $query->where(['status' => $status]);
             })
             ->when($customer_id != 'all', function ($query) use ($customer_id) {
-                $query->where('customer_id', $customer_id);
+                // The PICKED customer's own orders (A2-10). This query is over `order_transactions`, whose own `customer_id` holds a
+                // guest's id too and which has no `is_guest`, so the rule is asked of the ORDER each transaction belongs to.
+                $query->ofTheCustomersOwnOrders(customerId: $customer_id);
             })
             ->when($seller_id != 'all', function ($query) use ($seller_id) {
                 $query->when($seller_id == 'inhouse', function ($q) {
@@ -630,474 +630,49 @@ class TransactionReportController extends Controller
             });
     }
 
-    public function getExpenseTransactionList(Request $request): ViewResponse
+    public function wallet_bonus(Request $request): ViewResponse
     {
-        $search = $request['search'];
-        $from = $request['from'];
-        $to = $request['to'];
-        $date_type = $request['date_type'] ?? 'this_year';
-        $query_param = ['search' => $search, 'date_type' => $date_type, 'from' => $from, 'to' => $to];
+        $filters = $this->walletBonusReport->filtersOf(request: $request);
+        $bonuses = $this->walletBonusReport->bonuses(filters: $filters);
 
-        $expense_transaction_chart = self::expense_transaction_chart_filter($request);
+        $period = $filters['period'];
+        $sorting = $this->orderOfTheBonuses(request: $request);
 
-        $expense_calculate_query = Order::with(['orderTransaction', 'coupon'])
-            ->where([
-                'order_type' => 'default_type',
-                'coupon_discount_bearer' => 'inhouse',
-                'order_status' => 'delivered'
-            ])
-            ->where(function ($query) {
-                return $query->whereNotIn('coupon_code', ['0', 'NULL'])
-                    ->orWhere(function ($query) {
-                        return $query->where([
-                            'extra_discount_type' => 'free_shipping_over_order_amount',
-                            'free_delivery_bearer' => 'admin'
-                        ]);
-                    })->orWhere(function ($query) {
-                        return $query->where('refer_and_earn_discount', '>', 0);
-                    });
-            })
-            ->whereHas('orderTransaction', function ($query) use ($search) {
-                return $query->where(['status' => 'disburse']);
-            });
-        $expense_calculate = self::date_wise_common_filter($expense_calculate_query, $date_type, $from, $to)->latest('created_at')->get();
-
-        $total_expense = 0;
-        $free_delivery = 0;
-        $coupon_discount = 0;
-        if ($expense_calculate) {
-            foreach ($expense_calculate as $calculate) {
-                $total_expense += ($calculate->coupon_discount_bearer == 'inhouse' ? $calculate->discount_amount : 0) + ($calculate->free_delivery_bearer == 'admin' ? $calculate->extra_discount : 0);
-                if (isset($calculate->coupon->coupon_type) && $calculate->coupon_discount_bearer == 'inhouse' && $calculate->coupon->coupon_type == 'free_delivery') {
-                    $free_delivery += $calculate->discount_amount;
-                } else {
-                    $coupon_discount += $calculate->coupon_discount_bearer == 'inhouse' ? $calculate->discount_amount : 0;
-                }
-
-                if ($calculate->is_shipping_free && $calculate->free_delivery_bearer == 'admin') {
-                    $free_delivery += $calculate->extra_discount;
-                }
-            }
-        }
-
-        $referral_Discount_query = Order::with(['orderTransaction'])
-            ->where(['order_type' => 'default_type', 'order_status' => 'delivered'])
-            ->where('refer_and_earn_discount', '!=', 0)
-            ->whereHas('orderTransaction', function ($query) use ($search) {
-                return $query->where(['status' => 'disburse']);
-            });
-
-        $referral_Discount = self::date_wise_common_filter($referral_Discount_query, $date_type, $from, $to)->get()?->sum('refer_and_earn_discount') ?? 0;
-        $total_expense += $referral_Discount;
-
-        $expense_transaction_query = Order::with(['orderTransaction', 'coupon'])
-            ->where([
-                'order_type' => 'default_type',
-                // 'coupon_discount_bearer' => 'inhouse',
-                'order_status' => 'delivered'
-            ])
-            ->where(function ($query) {
-                return $query->whereNotIn('coupon_code', ['0', 'NULL'])
-                    ->orWhere(function ($query) {
-                        return $query->where([
-                            'extra_discount_type' => 'free_shipping_over_order_amount',
-                            'free_delivery_bearer' => 'admin'
-                        ]);
-                    })
-                    ->orWhere(function ($query) {
-                        return $query->where('refer_and_earn_discount', '>', 0);
-                    });
-            })
-            ->whereHas('orderTransaction', function ($query) use ($search) {
-                return $query->where(['status' => 'disburse'])
-                    ->when($search, function ($q) use ($search) {
-                        return $q->Where('order_id', 'like', "%{$search}%")
-                            ->orWhere('transaction_id', 'like', "%{$search}%");
-                    });
-            });
-
-        $expense_transactions_table = self::date_wise_common_filter($expense_transaction_query, $date_type, $from, $to);
-        $expense_transactions_table = $expense_transactions_table->latest('created_at')->paginate(20)->appends($query_param);
-
-        return view('admin-views.transaction.expense-list', compact('expense_transactions_table', 'expense_transaction_chart', 'search', 'from', 'to', 'date_type', 'total_expense', 'free_delivery', 'coupon_discount', 'referral_Discount'));
+        return view('admin-views.transaction.wallet-bonus', [
+            'sorting' => $sorting,
+            'period' => new DashboardPeriod(type: $period, window: ReportWindow::make(type: $period, from: $filters['from']?->toDateString(), to: $filters['to']?->toDateString())),
+            'filters' => $filters,
+            'totals' => $this->walletBonusReport->totalsPerCurrency(bonuses: $bonuses),
+            'bonuses' => $sorting->of(rows: $bonuses->with('user')->latest('created_at')->latest('id'))
+                ->paginate(PagedList::sizeOrTheShopsDefault())->appends($request->except('page')),
+            'customers' => $this->walletBonusReport->customers(),
+            'paymentMethods' => $this->walletBonusReport->paymentMethods(),
+            'countries' => $this->walletBonusReport->countriesOf(admin: auth('admin')->user()),
+        ]);
     }
 
-    /**
-     * expense transaction report export by excel
-     */
-    public function expenseTransactionExportExcel(Request $request): BinaryFileResponse
+    public function walletBonusExportExcel(Request $request): BinaryFileResponse
     {
-        $search = $request['search'];
-        $from = $request['from'];
-        $to = $request['to'];
-        $dateType = $request['date_type'] ?? 'this_year';
-        $expense_transaction_query = Order::with(['orderTransaction', 'coupon'])
-            ->where([
-                'coupon_discount_bearer' => 'inhouse',
-                'order_status' => 'delivered',
-                'order_type' => 'default_type',
-            ])
-            ->where(function ($query) {
-                return $query->whereNotIn('coupon_code', ['0', 'NULL'])
-                    ->orWhere(function ($query) {
-                        return $query->where([
-                            'extra_discount_type' => 'free_shipping_over_order_amount',
-                            'free_delivery_bearer' => 'admin'
-                        ]);
-                    })->orWhere(function ($query) {
-                        return $query->where('refer_and_earn_discount', '>', 0);
-                    });
-            })
-            ->whereHas('orderTransaction', function ($query) use ($search) {
-                return $query->where(['status' => 'disburse'])
-                    ->when($search, function ($q) use ($search) {
-                        return $q->where('order_id', 'like', "%{$search}%")
-                            ->orWhere('transaction_id', 'like', "%{$search}%");
-                    });
-            });
-        $transactions = self::date_wise_common_filter($expense_transaction_query, $dateType, $from, $to)->latest('created_at')->get();
-
-        $referral_Discount_query = Order::with(['orderTransaction'])
-            ->where(['order_type' => 'default_type', 'order_status' => 'delivered'])
-            ->where('refer_and_earn_discount', '!=', 0)
-            ->whereHas('orderTransaction', function ($query) use ($search) {
-                return $query->where(['status' => 'disburse']);
-            });
-
-        $referral_Discount = self::date_wise_common_filter($referral_Discount_query, $dateType, $from, $to)->get()?->sum('refer_and_earn_discount') ?? 0;
-
-        $data = [
-            'search' => $search,
-            'from' => $from,
-            'to' => $to,
-            'dateType' => $dateType,
-            'transactions' => $transactions,
-        ];
-        return Excel::download(new ExpenseTransactionReportExport($data), Report::EXPENSE_TRANSACTION_REPORT_LIST);
+        return Excel::download(new WalletBonusReportExport($this->walletBonusDocument(request: $request)), Report::WALLET_BONUS_REPORT);
     }
 
-    /**
-     * expense transaction summary pdf
-     */
-    public function expense_transaction_summary_pdf(Request $request)
+    public function walletBonusPdf(Request $request): void
     {
-        $company_phone = BusinessSetting::where('type', 'company_phone')->first()->value;
-        $company_email = BusinessSetting::where('type', 'company_email')->first()->value;
-        $company_name = BusinessSetting::where('type', 'company_name')->first()->value;
-        $company_web_logo = getWebConfig('company_web_logo');
-
-        $search = $request['search'];
-        $from = $request['from'];
-        $to = $request['to'];
-        $date_type = $request['date_type'] ?? 'this_year';
-
-        $duration = str_replace('_', ' ', $date_type);
-        if ($date_type == 'custom_date') {
-            $duration = 'From ' . $from . ' To ' . $to;
-        }
-
-        $expense_transaction_query = Order::with(['orderTransaction', 'coupon'])
-            ->where([
-                'order_type' => 'default_type',
-                'coupon_discount_bearer' => 'inhouse',
-                'order_status' => 'delivered'
-            ])
-            ->where(function ($query) {
-                $query->whereNotIn('coupon_code', ['0', 'NULL'])
-                    ->orWhere(function ($query) {
-                        $query->where([
-                            'extra_discount_type' => 'free_shipping_over_order_amount',
-                            'free_delivery_bearer' => 'admin'
-                        ]);
-                    });
-            })
-            ->whereHas('orderTransaction', function ($query) use ($search) {
-                $query->where(['status' => 'disburse'])
-                    ->when($search, function ($q) use ($search) {
-                        $q->where('order_id', 'like', "%{$search}%")
-                            ->orWhere('transaction_id', 'like', "%{$search}%");
-                    });
-            });
-        $expense_transactions = self::date_wise_common_filter($expense_transaction_query, $date_type, $from, $to)->get();
-
-        $referral_Discount_query = Order::with(['orderTransaction'])
-            ->where(['order_type' => 'default_type', 'order_status' => 'delivered'])
-            ->where('refer_and_earn_discount', '!=', 0)
-            ->whereHas('orderTransaction', function ($query) use ($search) {
-                return $query->where(['status' => 'disburse']);
-            });
-
-        $referral_Discount = self::date_wise_common_filter($referral_Discount_query, $date_type, $from, $to)->get()?->sum('refer_and_earn_discount') ?? 0;
-
-        $total_expense = 0;
-        $free_delivery = 0;
-        $coupon_discount = 0;
-        $free_over_amount_discount = 0;
-
-        if ($expense_transactions) {
-            foreach ($expense_transactions as $transaction) {
-                $total_expense += ($transaction->coupon_discount_bearer == 'inhouse' ? $transaction->discount_amount : 0) + ($transaction->free_delivery_bearer == 'admin' ? $transaction->extra_discount : 0);
-                if (isset($transaction->coupon->coupon_type) && $transaction->coupon_discount_bearer == 'inhouse' && $transaction->coupon->coupon_type == 'free_delivery') {
-                    $free_delivery += $transaction->discount_amount;
-                } else {
-                    $coupon_discount += $transaction->coupon_discount_bearer == 'inhouse' ? $transaction->discount_amount : 0;
-                }
-
-                if ($transaction->is_shipping_free && $transaction->free_delivery_bearer == 'admin') {
-                    $free_delivery += $transaction->extra_discount;
-                }
-            }
-            $total_expense += $referral_Discount;
-        }
-
-        $data = [
-            'total_expense' => $total_expense,
-            'free_delivery' => $free_delivery,
-            'coupon_discount' => $coupon_discount,
-            'referral_Discount' => $referral_Discount,
-            'free_over_amount_discount' => $free_over_amount_discount,
-            'company_phone' => $company_phone,
-            'company_name' => $company_name,
-            'company_email' => $company_email,
-            'company_web_logo' => $company_web_logo,
-            'duration' => $duration,
-        ];
-
-        $mpdf_view = View::make('admin-views.transaction.expense_transaction_summary_report_pdf', compact('data'));
-        Helpers::gen_mpdf($mpdf_view, 'expense_transaction_summary_report_', $date_type);
+        $document = $this->walletBonusDocument(request: $request);
+        Helpers::gen_mpdf(View::make('admin-views.transaction.wallet_bonus_report_pdf', $document), 'wallet_bonus_report_', $document['filters']['period']);
     }
 
-    public function pdf_order_wise_expense_transaction(Request $request)
+    /** @return array{filters: array<string, mixed>, customer: ?User, totals: list<array<string, mixed>>, bonuses: Collection<int, WalletTransaction>} */
+    private function walletBonusDocument(Request $request): array
     {
-        $company_phone = BusinessSetting::where('type', 'company_phone')->first()->value;
-        $company_email = BusinessSetting::where('type', 'company_email')->first()->value;
-        $company_name = BusinessSetting::where('type', 'company_name')->first()->value;
-        $company_web_logo = getWebConfig('company_web_logo');
-
-        $transaction = Order::with(['orderTransaction', 'coupon'])->where('id', $request['id'])->first();
-        $mpdf_view = View::make('admin-views.transaction.order_wise_expense_pdf', compact('company_phone', 'company_name', 'company_email', 'company_web_logo', 'transaction'));
-        Helpers::gen_mpdf($mpdf_view, 'expense_transaction_', $request['id']);
-    }
-
-    public function expense_transaction_chart_filter($request)
-    {
-        $from = $request['from'];
-        $to = $request['to'];
-        $date_type = $request['date_type'] ?? 'this_year';
-
-        if ($date_type == 'this_year') { //this year table
-            $number = 12;
-            $default_inc = 1;
-            $currentStartYear = date('Y-01-01');
-            $currentEndYear = date('Y-12-31');
-            $from_year = Carbon::parse($from)->format('Y');
-            return self::expense_transaction_same_year($request, $currentStartYear, $currentEndYear, $from_year, $number, $default_inc);
-        } elseif ($date_type == 'this_month') { //this month table
-            $current_month_start = date('Y-m-01');
-            $current_month_end = date('Y-m-t');
-            $inc = 1;
-            $month = date('m');
-            $number = date('d', strtotime($current_month_end));
-            return self::expense_transaction_same_month($request, $current_month_start, $current_month_end, $month, $number, $inc);
-        } elseif ($date_type == 'this_week') {
-            return self::expense_transaction_this_week($request);
-        } elseif ($date_type == 'today') {
-            return self::getExpenseTransactionForToday($request);
-        } elseif ($date_type == 'custom_date' && !empty($from) && !empty($to)) {
-            $start_date = Carbon::parse($from)->format('Y-m-d 00:00:00');
-            $end_date = Carbon::parse($to)->format('Y-m-d 23:59:59');
-            $from_year = Carbon::parse($from)->format('Y');
-            $from_month = Carbon::parse($from)->format('m');
-            $from_day = Carbon::parse($from)->format('d');
-            $to_year = Carbon::parse($to)->format('Y');
-            $to_month = Carbon::parse($to)->format('m');
-            $to_day = Carbon::parse($to)->format('d');
-
-            if ($from_year != $to_year) {
-                return self::expense_transaction_different_year($request, $start_date, $end_date, $from_year, $to_year);
-            } elseif ($from_month != $to_month) {
-                return self::expense_transaction_same_year($request, $start_date, $end_date, $from_year, $to_month, $from_month);
-            } elseif ($from_month == $to_month) {
-                return self::expense_transaction_same_month($request, $start_date, $end_date, $from_month, $to_day, $from_day);
-            }
-        }
-    }
-
-    public function expense_transaction_same_month($request, $start_date, $end_date, $month_date, $number, $default_inc):array
-    {
-        $year_month = date('Y-m', strtotime($start_date));
-        $month = substr(date("F", strtotime("$year_month")), 0, 3);
-        $orders = self::expense_chart_common_query($request)
-            ->selectRaw("*, DATE_FORMAT(created_at, '%d') as day")
-            ->latest('created_at')->get();
-
-        $discountAmount = [];
-        for ($inc = $default_inc; $inc <= $number; $inc++) {
-            $discountAmount[$inc] = 0;
-            foreach ($orders as $match) {
-                if ($match['day'] == $inc) {
-                    if ($match->is_shipping_free && $match->free_delivery_bearer == 'admin') {
-                        $discountAmount[$inc] += $match->extra_discount; // freeDeliveryDiscount
-                    }
-                    $discountAmount[$inc] += ($match->coupon_discount_bearer == 'inhouse' ? $match->discount_amount : 0); // couponDiscount
-                    $discountAmount[$inc] += $match['refer_and_earn_discount']; // referralDiscount
-                }
-            }
-        }
-
-        return array(
-            'discount_amount' => $discountAmount,
-        );
-    }
-
-    public function expense_transaction_this_week($request):array
-    {
-        $number = 6;
-        $period = CarbonPeriod::create(Carbon::now()->startOfWeek(), Carbon::now()->endOfWeek());
-        $day_name = array();
-        foreach ($period as $date) {
-            $day_name[] = $date->format('l');
-        }
-
-        $orders = self::expense_chart_common_query($request)
-            ->selectRaw("*, ((DAYOFWEEK(created_at) + 5) % 7) as day")
-            ->latest('created_at')->get();
-
-        $discountAmount = [];
-        for ($inc = 0; $inc <= $number; $inc++) {
-            $discountAmount[$day_name[$inc]] = 0;
-            foreach ($orders as $match) {
-                if ($match['day'] == $inc) {
-                    if ($match->is_shipping_free && $match->free_delivery_bearer == 'admin') {
-                        $discountAmount[$day_name[$inc]] += $match->extra_discount; // freeDeliveryDiscount
-                    }
-                    $discountAmount[$day_name[$inc]] += ($match->coupon_discount_bearer == 'inhouse' ? $match->discount_amount : 0); // couponDiscount
-                    $discountAmount[$day_name[$inc]] += $match['refer_and_earn_discount']; // referralDiscount
-                }
-            }
-        }
-
-        return array(
-            'discount_amount' => $discountAmount,
-        );
-    }
-
-    public function getExpenseTransactionForToday($request): array
-    {
-        $number = 1;
-        $dayName = [Carbon::today()->format('l')];
-        $orders = self::expense_chart_common_query($request)
-            ->selectRaw("*, DATE_FORMAT(created_at, '%W') as day")
-            ->latest('created_at')->get();
-
-        for ($inc = 0; $inc < $number; $inc++) {
-            $discountAmount[$dayName[$inc]] = 0;
-            foreach ($orders as $match) {
-                if ($match['day'] == $dayName[$inc]) {
-                    if ($match->is_shipping_free && $match->free_delivery_bearer == 'admin') {
-                        $discountAmount[$dayName[$inc]] += $match->extra_discount; // freeDeliveryDiscount
-                    }
-                    $discountAmount[$dayName[$inc]] += ($match->coupon_discount_bearer == 'inhouse' ? $match->discount_amount : 0); // couponDiscount
-                    $discountAmount[$dayName[$inc]] += $match['refer_and_earn_discount']; // referralDiscount
-                }
-            }
-        }
+        $filters = $this->walletBonusReport->filtersOf(request: $request);
+        $bonuses = $this->walletBonusReport->bonuses(filters: $filters);
 
         return [
-            'discount_amount' => $discountAmount ?? [],
+            'filters' => $filters,
+            'customer' => $filters['customer'] === null ? null : $this->walletBonusReport->customers()->firstWhere('id', $filters['customer']),
+            'totals' => $this->walletBonusReport->totalsPerCurrency(bonuses: $bonuses),
+            'bonuses' => $this->orderOfTheBonuses(request: $request)->of(rows: $bonuses->with('user')->latest('created_at')->latest('id'))->get(),
         ];
     }
-
-    public function expense_transaction_same_year($request, $start_date, $end_date, $from_year, $number, $default_inc):array
-    {
-        $orders = self::expense_chart_common_query($request)
-            ->selectRaw("*, DATE_FORMAT(created_at, '%m') as month")
-            ->latest('created_at')->get();
-
-        $discountAmount = [];
-        for ($inc = $default_inc; $inc <= $number; $inc++) {
-            $month = date("F", strtotime("2023-$inc-01"));
-            $discountAmount[$month] = 0;
-            foreach ($orders as $match) {
-                if ($match['month'] == $inc) {
-                    if ($match->is_shipping_free && $match->free_delivery_bearer == 'admin') {
-                        $discountAmount[$month] += $match->extra_discount; // freeDeliveryDiscount
-                    }
-                    $discountAmount[$month] += ($match->coupon_discount_bearer == 'inhouse' ? $match->discount_amount : 0); // couponDiscount
-                    $discountAmount[$month] += $match['refer_and_earn_discount']; // referralDiscount
-                }
-            }
-        }
-
-        return array(
-            'discount_amount' => $discountAmount,
-        );
-    }
-
-    public function expense_transaction_different_year($request, $start_date, $end_date, $from_year, $to_year): array
-    {
-        $orders = self::expense_chart_common_query($request)
-            ->selectRaw("*, DATE_FORMAT(created_at, '%Y') as year")
-            ->latest('created_at')->get();
-
-        $discountAmount = [];
-        for ($inc = $from_year; $inc <= $to_year; $inc++) {
-            $discountAmount[$inc] = 0;
-            foreach ($orders as $match) {
-                if ($match['year'] == $inc) {
-                    if ($match->is_shipping_free && $match->free_delivery_bearer == 'admin') {
-                        $discountAmount[$inc] += $match->extra_discount; // freeDeliveryDiscount
-                    }
-                    $discountAmount[$inc] += ($match->coupon_discount_bearer == 'inhouse' ? $match->discount_amount : 0); // couponDiscount
-                    $discountAmount[$inc] += $match['refer_and_earn_discount']; // referralDiscount
-                }
-            }
-        }
-
-        return [
-            'discount_amount' => $discountAmount
-        ];
-
-    }
-
-    public function expense_chart_common_query($request)
-    {
-        $from = $request['from'];
-        $to = $request['to'];
-        $date_type = $request['date_type'] ?? 'this_year';
-        $search = $request['search'];
-
-        $order_query = Order::with(['orderTransaction', 'coupon'])
-            ->where([
-                'order_type' => 'default_type',
-                'coupon_discount_bearer' => 'inhouse',
-                'order_status' => 'delivered'
-            ])
-            ->where(function ($query) {
-                return $query->whereNotIn('coupon_code', ['0', 'NULL'])
-                    ->orWhere(function ($query) {
-                        return $query->where([
-                            'extra_discount_type' => 'free_shipping_over_order_amount',
-                            'free_delivery_bearer' => 'admin'
-                        ]);
-                    })->orWhere(function ($query) {
-                        return $query->where('refer_and_earn_discount', '>', 0);
-                    });
-            })
-            ->whereHas('orderTransaction', function ($query) use ($search) {
-                return $query->where(['status' => 'disburse'])
-                    ->when($search, function ($q) use ($search) {
-                        return $q->Where('order_id', 'like', "%{$search}%")
-                            ->orWhere('transaction_id', 'like', "%{$search}%");
-                    });
-            });
-
-        return self::date_wise_common_filter($order_query, $date_type, $from, $to);
-    }
-
-    public function wallet_bonus(Request $request):ViewResponse
-    {
-        return view('admin-views.transaction.wallet-bonus');
-    }
-
 }

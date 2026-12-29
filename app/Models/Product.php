@@ -2,8 +2,16 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\KeepsFieldsForItsOwner;
+use App\Models\Scopes\SellerMarketProductScope;
+use App\Models\Scopes\StaffCountryProductScope;
+use App\Services\Catalog\ProductAsOthersReadIt;
+use App\Services\Privacy\ReaderOfTheAnswer;
+use App\Services\Storefront\StorefrontCatalog;
 use App\Traits\CacheManagerTrait;
+use App\Traits\FoundUnderTheNameItIsReadBy;
 use App\Traits\StorageTrait;
+use App\Utils\RequestArea;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -15,6 +23,7 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Modules\TaxModule\app\Models\Taxable;
+use App\Services\DigitalFileAddressService;
 
 /**
  * @property int $user_id
@@ -66,7 +75,7 @@ use Modules\TaxModule\app\Models\Taxable;
  */
 class Product extends Model
 {
-    use StorageTrait, CacheManagerTrait;
+    use StorageTrait, CacheManagerTrait, FoundUnderTheNameItIsReadBy, KeepsFieldsForItsOwner;
 
     protected $fillable = [
         'user_id',
@@ -123,6 +132,8 @@ class Product extends Model
         'digital_file_ready_storage_type',
         'is_shipping_cost_updated',
         'temp_shipping_cost',
+        'storefront_country',
+        'legal_entity_id',
     ];
 
     /**
@@ -181,6 +192,9 @@ class Product extends Model
         'digital_file_ready_storage_type' => 'string',
     ];
 
+    /** The owning country and the company that sells it are storefront rules, not part of what the apps read: no payload changes when the columns appear. */
+    protected $hidden = ['storefront_country', 'legal_entity_id'];
+
     protected $appends = ['scan_code', 'is_shop_temporary_close', 'thumbnail_full_url', 'preview_file_full_url', 'color_images_full_url', 'meta_image_full_url', 'images_full_url', 'digital_file_ready_full_url'];
 
     /**
@@ -193,6 +207,30 @@ class Product extends Model
     public function getScanCodeAttribute(): ?string
     {
         return $this->barcode ?: $this->code;
+    }
+
+    protected function isReadByItsOwner(ReaderOfTheAnswer $reader): bool
+    {
+        return ($this->attributes['added_by'] ?? null) === 'seller' && $reader->isTheShop(sellerId: $this->attributes['user_id'] ?? null);
+    }
+
+    protected function asOthersReadIt(array $attributes): array
+    {
+        return ProductAsOthersReadIt::product(product: $attributes);
+    }
+
+    public function providerMappings(): HasMany
+    {
+        return $this->hasMany(ProviderProductMapping::class, 'product_id');
+    }
+
+    /**
+     * Where this product is permitted to go (H1-03). A destination with no row here is one the product may NOT reach: the absence is the
+     * refusal, which is why nothing reads this relation to decide a domestic sale -- {@see \App\Services\Shipping\ProductDestinationPermission}.
+     */
+    public function destinationPermissions(): HasMany
+    {
+        return $this->hasMany(ProductDestinationPermission::class, 'product_id');
     }
 
     public function translations(): MorphMany
@@ -240,7 +278,18 @@ class Product extends Model
             ->where(['status' => 1])
             ->where(['request_status' => 1])
             ->SellerApproved()
-            ->whereIn('product_type', $productType);
+            ->whereIn('product_type', $productType)
+            ->inCurrentStorefront();
+    }
+
+    public function scopeInCurrentStorefront($query): void
+    {
+        StorefrontCatalog::restrict(query: $query);
+    }
+
+    public function scopeOfSeller($query, int|string $sellerId): void
+    {
+        $query->where(['added_by' => 'seller', 'user_id' => $sellerId]);
     }
 
     public function scopeSellerApproved($query): void
@@ -378,7 +427,7 @@ class Product extends Model
 
     public function tags(): BelongsToMany
     {
-        if (strpos(url()->current(), '/api')) {
+        if (RequestArea::isApi()) {
             return $this->belongsToMany(Tag::class)->limit(5);
         }
         return $this->belongsToMany(Tag::class);
@@ -411,23 +460,21 @@ class Product extends Model
 
     public function getNameAttribute($name): string|null
     {
-        $segment = request()->segment(1);
-        if ($segment === 'api') {
-            return $this->translations[0]->value ?? $name;
-        }
-        if (in_array($segment, ['admin', 'vendor', 'seller'], true)) {
+        if (RequestArea::isWebPanel()) {
             return $name;
         }
         return $this->translations[0]->value ?? $name;
     }
 
+    /** The name as whoever reads the panel calls it. In the panel `name` stays the one the forms write, whatever the language of the reader. */
+    public function nameForItsReader(): string
+    {
+        return (string) ($this->translations->where('locale', getDefaultLanguage())->firstWhere('key', 'name')?->value ?: $this->name);
+    }
+
     public function getDetailsAttribute($detail): string|null
     {
-        $segment = request()->segment(1);
-        if ($segment === 'api') {
-            return $this->translations[1]->value ?? $detail;
-        }
-        if (in_array($segment, ['admin', 'vendor', 'seller'], true)) {
+        if (RequestArea::isWebPanel()) {
             return $detail;
         }
         return $this->translations[1]->value ?? $detail;
@@ -454,7 +501,8 @@ class Product extends Model
     public function getDigitalFileReadyFullUrlAttribute(): array
     {
         $value = $this->digital_file_ready;
-        return $this->storageLink('product/digital-product', $value, $this->digital_file_ready_storage_type ?? 'public');
+        return app(DigitalFileAddressService::class)->privateAnswer(name: $value, kind: 'product', id: $this->id, storageType: $this->digital_file_ready_storage_type)
+            ?? $this->storageLink('product/digital-product', $value, $this->digital_file_ready_storage_type ?? 'public');
     }
 
     public function getColorImagesFullUrlAttribute(): array
@@ -498,16 +546,18 @@ class Product extends Model
             cacheRemoveByType(type: 'products');
         });
 
+        static::addGlobalScope(new StaffCountryProductScope());
+        static::addGlobalScope(new SellerMarketProductScope());
+
         static::addGlobalScope('translate', function (Builder $builder) {
             $builder->with(['translations' => function ($query) {
-                if (strpos(url()->current(), '/api')) {
+                if (RequestArea::isApi()) {
                     return $query->where('locale', App::getLocale());
                 } else {
                     return $query->where('locale', getDefaultLanguage());
                 }
             }, 'reviews' => function ($query) {
-                $segment = request()->segment(1);
-                $query->whereNull('delivery_man_id')->when(!in_array($segment, ['admin', 'vendor', 'seller'], true), function ($query) use ($segment) {
+                $query->whereNull('delivery_man_id')->when(!RequestArea::isPanel(), function ($query) {
                     return $query->active();
                 });
             }]);

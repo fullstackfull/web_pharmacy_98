@@ -5,6 +5,7 @@ namespace App\Http\Controllers\RestAPI\v1;
 use App\Contracts\Repositories\ProductRepositoryInterface;
 use App\Contracts\Repositories\RestockProductCustomerRepositoryInterface;
 use App\Contracts\Repositories\RestockProductRepositoryInterface;
+use App\Enums\SellerPushSubject;
 use App\Events\RequestProductRestockEvent;
 use App\Http\Controllers\Controller;
 use App\Models\Cart;
@@ -14,6 +15,8 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\ShippingType;
 use App\Services\Analytics\Analytics;
+use App\Services\Checkout\BundleDiscount;
+use App\Services\Notification\SellerPhones;
 use App\Services\RestockProductService;
 use App\Utils\CartManager;
 use App\Utils\CustomerManager;
@@ -36,6 +39,8 @@ class CartController extends Controller
         private readonly ProductRepositoryInterface                $productRepo,
         private readonly RestockProductRepositoryInterface         $restockProductRepo,
         private readonly RestockProductCustomerRepositoryInterface $restockProductCustomerRepo,
+        private readonly SellerPhones                              $sellerPhones,
+        private readonly BundleDiscount                            $bundleDiscount,
     )
     {
     }
@@ -136,6 +141,7 @@ class CartController extends Controller
                 unset($data['product']['variation']);
                 return $data;
             });
+            $this->bundleDiscount->addTo(lines: $cart);
         }
 
         // Analytics: the same funnel step the web cart page records, from the app's side of it.
@@ -238,10 +244,16 @@ class CartController extends Controller
 
     public function updateCheckedCartItems(Request $request): JsonResponse
     {
+        $user = Helpers::getCustomerInformation($request);
+        $ownRows = Cart::where([
+            'customer_id' => ($user == 'offline' ? $request->guest_id : $user->id),
+            'is_guest' => ($user == 'offline' ? 1 : '0'),
+        ])->whereIn('id', (array) $request['ids']);
+
         if ($request['action'] == 'unchecked') {
-            Cart::whereIn('id', $request['ids'])->update(['is_checked' => 0]);
+            $ownRows->update(['is_checked' => 0]);
         } elseif ($request['action'] == 'checked') {
-            Cart::whereIn('id', $request['ids'])->update(['is_checked' => 1]);
+            $ownRows->update(['is_checked' => 1]);
         }
         return response()->json(translate('Successfully_Update'), 200);
     }
@@ -283,7 +295,10 @@ class CartController extends Controller
             }
             $this->restockProductCustomerRepo->updateOrCreate(params: $restockData, value: $restockData);
             $this->restockProductRepo->updateByParams(params: ['id' => $restockRequest['id']], data: ['updated_at' => Carbon::now()]);
-            if ($product['added_by'] == 'seller' && $product?->seller?->cm_firebase_token) {
+            if ($product['added_by'] == 'seller' && $this->sellerPhones->areEachPersonsOwn()) {
+                // Who may be told, and in which language, is asked where the push is written; the queue is told which request it is about.
+                event(new RequestProductRestockEvent(key: 'message_from_customer', data: ['restock_product_id' => $restockRequest['id']]));
+            } elseif ($product['added_by'] == 'seller' && $this->sellerPhones->of(seller: $product?->seller, subject: SellerPushSubject::Restock) !== []) {
                 $this->sendRestockProductNotificationToAuthor($restockRequest);
             }
 
@@ -293,7 +308,7 @@ class CartController extends Controller
             ], 200);
         }
 
-        return response()->json(['message' => translate('Invalid_product')], 403);
+        return response()->json(['message' => translate('invalid_product')], 403);
     }
 
     public function sendRestockProductNotificationToAuthor(mixed $product): void
@@ -304,22 +319,23 @@ class CartController extends Controller
         ];
 
         $restockProductList = $this->restockProductRepo->getListWhere(filters: $filters, dataLimit: 'all')->groupBy('product_id');
+        $firebaseToken = ($this->sellerPhones->of(seller: $product?->seller, subject: SellerPushSubject::Restock)[0] ?? null)?->token;
         $data = [];
         if (count($restockProductList) == 1) {
             $firstProduct = $this->restockProductRepo->getListWhere(orderBy: ['updated_at' => 'desc'], filters: $filters, relations: ['product'], dataLimit: 5)->first();
             $count = $firstProduct?->restock_product_customers_count ?? 0;
             $data = [
                 'title' => $firstProduct?->product?->name ?? '',
-                'body' => $count < 100 ? translate('This_product_has') . ' ' . $count . ' ' . translate('restock_request') : translate('This_product_has') . ' 99+ ' . translate('restock_request'),
+                'body' => strtr(translate('this_product_is_awaited_by_:customers'), [':customers' => $count < 100 ? countOf(of: 'customer', count: $count) : '99+ ' . countedWord(of: 'customer', count: 99)]),
                 'image' => getStorageImages(path: $firstProduct?->product?->thumbnail_full_url ?? '', type: 'product'),
-                'firebase_token' => $product?->seller?->cm_firebase_token
+                'firebase_token' => $firebaseToken
             ];
         } elseif (count($restockProductList) > 1) {
             $data = [
                 'title' => translate('Restock_Request'),
-                'body' => (count($restockProductList) < 100 ? count($restockProductList) : '99 +') . ' ' . translate('more_products_have_restock_request'),
+                'body' => strtr(translate('customers_want_:products_back'), [':products' => count($restockProductList) < 100 ? countOf(of: 'product', count: count($restockProductList)) : '99+ ' . countedWord(of: 'product', count: 99)]),
                 'image' => dynamicAsset(path: 'public/assets/back-end/img/icons/restock-request-icon.svg'),
-                'firebase_token' => $product?->seller?->cm_firebase_token
+                'firebase_token' => $firebaseToken
             ];
         }
 
@@ -344,28 +360,7 @@ class CartController extends Controller
         $user = Helpers::getCustomerInformation($request);
         if ($user != 'offline') {
             if (isset($request['cart_guest_id']) && !is_null($request['cart_guest_id'])) {
-                $cartList = Cart::where(['is_guest' => 1, 'customer_id' => $request['cart_guest_id']])->get();
-                foreach ($cartList as $cart) {
-                    $databaseCart = Cart::where([
-                        'customer_id' => $user->id,
-                        'seller_id' => $cart['seller_id'],
-                        'seller_is' => $cart['seller_is']
-                    ])->first();
-
-                    Cart::where([
-                        'customer_id' => $user->id,
-                        'product_id' => $cart['product_id'],
-                        'variant' => $cart['variant'],
-                        'seller_id' => $cart['seller_id'],
-                        'seller_is' => $cart['seller_is']
-                    ])->delete();
-
-                    Cart::where(['id' => $cart['id']])->update([
-                        'cart_group_id' => isset($databaseCart) ? $databaseCart['cart_group_id'] : str_replace('guest', $user['id'], $cart['cart_group_id']),
-                        'customer_id' => $user['id'],
-                        'is_guest' => 0,
-                    ]);
-                }
+                CartManager::moveGuestCartToCustomer(guestId: $request['cart_guest_id'], customerId: $user->id);
             }
             return response()->json(['message' => translate('Cart_update_successfully')], 200);
         }
