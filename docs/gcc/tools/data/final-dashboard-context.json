@@ -1,0 +1,63 @@
+{
+    "as_of": "2026-12-24",
+    "read_at": "2026-12-24T21:50Z",
+    "repositories": [
+        {
+            "name": "fullstackfull/lavkoo",
+            "role": "backend, admin, website, the planning documents",
+            "main": "13699359",
+            "main_merged": "the thirty pull requests 233 to 262, merged on the owner's word of 2026-12-24",
+            "working_branch": "claude/r29-owner-closure",
+            "working_head": "the head of the closing pull request",
+            "open_pull_requests": "the closing one, and none once it is in `main`",
+            "ci": "The run of `main` at `13699359` is green: 70 jobs passed and 9 were skipped by their own condition (51609508166). The closing pull request, [263](https://github.com/fullstackfull/lavkoo/pull/263), carries what the owner decided on 2026-12-24; every test of its run is green on all three engines (51656321208, head `bd4e4ce4`), and the two jobs that are red there speak of a deployment and test nothing. What was corrected after that head, the books of an edited order first of all, is read by the run of its last head."
+        },
+        {
+            "name": "fullstackfull/lavkooapp",
+            "role": "customer Flutter app",
+            "main": "886253ad",
+            "main_merged": "pull request 36, merged on the owner's word of 2026-12-24",
+            "working_branch": "claude/adoring-davinci-xtmecg",
+            "working_head": "the head of the closing pull request",
+            "open_pull_requests": "the closing one, and none once it is in `main`",
+            "ci": "The run of `main` at `886253ad` is green (51609769133), and so is that of the closing pull request, [37](https://github.com/fullstackfull/lavkooapp/pull/37) (51656326528). The app was also walked from its start to a paid order on an emulated Android phone, against a served world."
+        },
+        {
+            "name": "fullstackfull/lavkooappseller",
+            "role": "seller Flutter app, and GCC-20 super admin",
+            "main": "3432d5d1",
+            "main_merged": "pull request 30, merged on the owner's word of 2026-12-24",
+            "working_branch": "claude/adoring-davinci-xtmecg",
+            "working_head": "the head of the closing pull request",
+            "open_pull_requests": "the closing one, and none once it is in `main`",
+            "ci": "The run of `main` at `3432d5d1` is green (51609802087), and so is that of the closing pull request, [31](https://github.com/fullstackfull/lavkooappseller/pull/31) (51656329379). The app was also walked from its login to a sale at the till on an emulated Android phone, against a served world."
+        }
+    ],
+    "next_actions": [
+        "The three closing pull requests go into `main` as soon as their last run holds no failed test, on the owner's word of 2026-12-24 ([`DECISIONS.md`](DECISIONS.md)). Whoever reads this page on `main` finds them there: it reached `main` with them. A merge into `main` deploys nothing.",
+        "Then the launch, which is the owner's to begin: the acts of section 7, in the order of [`GO_NO_GO_TODAY.md`](GO_NO_GO_TODAY.md)."
+    ],
+    "owner_decisions_settled": [
+        "Each legal company numbers its own invoices, beside the number of the order; the invoices of the past are not renumbered (decision 1).",
+        "A customer may pay later through Tabby or Tamara, for each country and each company by itself; the amount, the currency and the confirmation are checked before the order, and nothing is captured, cancelled or refunded twice (decisions 2 to 4).",
+        "A payment is taken in the customer's currency or in the market's, never by a conversion to the dollar (decision 5).",
+        "The legal pages of today are version 1, each country has versions of its own, and no legal approval is claimed (decision 6).",
+        "Each country sets how long each kind of record is kept, and nothing is removed by itself for now (decision 7).",
+        "The platform administrator has levels 1 and 2, and level 3 stays shut (decision 8).",
+        "No branch protection and no change of the settings or the privacy of a repository for now (decision 11).",
+        "No key and no credential is changed for now, and the risks this leaves are written down as open (decisions 12 and 13).",
+        "The six countries are equal. Saudi Arabia is the first default market and not a compulsory main one: the panel moves it to any country that is ready to sell, and no record changes owner.",
+        "The merges, the approvals and the old audit branch are on record (decisions 9, 10, 14 and 15)."
+    ],
+    "acts_outside_the_code": [
+        "**Contracts and accounts:** each company's agreement with Tabby and Tamara and with the gateway of its country, the test accounts, and one real trial payment, capture and refund through each before a customer sees it.",
+        "**Reviews by people:** a lawyer of each country for the legal pages and the invoice, an accountant for the taxes and the settlements, a native reader of Arabic, and a security reviewer who is given the restricted annex.",
+        "**Servers:** a staging server; a copy of the live database's structure without its data; the read-only checks of `SERVER_PREFLIGHT.md`; the migrations; and the two key files to be removed by hand from a server that still has them.",
+        "**The live shop:** recording version 1 of the Saudi legal pages, giving each account its identity, naming each employee's countries, and switching on, one at a time, what ships off.",
+        "**The apps:** signed builds, the stores, the minimum version the seller app is asked for, and a walk on real phones.",
+        "**Opening a country**, which the owner does in the panel when that country is ready to sell."
+    ],
+    "owner_decisions_pending": [
+        "Whether the lines of the three `CLAUDE.md` files that still say \"discovery only\" are corrected (`m:1389`). A session does not change its own instructions; the change is ready."
+    ]
+}
