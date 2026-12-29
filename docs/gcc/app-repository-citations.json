@@ -227,7 +227,7 @@
                 "android/app/build.gradle.kts": 83,
                 "android/app/google-services.json": 48,
                 "android/app/src/main/AndroidManifest.xml": 102,
-                "android/app/src/main/kotlin/com/auracosmeticsmanager/seller/MainActivity.kt": 7,
+                "android/app/src/main/kotlin/com/lavkoocosmeticsmanager/seller/MainActivity.kt": 7,
                 "firebase.json": 1,
                 "ios/Runner.xcodeproj/project.pbxproj": 664,
                 "ios/Runner/GoogleService-Info.plist": 36,

@@ -175,7 +175,7 @@ class ThePicturesOfAThemeAreManagedTest extends TestCase
         $shelf = ReadyPictures::shelf(words: '', inArabic: true);
 
         $this->assertCount(array_sum(array_map(static fn (array $scene): int => count($scene['cuts']), ReadyPictures::scenes())), $shelf);
-        $this->assertSame(['ready:fragrance-desktop', 'ready:fragrance-phone', 'ready:fragrance-app', 'ready:fragrance-square'], array_slice(array_column(ReadyPictures::shelf(words: 'perfume bottles on deep', inArabic: false), 'id'), 0, 4));
+        $this->assertSame(['ready:fragrance-desktop', 'ready:fragrance-phone', 'ready:fragrance-app', 'ready:fragrance-square'], array_slice(array_column(ReadyPictures::shelf(words: 'perfume bottles on dark', inArabic: false), 'id'), 0, 4));
         foreach (['ready:nothing-desktop', 'ready:silk-square', '../silk-desktop', 'ready:silk-desktop/../../.env', 7, null] as $id) {
             $this->assertNull(ReadyPictures::find(id: $id, inArabic: false));
         }
@@ -192,7 +192,7 @@ class ThePicturesOfAThemeAreManagedTest extends TestCase
         $copied = app(ThemeMedia::class)->adopt(theme: $this->theme, id: 'ready:skincare-desktop', inArabic: false, adminId: 1);
 
         $this->assertNull($copied['error']);
-        $this->assertSame('Skin care bottles on a stone base among green leaves', $copied['asset']->label);
+        $this->assertSame('Skin care bottles on a stone base among leaves', $copied['asset']->label);
         $this->assertStringEndsWith('-1920x720.webp', $copied['asset']->path);
         $this->assertTrue(Storage::disk('public')->exists($copied['asset']->path));
         $this->assertNull(app(ThemeMedia::class)->crop(asset: $copied['asset'], part: ['left' => 0, 'top' => 0, 'width' => 500, 'height' => 500], adminId: 1)['error']);

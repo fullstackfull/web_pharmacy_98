@@ -188,13 +188,13 @@
 |---|---|---|
 | اسم حزمة Dart | `syriacosmeticsmanger` (يرد في 4,504 سطراً ضمن 629 ملفاً (بحث في ملفات Dart خارج `build/`)، أغلبها أسطر `import`) | `lavkooappseller:pubspec.yaml:1` |
 | الإصدار | `3.1.6+49` | `lavkooappseller:pubspec.yaml:8` |
-| Android `namespace` و`applicationId` | `com.auracosmeticsmanager.app` | `lavkooappseller:android/app/build.gradle.kts:23` و`:39` |
-| حزمة `MainActivity` | `com.auracosmeticsmanager.app` (والمجلد على القرص `…/auracosmeticsmanager/seller/`) | `lavkooappseller:android/app/src/main/kotlin/com/auracosmeticsmanager/seller/MainActivity.kt:1` |
-| iOS bundle id | `com.auracosmeticsmanager.app` | `lavkooappseller:ios/Runner.xcodeproj/project.pbxproj:443` |
+| Android `namespace` و`applicationId` | `com.lavkoocosmeticsmanager.app` | `lavkooappseller:android/app/build.gradle.kts:23` و`:39` |
+| حزمة `MainActivity` | `com.lavkoocosmeticsmanager.app` (والمجلد على القرص `…/lavkoocosmeticsmanager/seller/`) | `lavkooappseller:android/app/src/main/kotlin/com/lavkoocosmeticsmanager/seller/MainActivity.kt:1` |
+| iOS bundle id | `com.lavkoocosmeticsmanager.app` | `lavkooappseller:ios/Runner.xcodeproj/project.pbxproj:443` |
 | الاسم الظاهر | `Seller Center LV` | `lavkooappseller:android/app/src/main/AndroidManifest.xml:36` ، `lavkooappseller:ios/Runner/Info.plist:9-10` ، `lavkooappseller:lib/utill/app_constants.dart:6` |
 | اسم الشركة في الواجهة | `Lavkoo` | `lavkooappseller:lib/utill/app_constants.dart:7` |
 | مخطَّط الرابط | `lavkooseller` | `lavkooappseller:android/app/src/main/AndroidManifest.xml:92` |
-| Firebase (Android) | project id `lavkoo-380f1`، وملف `google-services.json` يضم عميلين: `com.lavkoo.app` و`com.auracosmeticsmanager.app` | `lavkooappseller:android/app/google-services.json:3-5` ، `:12` ، `:31` |
+| Firebase (Android) | project id `lavkoo-380f1`، وملف `google-services.json` يضم عميلين: `com.lavkoo.app` و`com.lavkoocosmeticsmanager.app` | `lavkooappseller:android/app/google-services.json:3-5` ، `:12` ، `:31` |
 | Firebase (Dart options) | `projectId: lavkoo-380f1` للمنصتين، لكن `messagingSenderId`/`appId` لمنصة iOS برقم مشروع مختلف عن Android | `lavkooappseller:lib/firebase_options.dart:52-68` |
 | Firebase (iOS plist) | `PROJECT_ID = lavkoo-380f1` مع `GCM_SENDER_ID` برقم المشروع الآخر | `lavkooappseller:ios/Runner/GoogleService-Info.plist:13-20` |
 | `firebase.json` (FlutterFire) | `projectId: ksa-cosmetics` | `lavkooappseller:firebase.json:1` |

@@ -189,7 +189,7 @@
 | الاسم الظاهر | `Ksa Cosmetics` (`ksaapp98:lib/utill/app_constants.dart:7`) | `LAVKOO` (`lavkooapp:lib/utill/app_constants.dart:7`)، `baseUrl` = `https://lavkoo.com` (`:39`) | تغيّر |
 | Android `applicationId` | `com.ksacosmetics.app` (`ksaapp98:android/app/build.gradle.kts:19`) | `com.lavkoo.app` (`lavkooapp:android/app/build.gradle.kts:31`) | تغيّر |
 | iOS bundle | `com.ksacosmetics.app` | `PRODUCT_BUNDLE_IDENTIFIER = com.ksacosmetics.app` (`lavkooapp:ios/Runner.xcodeproj/project.pbxproj:414`) | **تعارض داخلي**: إعداد Firebase لـ iOS يعلن `com.lavkoo.app` (`lavkooapp:ios/Runner/GoogleService-Info.plist:9-10`) |
-| استعلام حزمة البائع | `com.ksa.seller` (`ksaapp98:android/app/src/main/AndroidManifest.xml:37`) | `com.lavkoo.seller` (`lavkooapp:android/app/src/main/AndroidManifest.xml:44`) | **لا يطابق** `applicationId` التطبيق الفعلي للبائع `com.auracosmeticsmanager.app` (`lavkooappseller:android/app/build.gradle.kts:39`) |
+| استعلام حزمة البائع | `com.ksa.seller` (`ksaapp98:android/app/src/main/AndroidManifest.xml:37`) | `com.lavkoo.seller` (`lavkooapp:android/app/src/main/AndroidManifest.xml:44`) | **لا يطابق** `applicationId` التطبيق الفعلي للبائع `com.lavkoocosmeticsmanager.app` (`lavkooappseller:android/app/build.gradle.kts:39`) |
 | مفتاح خرائط Google في الـ manifest | قيمة فعلية (`<REDACTED>`) | قيمة نائبة لم تُستبدل (`lavkooapp:android/app/src/main/AndroidManifest.xml:76-77`) | تعارض في الإعداد |
 | نطاق الروابط العميقة | `pharmacyksa.com` | `lavkoo.com` (`lavkooapp:android/app/src/main/AndroidManifest.xml:131`) | تغيّر |
 | Firebase | مشروع قديم | مشروع جديد (`google-services.json`، `GoogleService-Info.plist`، `firebase_options.dart`) | تغيّر (انظر GIT-R13) |
@@ -206,7 +206,7 @@
 
 - الشجرة عند `8ea0092`: 1,151 ملفاً (`VERIFIED`).
 - لا أصل مشترك مع `ksaapp98` ولا مع `lavkooapp` (`VERIFIED` لـ`lavkooapp`، و[E21 §2.1](./evidence/E21-git-lineage-legacy-prs.md) لبقية الأصول). لا مستودع قديم متاح لتطبيق البائع.
-- الهوية مختلطة: Android `com.auracosmeticsmanager.app` (`lavkooappseller:android/app/build.gradle.kts:39`)؛ وقبل `e56a533` كانت iOS `com.ksa.seller` (E21 §2.10)، وبعده صارت `com.auracosmeticsmanager.app` (`lavkooappseller:ios/Runner.xcodeproj/project.pbxproj:443`).
+- الهوية مختلطة: Android `com.lavkoocosmeticsmanager.app` (`lavkooappseller:android/app/build.gradle.kts:39`)؛ وقبل `e56a533` كانت iOS `com.ksa.seller` (E21 §2.10)، وبعده صارت `com.lavkoocosmeticsmanager.app` (`lavkooappseller:ios/Runner.xcodeproj/project.pbxproj:443`).
 - وثائق التطبيق متقادمة: `lavkooappseller:MIGRATION.md:48` و`:50` تذكر `com.kuwaitcosmetics.seller` وهو غير موجود في الكود؛ `lavkooappseller:README.md:3-4` يصفه بأنه «customised fork of the Sixvalley seller app».
 - `lavkooapp` يستعلم عن حزمة البائع `com.lavkoo.seller` (انظر §7)، وهي غير الحزمة الفعلية للبائع.
 - الاستنتاج: الكود مرّ بهويات متعاقبة (قالب Sixvalley، ثم Syria، ثم «Siller Center»، ثم Kuwait، ثم KSA، ثم Lavkoo). لا يمكن القول أيّ إصلاحات ضاعت أو أُضيفت عند النقل: `UNKNOWN`.

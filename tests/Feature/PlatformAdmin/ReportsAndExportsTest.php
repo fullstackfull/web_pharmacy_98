@@ -3,6 +3,7 @@
 namespace Tests\Feature\PlatformAdmin;
 
 use App\Models\PlatformAdminGrant;
+use App\Services\Theme\AuraIdentity;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
@@ -165,7 +166,7 @@ class ReportsAndExportsTest extends PlatformAdminTestCase
 
         $response->assertOk();
         $csv = $response->streamedContent();
-        $this->assertStringContainsString('# AURA platform export', $csv);
+        $this->assertStringContainsString('# ' . AuraIdentity::NAME . ' platform export', $csv);
         $this->assertStringContainsString('# operator: ' . $admin['id'] . ' ' . $admin['name'], $csv);
         $this->assertStringContainsString('# market: SA', $csv);
         $this->assertStringContainsString('# window: 2026-10-19 to 2026-11-17', $csv);
