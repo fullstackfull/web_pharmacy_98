@@ -1,1504 +1,10 @@
 {
     "allow": [
         {
-            "rule": "saudi-mobile-number",
-            "path": "app/Services/Fulfillment/Support/SaudiPhone.php",
-            "line": 61,
-            "reason": "A made-up example in a comment of the customer password reset pull request, in one commit; the next commit rewords the comment without the digits. It shows the zero some people keep after a country code and is not anyone's number."
-        },
-        {
-            "rule": "jwt",
-            "path": "tests/Unit/Fulfillment/ResponseShapeTest.php",
-            "line": 105,
-            "reason": "A made-up token in a test of the redactor, in an early commit of pull request #1; a later commit of the same pull request builds it at run time instead. It was never a real credential."
-        },
-        {
-            "rule": "url-credentials",
-            "path": "tests/Unit/Fulfillment/SecretRedactorTest.php",
-            "line": 28,
-            "reason": "A made-up fixture in a test of the credential redactor (the text it must remove), in an early commit of pull request #1; the next commit of the same pull request builds it at run time instead, so no source line looks like a credential. It was never a real credential."
-        },
-        {
-            "rule": "private-key",
-            "path": "tests/Unit/Fulfillment/SecretRedactorTest.php",
-            "line": 29,
-            "reason": "A made-up fixture in a test of the credential redactor (the text it must remove), in an early commit of pull request #1; the next commit of the same pull request builds it at run time instead, so no source line looks like a credential. It was never a real credential."
-        },
-        {
-            "rule": "private-key",
-            "path": "tests/Unit/Fulfillment/SecretRedactorTest.php",
-            "line": 30,
-            "reason": "A made-up fixture in a test of the credential redactor (the text it must remove), in an early commit of pull request #1; the next commit of the same pull request builds it at run time instead, so no source line looks like a credential. It was never a real credential."
-        },
-        {
-            "rule": "private-key",
-            "path": "tests/Unit/Fulfillment/SecretRedactorTest.php",
-            "line": 77,
-            "reason": "A made-up fixture in a test of the credential redactor (the text it must remove), in an early commit of pull request #1; the next commit of the same pull request builds it at run time instead, so no source line looks like a credential. It was never a real credential."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "app/Services/Fulfillment/Support/PiiRedactor.php",
-            "line": 205,
-            "reason": "A made-up example number in a comment or document of pull request #1, in an early commit; the next commit of the same pull request rewords it without the digits. It is not anyone's number."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/integrations/security-findings.md",
-            "line": 232,
-            "reason": "A made-up example number in a comment or document of pull request #1, in an early commit; the next commit of the same pull request rewords it without the digits. It is not anyone's number."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "app/Enums/MyFatoorah/GatewayStatus.php",
-            "line": 32,
-            "reason": "An English sentence for the admin panel ('No API key saved for the selected mode.') in an early commit of the MyFatoorah pull request. The scanner matched the shape -- an enum case named for a credential paired with mixed-case quoted text -- which is the right instinct on a payment class. A later commit of the same pull request returns a lowercase translation key instead, so no source line looks like a credential and the panel reads in Arabic too. It was never a credential."
-        },
-        {
-            "rule": "email-address",
-            "path": "docs/integrations/myfatoorah.md",
-            "line": 83,
-            "reason": "MyFatoorah's own technical-support mailbox, written into the sandbox setup steps in an early commit of the MyFatoorah pull request. A vendor's published support address, not anyone's personal data -- but the documentation exemption covers credential literals and not addresses, correctly, since a document leaks one as readily as code does. The next commit of the same pull request points at their contact page instead, so no line carries an address."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "app/Enums/MyFatoorah/GatewayStatus.php",
-            "line": 33,
-            "reason": "An English sentence for the admin panel ('No webhook secret key saved.') in an early commit of the MyFatoorah pull request. The scanner matched the shape -- an enum case named for a credential paired with mixed-case quoted text -- which is the right instinct on a payment class. A later commit of the same pull request returns a lowercase translation key instead, so no source line looks like a credential and the panel reads in Arabic too. It was never a credential."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "app/Services/SalesChannels/Noon/NoonOperations.php",
-            "line": 95,
-            "reason": "A URL PATH, not a credential, in an early commit of the noon pull request: a registry key for noon's OAuth create operation whose value was the constant request path for it under the identity service. The scanner matched the shape -- a key naming an authorisation step beside a quoted string -- which is the right instinct in a file full of API wiring. The value was a fixed path with no secret in it, so nothing was real and nothing needed rotating. A later commit of the same pull request REMOVES the line outright, for an unrelated and stronger reason: noon's OAuth reference page was never read, so the path was guessed from the pattern of its neighbours, and this repository does not register a path it has not read. NoonOperations::documentedButUnread() now names the operation as a gap instead. This reason deliberately describes the line rather than reproducing it: an earlier wording pasted the key and value in, and the allow file itself then tripped the same rule."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "app/Services/SalesChannels/Noon/NoonOperations.php",
-            "line": 96,
-            "reason": "The same as the line above, for noon's OAuth exchange operation: a registry key whose value was the constant request path for it under the identity service, in an early commit of the noon pull request. Never a credential, and removed by a later commit of the same pull request because noon's OAuth page was never read and a plausible path is still a wrong one."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "scripts/ci/leak-guard-allow.json",
-            "line": 67,
-            "reason": "A sentence of English prose in this very file, in an early commit of the noon pull request. I was writing the reason for the two noon OAuth entries above and pasted the offending lines in verbatim instead of describing them, so the allow file itself then matched the same rule -- a key naming an authorisation step beside a quoted path. The guard was right both times. A later commit of the same pull request rewords both reasons to describe the lines rather than reproduce them, so no current line matches; this entry covers the wording that is still in the history, because the branch is not rewritten over a false alarm. No credential was involved at any point: the values were constant request paths."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "scripts/ci/leak-guard-allow.json",
-            "line": 73,
-            "reason": "A sentence of English prose in this very file, in an early commit of the noon pull request. I was writing the reason for the two noon OAuth entries above and pasted the offending lines in verbatim instead of describing them, so the allow file itself then matched the same rule -- a key naming an authorisation step beside a quoted path. The guard was right both times. A later commit of the same pull request rewords both reasons to describe the lines rather than reproduce them, so no current line matches; this entry covers the wording that is still in the history, because the branch is not rewritten over a false alarm. No credential was involved at any point: the values were constant request paths."
-        },
-        {
-            "rule": "api-token",
-            "path": "app/Services/Fulfillment/Support/SecretRedactor.php",
-            "line": 79,
-            "reason": "A made-up AWS key id spelled out in a CODE COMMENT, in commit d958ac8 of the Amazon feed branch: the commit that taught this redactor to mask that shape, and the comment explained the shape by giving one. The next commit (8db9a92) says 'an id beginning AKIA' instead, so no source line looks like a credential. It was never a real credential -- it is AWS's own documentation example."
-        },
-        {
-            "rule": "api-token",
-            "path": "tests/Feature/SalesChannels/SecretRedactorCoversEveryStoredSecretTest.php",
-            "line": 82,
-            "reason": "A made-up AWS key id in a presigned-URL fixture for the test of this redactor (the text it must remove), in commit d958ac8; the next commit (8db9a92) assembles every part of that URL at run time instead, so no source line looks like a credential. It was never a real credential."
-        },
-        {
-            "rule": "api-token",
-            "path": "tests/Feature/SalesChannels/SecretRedactorCoversEveryStoredSecretTest.php",
-            "line": 89,
-            "reason": "The same made-up AWS key id, in the assertion that it was removed, in commit d958ac8; the next commit (8db9a92) asserts against the run-time value instead. It was never a real credential."
-        },
-        {
-            "rule": "api-token",
-            "path": "tests/Feature/SalesChannels/SecretRedactorCoversEveryStoredSecretTest.php",
-            "line": 102,
-            "reason": "Two made-up AWS key ids, one per prefix AWS documents (AKIA and ASIA), in the test that the shape is masked whatever the field is called, in commit d958ac8; the next commit (8db9a92) builds both at run time. Neither was ever a real credential."
-        },
-        {
-            "rule": "api-token",
-            "path": "tests/Feature/Security/FirebaseServiceWorkerTest.php",
-            "line": 27,
-            "reason": "The sample web key that the Firebase documentation publishes, as the fixture of the service worker test, in commit d9215e2c of pull request #63; the tip of the same pull request builds a made-up value at run time instead. It was never a credential of this shop."
-        },
-        {
-            "rule": "email-address",
-            "path": "app/Contracts/Repositories/AppendOnlyRepositoryInterface.php",
-            "line": 43,
-            "reason": "Two placeholder addresses in a documentation example of the filters array, carried verbatim into a new file when RepositoryInterface was split, in commit 9bc6a5ad. The same line sits at RepositoryInterface.php:37 on main and at OrderRepositoryInterface.php:13 on this branch, both untouched and both older than this guard, so the guard is reading a move as an addition. The next commit (e7b71e6b) writes the example without any address at all. Neither was ever anyone's address."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/gcc/C-15-THREE-DECIMAL-MONEY.md",
-            "line": 131,
-            "reason": "A made-up Saudi mobile number in a documentation line describing what the Torod adapter sends for a Saudi order: the international form of the number the test fixtures have always used. The next commit rewrites the line without the digits. It is a fixture, not anyone's number, and nothing to rotate."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/gcc/tracker/axis-c-inventory-and-fulfillment.md",
-            "line": 343,
-            "reason": "A made-up Saudi mobile number in a documentation line describing what the Torod adapter sends for a Saudi order: the international form of the number the test fixtures have always used. The next commit rewrites the line without the digits. It is a fixture, not anyone's number, and nothing to rotate."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "scripts/ci/leak-guard-allow.json",
-            "line": 133,
-            "reason": "This file's own line. The entry recorded above quoted the fixture number inside the sentence explaining it, so the guard -- which reads every line a commit adds, this file included -- reported the explanation as the thing it was explaining. The sentence no longer quotes it, but the commit that added it is in the history, so it is recorded here rather than rewritten. A fixture, not anyone's number, and nothing to rotate."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "scripts/ci/leak-guard-allow.json",
-            "line": 139,
-            "reason": "This file's own line. The entry recorded above quoted the fixture number inside the sentence explaining it, so the guard -- which reads every line a commit adds, this file included -- reported the explanation as the thing it was explaining. The sentence no longer quotes it, but the commit that added it is in the history, so it is recorded here rather than rewritten. A fixture, not anyone's number, and nothing to rotate."
-        },
-        {
-            "rule": "private-key",
-            "path": "tests/Feature/SalesChannels/AdminNoonAccountTest.php",
-            "line": 42,
-            "reason": "The noon form fixture's private_key value is a PEM header and footer with nothing whatever between them: the rule matches the delimiter lines, which is what the form's validation needs to see, and there is no key material on the line to match. Allowed by the owner on 2026-11-26 after the finding was reproduced and read. Rewriting the line would not clear it, because the guard scans what the branch ADDS against origin/main, so a rewrite only turns a current-tree finding into a history one. Re-addressed from line 41 to 42 when track H+A+C added seven lines above it in the same file (merge 1b23e084): an entry is matched on rule, path AND line, so the line is the address of the finding and not part of the decision. Line 41 is deliberately NOT left allowed as well -- it no longer holds a PEM literal, and a stale entry would allow a real secret that landed there later."
-        },
-        {
-            "rule": "api-token",
-            "path": "scripts/ci/leak-guard.php",
-            "line": 312,
-            "reason": "A comment of this guard's own source, in commit b7e5f1809f, which explained why interpolation is STRIPPED rather than excused by naming the shape it would otherwise excuse. The comment has since been reworded and the current tree is clean, so this entry covers the history alone. Allowed by the owner on 2026-11-26. It is the third time in this repository that explaining a rule tripped it -- the convention the guard's own test file states is that a secret used in these files is assembled at run time from pieces, and a comment should describe a shape rather than spell one."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/gcc/tracker/axis-m-security-tests-and-deployment.md",
-            "line": 562,
-            "reason": "M2-04 test-plan line: it illustrates \"each market's own national format\" and carried one fabricated sample number per market, two of them Saudi-mobile-shaped. The samples are a data provider's, not anybody's number -- the Kuwaiti and Qatari siblings are plainly sequential -- so nothing was rotated. All six are now FORMAT MASKS (SA 0XXXXXXXXX) in the current tree, which says what the sentence means without a number in it; this entry covers only the string left inside the earlier commit b259ccd5^ of this same change, which cannot be removed without rewriting published history. Owner-approved 2026-11-30. Narrowed to this one rule, this one file and this one line."
-        },
-        {
-            "rule": "api-token",
-            "path": "docs/gcc/MERGE-TO-MAIN-GATE.md",
-            "line": 672,
-            "reason": "A payment-key SHAPE quoted in a Markdown report, in commit 1a9751e4 of the round-15 branch (6c80fffa on gcc/r15-on-main): the line records that three test fixtures whose example secret was shaped like a live key were replaced by 'the-stored-credential', and it reproduced one of those shapes while saying so. The guard was right to stop it, and the next commit of the same branch rewrites the line with no shape in it, so no current line of this document carries one. The text was a documentation-example fragment of a fixture this repository had already replaced: it authenticates nothing and was never a credential of this platform or of any account, so nothing was rotated. Narrowed to this one rule, this one document and this one line: the same shape at line 673 of this same document, and at either line of any other file, is still caught, measured in a throwaway repository and written down in the document itself under 'The leak guard's one finding on run 944'. Entered under the owner's standing instruction of 2026-12-07, which permits the documented exception with a precise, narrow reason once a finding is shown to be a false alarm and the guard is shown still to catch the real cases; no rule was relaxed and the guard was not switched off."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/gcc/EXECUTION_STATE.md",
-            "line": 8374,
-            "reason": "A sentence of the sixty-ninth pass entry quoted the telephone number of a POS test fixture while naming the one display change of that pass, in commit 9fc22cf8; the next commit says the shape ('the name followed by their telephone number in brackets') without the digits. The same value lives in tests/Feature/Pos/AFreshTillSessionShowsAWalkInCustomerTest.php, where FIXTURES exempts it by design. It is not anyone's number: there is no subscriber, no account and nothing to rotate."
-        },
-        {
-            "rule": "binary-not-scanned",
-            "path": "graphify-out/graph.json.gz",
-            "line": 0,
-            "reason": "Commit 5b2b4cc1 committed graphify's map of this repository as one 6.7 MB archive. The guard expands a .gz and subjects it to every content rule, but refuses one that expands past 8 MB, and this one expands to 123 MB, so it was reported as a file nobody read -- correctly. The next commit deletes it, and the map is now rebuilt from the tree by each session instead of committed, so nothing will be written at this path again. This entry excuses only the blob already in the history of a branch that may not be rewritten; it excuses no content the guard can read."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "graphify-out/.graphify_labels.json.sig",
-            "line": 1,
-            "reason": "graphify's label-signature cache, committed in 5b2b4cc1 and kept because it saves paying an LLM to name the 3,169 communities again: sixteen-character hexadecimal hashes of community contents, one per line of a single-line file. One of them opens with a zero, a five and eight more digits, which reads as a Saudi mobile number. It is a hash of this repository's own code structure and is nobody's telephone number; the digits are not repeated here, because quoting them trips this very rule. A rebuild rewrites the hashes, so the entry is for the file's one line rather than for a text."
-        },
-        {
-            "rule": "email-address",
-            "path": "resources/views/admin-views/order/order-details.blade.php",
-            "line": 795,
-            "reason": "The address of the platform's own placeholder account for a till customer who gave no name, which the page compares with so that it offers no message to nobody. The same comparison stands in this file on main and in app/Repositories/CustomerRepository.php; the redesign moved the line. It is no person's address."
-        },
-        {
-            "rule": "email-address",
-            "path": "resources/views/vendor-views/order/order-details.blade.php",
-            "line": 788,
-            "reason": "The address of the platform's own placeholder account for a till customer who gave no name, which the page compares with so that it offers no message to nobody. The same comparison stands in this file on main and in app/Repositories/CustomerRepository.php; the redesign moved the line. It is no person's address."
-        },
-        {
-            "rule": "email-address",
-            "path": "resources/views/admin-views/auth/login.blade.php",
-            "line": 17,
-            "reason": "The word shown in an empty e-mail field of the way into a panel, moved from the page it stood on before (it is on main in the page of signing in of a seller); a later commit of the same pull request writes an example.com address instead. It is nobody's address."
-        },
-        {
-            "rule": "email-address",
-            "path": "resources/views/vendor-views/auth/login.blade.php",
-            "line": 12,
-            "reason": "The word shown in an empty e-mail field of the way into a panel, moved from the page it stood on before (it is on main in the page of signing in of a seller); a later commit of the same pull request writes an example.com address instead. It is nobody's address."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e2-account.jsonl",
-            "line": 11,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-account.jsonl",
-            "line": 38,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-account.jsonl",
-            "line": 65,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-account.jsonl",
-            "line": 92,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-account.jsonl",
-            "line": 173,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-account.jsonl",
-            "line": 200,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e2-doors.jsonl",
-            "line": 12,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-doors.jsonl",
-            "line": 24,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-doors.jsonl",
-            "line": 36,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-doors.jsonl",
-            "line": 48,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-doors.jsonl",
-            "line": 60,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-doors.jsonl",
-            "line": 72,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e2-purchase.jsonl",
-            "line": 29,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e2-purchase.jsonl",
-            "line": 31,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e2-purchase.jsonl",
-            "line": 34,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-purchase.jsonl",
-            "line": 97,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-purchase.jsonl",
-            "line": 99,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-purchase.jsonl",
-            "line": 102,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-purchase.jsonl",
-            "line": 453,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-purchase.jsonl",
-            "line": 455,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-purchase.jsonl",
-            "line": 458,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e3-platform-phone.jsonl",
-            "line": 14,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e3-platform-phone.jsonl",
-            "line": 28,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e3-platform-phone.jsonl",
-            "line": 42,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e3-platform-phone.jsonl",
-            "line": 56,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e3-platform-phone.jsonl",
-            "line": 70,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e3-platform-phone.jsonl",
-            "line": 84,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e3-platform-phone.jsonl",
-            "line": 98,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e3-platform-phone.jsonl",
-            "line": 112,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 21,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 54,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 87,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 97,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 120,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 130,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 153,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 186,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 280,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 313,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 379,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 389,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 412,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 445,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 478,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 539,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 549,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 572,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 582,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 645,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-seller-app.jsonl",
-            "line": 646,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e3-shop-panel.jsonl",
-            "line": 8,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-shop-panel.jsonl",
-            "line": 21,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-shop-panel.jsonl",
-            "line": 34,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-shop-panel.jsonl",
-            "line": 47,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-shop-panel.jsonl",
-            "line": 60,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-shop-panel.jsonl",
-            "line": 73,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e3-shop-panel.jsonl",
-            "line": 86,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-shop-panel.jsonl",
-            "line": 99,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-shop-panel.jsonl",
-            "line": 112,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-shop-panel.jsonl",
-            "line": 139,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e3-shop-panel.jsonl",
-            "line": 142,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e3-shop-panel.jsonl",
-            "line": 143,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "tests/Browser/validation/e3-platform-phone.js",
-            "line": 150,
-            "reason": "The password that is refused on purpose, in the test world that lives on one machine: 'not the password'."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "tests/Browser/validation/security-requests.js",
-            "line": 20,
-            "reason": "A telephone of the customer 'a b' the script makes up to try a request with, in the test world; the line holds zeros now."
-        },
-        {
-            "rule": "email-address",
-            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
-            "line": 13402,
-            "reason": "The word shown in an empty e-mail field, an example written long ago; the reader's list quotes it so that a person reads its Arabic."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-purchase.jsonl",
-            "line": 157,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-purchase.jsonl",
-            "line": 159,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-purchase.jsonl",
-            "line": 162,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-account.jsonl",
-            "line": 119,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-account.jsonl",
-            "line": 146,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/e2-doors.jsonl",
-            "line": 11,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-doors.jsonl",
-            "line": 22,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-doors.jsonl",
-            "line": 33,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-doors.jsonl",
-            "line": 44,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-doors.jsonl",
-            "line": 55,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-doors.jsonl",
-            "line": 66,
-            "reason": "A telephone the test world made up for a shop or a customer who does not exist, in what a check read from a page; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "email-address",
-            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
-            "line": 5071,
-            "reason": "The reader's list repeats a placeholder that has stood in resources/lang/ae/new-messages.php from the start: an example address shown in an empty field, nobody's own."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/controls-website.jsonl",
-            "line": 172,
-            "reason": "A telephone the test world made up for a customer who does not exist, in an address a check pressed; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/controls-website.jsonl",
-            "line": 173,
-            "reason": "A telephone the test world made up for a customer who does not exist, in an address a check pressed; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/controls-website.jsonl",
-            "line": 174,
-            "reason": "A telephone the test world made up for a customer who does not exist, in an address a check pressed; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/controls-website.jsonl",
-            "line": 175,
-            "reason": "A telephone the test world made up for a customer who does not exist, in an address a check pressed; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/controls-website.jsonl",
-            "line": 176,
-            "reason": "A telephone the test world made up for a customer who does not exist, in an address a check pressed; the file holds the code of the country alone now."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/controls-website.jsonl",
-            "line": 177,
-            "reason": "A telephone the test world made up for a customer who does not exist, in an address a check pressed; the file holds the code of the country alone now."
-        },
-        {
             "rule": "credential-literal",
             "path": "app/Http/Controllers/RestAPI/v3/seller/DeliveryManController.php",
             "line": 141,
             "reason": "A rule of the form (the two passwords must be the same), not a password."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/evidence/controls/round-9/admin.jsonl",
-            "line": 447,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/evidence/controls/round-9/vendor.jsonl",
-            "line": 39,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/evidence/controls/round-9/vendor.jsonl",
-            "line": 43,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/evidence/controls/round-9/vendor.jsonl",
-            "line": 70,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/evidence/controls/round-9/website.jsonl",
-            "line": 44,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/evidence/controls/round-9/website.jsonl",
-            "line": 63,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/evidence/controls/round-9/website.jsonl",
-            "line": 73,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/evidence/controls/round-9/website.jsonl",
-            "line": 75,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/agent-f.jsonl",
-            "line": 228,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/by-controls.jsonl",
-            "line": 45,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/by-controls.jsonl",
-            "line": 113,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/by-controls.jsonl",
-            "line": 403,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/by-controls.jsonl",
-            "line": 729,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/by-controls.jsonl",
-            "line": 1207,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "docs/final-validation/results/e2-purchase.jsonl",
-            "line": 711,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/results/unheard-settings.jsonl",
-            "line": 3,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/gcc/reviews/R5-arabic-texts-of-the-platform.md",
-            "line": 8156,
-            "reason": "The reader's list repeats the example of a number that is shown in an empty field, nobody's own."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 1466,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 1467,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 1513,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 1619,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 1628,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 1631,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 2984,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 2989,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 2990,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 2991,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 2992,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 2993,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 3117,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 3122,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 3123,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 3124,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 3125,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 3467,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 4649,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 4650,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 4651,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 4686,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 5377,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 5382,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 5383,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 5384,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 5385,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 5589,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 5605,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6015,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6027,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6030,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6033,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6220,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6221,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6331,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6348,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6376,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6387,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6390,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6391,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6392,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6404,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6406,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6452,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6589,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6641,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6642,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6650,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6662,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6850,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6857,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6858,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6868,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6951,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6954,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6956,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6958,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6960,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 6961,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7043,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7044,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7057,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7062,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7181,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7192,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7195,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7197,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7226,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7230,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7231,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7232,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7235,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7236,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7237,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7252,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7700,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7701,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7704,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7710,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7850,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7854,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7860,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 7882,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 8892,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 10228,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 10240,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 10839,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 10850,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 10851,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 11032,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 11037,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 11038,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "scripts/validation/two-values.json",
-            "line": 21,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "tests/Browser/validation/a8-the-rest-of-the-customers-app.js",
-            "line": 129,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "gcc-mobile-number",
-            "path": "tests/Browser/validation/e5-shop.js",
-            "line": 295,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "tests/Browser/validation/e7-the-rest-of-the-shop.js",
-            "line": 574,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "tests/Browser/validation/e7-the-rest-of-the-shop.js",
-            "line": 576,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "tests/Browser/validation/f1-the-buttons-of-the-panel.js",
-            "line": 576,
-            "reason": "The password of a rider the check makes up in the test world and removes; it opens nothing anywhere else."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "tests/Browser/validation/f1-the-buttons-of-the-panel.js",
-            "line": 1389,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "tests/Browser/validation/f1-the-buttons-of-the-panel.js",
-            "line": 1417,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "tests/Browser/validation/g1-the-buttons-of-the-shops-panel.js",
-            "line": 822,
-            "reason": "The password of a rider the check makes up in the test world and removes; it opens nothing anywhere else."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "tests/Browser/validation/h1-the-addresses-of-the-panel.js",
-            "line": 196,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "tests/Browser/validation/h1-the-addresses-of-the-panel.js",
-            "line": 201,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "tests/Browser/validation/h1-the-addresses-of-the-panel.js",
-            "line": 430,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "tests/Browser/validation/h2-the-addresses-of-the-shop.js",
-            "line": 67,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "tests/Browser/validation/h3-the-addresses-of-the-shopfront.js",
-            "line": 160,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "tests/Browser/validation/h3-the-addresses-of-the-shopfront.js",
-            "line": 161,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "tests/Browser/validation/h3-the-addresses-of-the-shopfront.js",
-            "line": 162,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "tests/Browser/validation/h3-the-addresses-of-the-shopfront.js",
-            "line": 167,
-            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
-            "line": 29547,
-            "reason": "The reader's list repeats the example of a number that a refusal shows, nobody's own."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
-            "line": 30835,
-            "reason": "The reader's list repeats the example of a number that a refusal shows, nobody's own."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
-            "line": 32373,
-            "reason": "The reader's list repeats the example of a number that a refusal shows, nobody's own."
         },
         {
             "rule": "email-address",
@@ -1507,10 +13,46 @@
             "reason": "The invented address of the account the till sells to, a constant of the platform since before. Nobody's mailbox."
         },
         {
+            "rule": "email-address",
+            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
+            "line": 4882,
+            "reason": "The word shown in an empty e-mail field, an example written long ago; the reader's list quotes it so that a person reads its Arabic."
+        },
+        {
             "rule": "saudi-mobile-number",
-            "path": "docs/gcc/reviews/R5-arabic-texts-of-the-platform.md",
-            "line": 9784,
-            "reason": "The made-up example number inside the text of a refusal, copied from the translation files into the sheet of its reader. Nobody's number."
+            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
+            "line": 28734,
+            "reason": "The reader's list repeats the example of a number that a refusal shows, nobody's own."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
+            "line": 30022,
+            "reason": "The reader's list repeats the example of a number that a refusal shows, nobody's own."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
+            "line": 31559,
+            "reason": "The reader's list repeats the example of a number that a refusal shows, nobody's own."
+        },
+        {
+            "rule": "gcc-mobile-number",
+            "path": "docs/gcc/C-15-THREE-DECIMAL-MONEY.md",
+            "line": 131,
+            "reason": "The number a test sends to a courier that is played by the test, quoted in the note about that test. It was made up for it."
+        },
+        {
+            "rule": "gcc-mobile-number",
+            "path": "docs/gcc/tracker/axis-h-shipping-and-integrations.md",
+            "line": 230,
+            "reason": "The number a test sends to a courier that is played by the test, quoted in the note about that test. It was made up for it."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 1703,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
         },
         {
             "rule": "credential-literal",
@@ -1527,13 +69,49 @@
         {
             "rule": "credential-literal",
             "path": "public/json/admin/lang/en.json",
+            "line": 1767,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 1905,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
             "line": 1916,
             "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
         },
         {
             "rule": "credential-literal",
             "path": "public/json/admin/lang/en.json",
+            "line": 1917,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3231,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
             "line": 3232,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3233,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3234,
             "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
         },
         {
@@ -1551,7 +129,25 @@
         {
             "rule": "credential-literal",
             "path": "public/json/admin/lang/en.json",
+            "line": 3391,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
             "line": 3392,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3393,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3394,
             "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
         },
         {
@@ -1563,7 +159,19 @@
         {
             "rule": "credential-literal",
             "path": "public/json/admin/lang/en.json",
+            "line": 3758,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
             "line": 4105,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5017,
             "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
         },
         {
@@ -1599,7 +207,25 @@
         {
             "rule": "credential-literal",
             "path": "public/json/admin/lang/en.json",
+            "line": 5870,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
             "line": 5871,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5872,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5873,
             "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
         },
         {
@@ -1630,6 +256,12 @@
             "rule": "credential-literal",
             "path": "public/json/admin/lang/en.json",
             "line": 6740,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6745,
             "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
         },
         {
@@ -1689,7 +321,25 @@
         {
             "rule": "credential-literal",
             "path": "public/json/admin/lang/en.json",
+            "line": 6885,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
             "line": 6887,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7070,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7082,
             "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
         },
         {
@@ -1707,6 +357,12 @@
         {
             "rule": "credential-literal",
             "path": "public/json/admin/lang/en.json",
+            "line": 7296,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
             "line": 7306,
             "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
         },
@@ -1719,7 +375,37 @@
         {
             "rule": "credential-literal",
             "path": "public/json/admin/lang/en.json",
+            "line": 7311,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7392,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7395,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7397,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
             "line": 7398,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7496,
             "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
         },
         {
@@ -1731,7 +417,37 @@
         {
             "rule": "credential-literal",
             "path": "public/json/admin/lang/en.json",
+            "line": 7508,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7511,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7639,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7641,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
             "line": 7648,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7686,
             "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
         },
         {
@@ -1743,7 +459,43 @@
         {
             "rule": "credential-literal",
             "path": "public/json/admin/lang/en.json",
+            "line": 7689,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7690,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
             "line": 7691,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7693,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7694,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7695,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7709,
             "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
         },
         {
@@ -1779,6 +531,24 @@
         {
             "rule": "credential-literal",
             "path": "public/json/admin/lang/en.json",
+            "line": 9441,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 10731,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 10747,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
             "line": 10942,
             "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
         },
@@ -1786,6 +556,36 @@
             "rule": "credential-literal",
             "path": "public/json/admin/lang/en.json",
             "line": 10944,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11397,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11398,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11578,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11583,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11584,
             "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
         },
         {
@@ -1809,44 +609,30 @@
         {
             "rule": "credential-literal",
             "path": "public/json/admin/lang/en.json",
-            "line": 12698,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 12700,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
-            "line": 12701,
-            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
-        },
-        {
-            "rule": "credential-literal",
-            "path": "public/json/admin/lang/en.json",
             "line": 12702,
             "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
         },
         {
+            "rule": "binary-not-scanned",
+            "path": "resources/assets/product_bulk_format.xlsx",
+            "reason": "The sheet a seller fills in to add many products, opened and read: the names of its columns and nothing of any shop. The same file is served from public/assets."
+        },
+        {
+            "rule": "binary-not-scanned",
+            "path": "resources/assets/product_bulk_format_without_data.xlsx",
+            "reason": "The sheet a seller fills in to add many products, opened and read: the names of its columns and nothing of any shop. The same file is served from public/assets."
+        },
+        {
             "rule": "credential-literal",
             "path": "resources/views/admin-views/delivery-man/partials/_sheet.blade.php",
-            "line": 74,
+            "line": 75,
             "reason": "The settings of the eye beside a password field; no password stands in the line."
         },
         {
             "rule": "credential-literal",
             "path": "resources/views/admin-views/delivery-man/partials/_sheet.blade.php",
-            "line": 80,
+            "line": 81,
             "reason": "The settings of the eye beside a password field; no password stands in the line."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "resources/views/admin-views/integrations/manual-message.blade.php",
-            "line": 22,
-            "reason": "An invented number, all zeros, shown as the example of a field."
         },
         {
             "rule": "email-address",
@@ -1857,32 +643,116 @@
         {
             "rule": "credential-literal",
             "path": "resources/views/vendor-views/profile/update-view.blade.php",
-            "line": 74,
+            "line": 76,
             "reason": "The settings of the eye beside a password field; no password stands in the line."
         },
         {
             "rule": "credential-literal",
             "path": "resources/views/vendor-views/profile/update-view.blade.php",
-            "line": 81,
+            "line": 83,
             "reason": "The settings of the eye beside a password field; no password stands in the line."
         },
         {
-            "rule": "email-address",
-            "path": "resources/views/vendor-views/order/partials/details/_head.blade.php",
-            "line": 54,
-            "reason": "The invented address of the account the till sells to, a constant of the platform since before. Nobody's mailbox."
+            "rule": "saudi-mobile-number",
+            "path": "scripts/validation/two-values.json",
+            "line": 21,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
         },
         {
-            "rule": "email-address",
-            "path": "resources/views/vendor-views/order/partials/details/_head.blade.php",
-            "line": 58,
-            "reason": "The invented address of the account the till sells to, a constant of the platform since before. Nobody's mailbox."
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/a8-the-rest-of-the-customers-app.js",
+            "line": 129,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
         },
         {
-            "rule": "email-address",
-            "path": "resources/views/vendor-views/pos/order/order-details.blade.php",
-            "line": 19,
-            "reason": "The invented address of the account the till sells to, a constant of the platform since before. Nobody's mailbox."
+            "rule": "credential-literal",
+            "path": "tests/Browser/validation/e3-platform-phone.js",
+            "line": 150,
+            "reason": "The password that is refused on purpose, in the test world that lives on one machine: 'not the password'."
+        },
+        {
+            "rule": "gcc-mobile-number",
+            "path": "tests/Browser/validation/e5-shop.js",
+            "line": 295,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/e7-the-rest-of-the-shop.js",
+            "line": 624,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/e7-the-rest-of-the-shop.js",
+            "line": 626,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "tests/Browser/validation/f1-the-buttons-of-the-panel.js",
+            "line": 603,
+            "reason": "The password of a rider the check makes up in the test world and removes; it opens nothing anywhere else."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/f1-the-buttons-of-the-panel.js",
+            "line": 1479,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "tests/Browser/validation/g1-the-buttons-of-the-shops-panel.js",
+            "line": 831,
+            "reason": "The password of a rider the check makes up in the test world and removes; it opens nothing anywhere else."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/h1-the-addresses-of-the-panel.js",
+            "line": 196,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/h1-the-addresses-of-the-panel.js",
+            "line": 201,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/h1-the-addresses-of-the-panel.js",
+            "line": 430,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/h2-the-addresses-of-the-shop.js",
+            "line": 67,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/h3-the-addresses-of-the-shopfront.js",
+            "line": 161,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/h3-the-addresses-of-the-shopfront.js",
+            "line": 162,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/h3-the-addresses-of-the-shopfront.js",
+            "line": 163,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/h3-the-addresses-of-the-shopfront.js",
+            "line": 168,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
         },
         {
             "rule": "saudi-mobile-number",
@@ -1975,16 +845,10 @@
             "reason": "An invented number (0500000… or 0550000…) typed by the walk in the test world, where no message leaves the machine."
         },
         {
-            "rule": "saudi-mobile-number",
-            "path": "docs/gcc/reviews/R5-arabic-texts-of-the-platform.md",
-            "line": 9787,
-            "reason": "The made-up example number of one sentence of the panel, which this list of sentences has always held: the list was written anew and the row moved, so the guard read an old line as a new one. The sentence now takes its example from the shop's own country and carries no digits, so this entry covers the history alone. It was never anyone's number."
-        },
-        {
-            "rule": "saudi-mobile-number",
-            "path": "docs/final-validation/defects.jsonl",
-            "line": 890,
-            "reason": "A made-up example in the text of one defect (DEF-PORT-29), in one commit of this change; the next commit says it in words. It shows the zero that was kept after a country code and is not anyone's number."
+            "rule": "private-key",
+            "path": "tests/Feature/SalesChannels/AdminNoonAccountTest.php",
+            "line": 42,
+            "reason": "The noon form fixture's private_key value is a PEM header and footer with nothing whatever between them: the rule matches the delimiter lines, which is what the form's validation needs to see, and there is no key material on the line to match. Allowed by the owner on 2026-11-26 after the finding was reproduced and read. Rewriting the line would not clear it, because the guard scans what the branch ADDS against origin/main, so a rewrite only turns a current-tree finding into a history one. Re-addressed from line 41 to 42 when track H+A+C added seven lines above it in the same file (merge 1b23e084): an entry is matched on rule, path AND line, so the line is the address of the finding and not part of the decision. Line 41 is deliberately NOT left allowed as well -- it no longer holds a PEM literal, and a stale entry would allow a real secret that landed there later."
         }
     ]
 }
