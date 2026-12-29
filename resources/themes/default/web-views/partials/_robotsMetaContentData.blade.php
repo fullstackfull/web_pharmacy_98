@@ -28,9 +28,9 @@
         <meta property="og:description" content="{{ $robotsMetaContentData?->description }}">
         <meta name="twitter:description" content="{{ $robotsMetaContentData?->description }}">
     @elseif($web_config['default_meta_content'])
-        <meta name="description" content="{{ substr(strip_tags(str_replace('&nbsp;', ' ', $web_config['default_meta_content']['meta_description'])),0,160) }}">
-        <meta property="og:description" content="{{ substr(strip_tags(str_replace('&nbsp;', ' ', $web_config['default_meta_content']['meta_description'])),0,160) }}">
-        <meta name="twitter:description" content="{{ substr(strip_tags(str_replace('&nbsp;', ' ', $web_config['default_meta_content']['meta_description'])),0,160) }}">
+        <meta name="description" content="{{ mb_substr(strip_tags(str_replace('&nbsp;', ' ', $web_config['default_meta_content']['meta_description'])),0,160) }}">
+        <meta property="og:description" content="{{ mb_substr(strip_tags(str_replace('&nbsp;', ' ', $web_config['default_meta_content']['meta_description'])),0,160) }}">
+        <meta name="twitter:description" content="{{ mb_substr(strip_tags(str_replace('&nbsp;', ' ', $web_config['default_meta_content']['meta_description'])),0,160) }}">
     @else
         <meta name="description" content="{{ $web_config['meta_description'] }}">
         <meta property="og:description" content="{{ $web_config['meta_description'] }}">
@@ -38,8 +38,8 @@
     @endif
 
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="{{ env('APP_URL') }}">
-    <meta name="twitter:url" content="{{ env('APP_URL') }}">
+    <meta property="og:url" content="{{ url()->current() }}">
+    <meta name="twitter:url" content="{{ url()->current() }}">
 
     @if(isset($robotsMetaContentData) && isset($robotsMetaContentData?->meta_image_full_url) && $robotsMetaContentData?->meta_image_full_url['path'])
         <meta property="og:image" content="{{ $robotsMetaContentData?->meta_image_full_url['path'] }}">
@@ -54,12 +54,12 @@
         <meta name="twitter:image" content="{{ $web_config['default_meta_content']?->meta_image_full_url['path'] }}"/>
         <meta name="twitter:card" content="{{ $web_config['default_meta_content']?->meta_image_full_url['path'] }}"/>
     @else
-        <meta property="og:image" content="{{$web_config['web_logo']['path']}}"/>
-        <meta name="twitter:image" content="{{$web_config['web_logo']['path']}}"/>
-        <meta name="twitter:card" content="{{$web_config['web_logo']['path']}}"/>
+        <meta property="og:image" content="{{$web_config['web_logo']['path'] ?? ''}}"/>
+        <meta name="twitter:image" content="{{$web_config['web_logo']['path'] ?? ''}}"/>
+        <meta name="twitter:card" content="{{$web_config['web_logo']['path'] ?? ''}}"/>
     @endif
 
-    @if(isset($robotsMetaContentData) && $robotsMetaContentData?->canonicals_url)
+    @if(!isset($marketPageCanonical) && isset($robotsMetaContentData) && $robotsMetaContentData?->canonicals_url)
         <link rel="canonical" href="{{ $robotsMetaContentData?->canonicals_url }}">
     @endif
 
@@ -100,3 +100,6 @@
     @endif
 
 @endif
+@isset($marketPageCanonical)
+    <link rel="canonical" href="{{ $marketPageCanonical }}">
+@endisset

@@ -1,5 +1,6 @@
+@php($__screen = app(\App\Services\Theme\ShopScreenFrame::class)->of(request: request()))
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ session()->get('direction') ?? 'ltr' }}">
+<html lang="{{ \App\Services\Localization\LanguageOfAFolder::of(str_replace('_', '-', app()->getLocale())) }}" dir="{{ session()->get('direction') ?? 'ltr' }}">
 
 <head>
     <meta charset="utf-8">
@@ -13,42 +14,22 @@
     <meta name="yandex-verification" content="{{getWebConfig('yandex_webmaster_code')}}">
 
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="apple-touch-icon" sizes="180x180" href="{{ $web_config['fav_icon']['path'] }}">
-    <link rel="icon" type="image/png" sizes="32x32" href="{{ $web_config['fav_icon']['path'] }}">
+    {{-- The pictures of the first screen are asked for with the style sheets, not after everything that stands before them in the page has been read. --}}
+    @stack('first_pictures')
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ $web_config['fav_icon']['path'] ?? '' }}">
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ $web_config['fav_icon']['path'] ?? '' }}">
 
-    <link rel="stylesheet" media="screen" href="{{ theme_asset(path: 'public/assets/front-end/vendor/simplebar/dist/simplebar.min.css') }}">
-    <link rel="stylesheet" media="screen" href="{{ theme_asset(path: 'public/assets/front-end/vendor/tiny-slider/dist/tiny-slider.css') }}">
-    <link rel="stylesheet" media="screen" href="{{ theme_asset(path: 'public/assets/front-end/vendor/drift-zoom/dist/drift-basic.min.css') }}">
-    <link rel="stylesheet" media="screen" href="{{ theme_asset(path: 'public/assets/front-end/vendor/lightgallery.js/dist/css/lightgallery.min.css') }}">
     <link rel="stylesheet" media="screen" href="{{ theme_asset(path: 'public/assets/front-end/css/theme.css') }}">
-    {{-- slick was removed: nothing in this theme calls .slick() and no markup carries a
-         slick- class, so its 54 KB shipped on every page for nothing. Owl, Swiper and
-         tiny-slider all have real callers and stay. --}}
-    <link rel="stylesheet" href="{{ theme_asset(path: 'public/assets/front-end/css/font-awesome.min.css') }}">
-    {{-- These two icon-font stylesheets are 500 KB together and define 7,867 classes. Measured
-         across the storefront's home, product list, login and contact pages, exactly TWO of them
-         are used: fi-rr-phone-call and fi-sr-bars-filter. Subsetting was rejected as too fragile —
-         a class added later in a view or by script would silently lose its icon — so instead they
-         are loaded without blocking the first paint. The media="print" swap is the standard way to
-         do that: the browser fetches at low priority and applies on load. The two icons appear a
-         beat after the page, which for two icons is not perceptible; everything else paints sooner.
-         <noscript> keeps them blocking for clients that cannot run the swap. --}}
-    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/backend/webfonts/uicons-regular-rounded.css') }}"
-          media="print" onload="this.media='all';this.onload=null;">
-    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/backend/webfonts/uicons-solid-rounded.css') }}"
-          media="print" onload="this.media='all';this.onload=null;">
-    <noscript>
+    {{-- Sliders, zoom, gallery and the four icon sheets are fetched by on-demand.js for the pages that turn out to need them, and put where this stands.
+         A browser that runs no script gets the icons with the page. --}}
+    <noscript id="on-demand">
+        <link rel="stylesheet" href="{{ theme_asset(path: 'public/assets/front-end/css/font-awesome.min.css') }}">
         <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/backend/webfonts/uicons-regular-rounded.css') }}">
         <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/backend/webfonts/uicons-solid-rounded.css') }}">
+        <link rel="stylesheet" href="{{ theme_asset(path: 'public/assets/back-end/vendor/icon-set/style.css') }}">
     </noscript>
-    <link rel="stylesheet" href="{{ theme_asset(path: 'public/assets/back-end/css/toastr.css') }}"/>
+    <link rel="stylesheet" href="{{ theme_asset(path: 'public/assets/back-end/css/toastr.css') }}" media="print" onload="this.media='all'">
     <link rel="stylesheet" href="{{ theme_asset(path: 'public/assets/front-end/css/master.css') }}"/>
-    <link rel="stylesheet" href="{{ theme_asset(path: 'public/assets/front-end/css/roboto-font.css')  }}">
-    <link rel="stylesheet" href="{{ theme_asset(path: 'public/css/lightbox.css') }}">
-    <link rel="stylesheet" href="{{ theme_asset(path: 'public/assets/back-end/vendor/icon-set/style.css') }}">
-    <link rel="stylesheet" href="{{ theme_asset(path: 'public/assets/front-end/css/owl.carousel.min.css') }}">
-    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/front-end/plugin/swiper/swiper-bundle.min.css') }}"/>
-    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/backend/libs/intl-tel-input/css/intlTelInput.css') }}">
 
     @stack('css_or_js')
 
@@ -73,16 +54,6 @@
             --text-align-direction: {{ Session::get('direction') === "rtl" ? 'right' : 'left' }};
             --text-align-direction-alt: {{ Session::get('direction') === "rtl" ? 'left' : 'right'}};
         }
-
-        .dropdown-menu:not(.m-0) {
-            margin-{{ Session::get('direction') === "rtl" ? 'right' : 'left' }}: -8px !important;
-        }
-
-        @media (max-width: 767px) {
-            .navbar-expand-md .dropdown-menu > .dropdown > .dropdown-toggle {
-                padding-{{ Session::get('direction') === "rtl" ? 'left' : 'right'}}: 1.95rem;
-            }
-        }
     </style>
 
     {{-- Active published theme's design tokens override the legacy colours above (emitted only when a
@@ -98,6 +69,12 @@
          section. It styles nothing that does not opt in with a .k- class. --}}
     <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/kohl/css/store.css') }}">
 
+    {{-- A theme on the signature engine: its tokens, its style sheet and the visitor's own light or dark, over everything above. --}}
+    @php($__experience = $__themeSettings['experience'] ?? null)
+    @if($__experience)
+        @include('partials.experience.head', ['experience' => $__experience])
+    @endif
+
     {!! getSystemDynamicPartials(type: 'analytics_script') !!}
 
     @if(config('app.mode')=='demo')
@@ -109,9 +86,12 @@
             })(window,document,'script','dataLayer','GTM-TTLMKMHQ');</script>
         <!-- End Google Tag Manager -->
     @endif
+    @include('layouts.partials._script-words')
+    @stack('look')
 </head>
 
-<body class="k k-store toolbar-enabled {{ config('app.mode')=='demo'?'demo':'' }}" id="demo">
+<body class="k k-store toolbar-enabled {{ config('app.mode')=='demo'?'demo':'' }}{{ $__experience ? ' lk' : '' }}" id="demo"
+    @if($__experience) @foreach(\App\Services\Theme\Experience\ExperienceStyles::attributes($__experience) as $__name => $__value) {{ $__name }}="{{ $__value }}" @endforeach @endif>
 
 @include('layouts.front-end.partials._modals')
 
@@ -122,44 +102,33 @@
 @include('layouts.front-end.partials._alert-message')
 
 @if(isset($isMobile) && $isMobile)
-    <div id="app-banner" class="app-download-popup" style="--bottom: 30px;">
-        <div class="d-flex gap-3 align-items-center">
-            <button type="button" class="btn p-0 px-1 bg-transparent text-dark border-0 shadow-none app-banner-close">
-                <i class="fi fi-sr-cross fs-14"></i>
-            </button>
-            <img width="44" class="img-fit aspect-1 w-40px flex-shrink-0"
-                src="{{ getStorageImages(path: $web_config['mob_logo'], type: 'logo') }}"
-                alt="6Valley"
-            >
-            <div class="flex-grow-1">
-                <h5 class="fs-14 mb-1">{{ getWebConfig(name: 'company_name') }} {{ translate('Mobile_App') }}</h5>
-                <div class="fs-11 opacity-70">{{ translate('For_better_experience_download') }}</div>
-                <button type="button" id="install-btn" class="btn btn--primary fs-12 fw-semibold px-2 py-1 mt-2">
-                    {{ translate('Download') }}
-                </button>
-            </div>
-        </div>
+    <div id="app-banner" class="lk-app-banner">
+        <button type="button" class="lk-app-banner__shut app-banner-close" aria-label="{{ translate('close') }}"><x-lk.icon name="close" size="18" /></button>
+        <img width="48" height="48" src="{{ getStorageImages(path: $web_config['mob_logo'], type: 'logo') }}" alt="">
+        <span class="lk-app-banner__said"><b>{{ getWebConfig(name: 'company_name') }} {{ translate('Mobile_App') }}</b><small>{{ translate('For_better_experience_download') }}</small></span>
+        <x-lk.button id="install-btn" kind="main" small>{{ translate('Download') }}</x-lk.button>
     </div>
 @endif
 
 <span id="authentication-status" data-auth="{{ auth('customer')->check() ? 'true' : 'false' }}"></span>
 
-<div class="row">
-    <div class="col-12 loading-parent d--none" id="loading">
-        <div class="loading-parent-first-div">
-           <div class="text-center">
-            <img width="200" alt="{{ translate('Loader') }}"
-                 src="{{ getStorageImages(path: getWebConfig(name: 'loader_gif'), type: 'source', source: theme_asset(path: 'public/assets/front-end/img/loader.gif')) }}">
-            </div>
-        </div>
-    </div>
+<div class="loading-parent d--none" id="loading" role="status" aria-label="{{ translate('Loader') }}">
+    <div class="loading-parent-first-div"><div class="lk-rings"><span></span></div></div>
 </div>
 
 <div id="global-loader" class="global-loader d-none">
-    <span class="loader"></span>
+    <div class="lk-rings"><span></span></div>
 </div>
 
-@yield('content')
+{!! $__screen['above'] !!}
+@if ($__screen['page'] !== [] || $__screen['row'] !== null)
+    <div class="lk-screen" @if ($__screen['row'] !== null) data-tb-section="{{ $__screen['row'] }}" @endif @foreach ($__screen['page'] as $arranged => $value) data-lk-{{ str_replace('page_', '', $arranged) }}="{{ $value }}"@endforeach>
+        @yield('content')
+    </div>
+@else
+    @yield('content')
+@endif
+{!! $__screen['below'] !!}
 
 <span id="message-otp-sent-again" data-text="{{ translate('OTP_has_been_sent_again.') }}"></span>
 <span id="message-wait-for-new-code" data-text="{{ translate('please_wait_for_new_code.') }}"></span>
@@ -208,7 +177,7 @@
 
 <span id="password-error-message" data-max-character="{{translate('at_least_8_characters').'.'}}" data-uppercase-character="{{translate('at_least_one_uppercase_letter_').'(A...Z)'.'.'}}" data-lowercase-character="{{translate('at_least_one_lowercase_letter_').'(a...z)'.'.'}}"
       data-number="{{translate('at_least_one_number').'(0...9)'.'.'}}" data-symbol="{{translate('at_least_one_symbol').'(!...%)'.'.'}}"></span>
-<span class="system-default-country-code" data-value="{{ getWebConfig(name: 'country_code') ?? 'us' }}"></span>
+<span class="system-default-country-code" data-value="{{ \App\Services\Storefront\StorefrontCatalog::countryOfTheVisitor() ?? getWebConfig(name: 'country_code') ?? 'us' }}"></span>
 <span id="system-session-direction" data-value="{{ session()->get('direction') ?? 'ltr' }}"></span>
 
 <span id="is-request-customer-auth-sign-up" data-value="{{ Request::is('customer/auth/sign-up*') ? 1:0 }}"></span>
@@ -225,14 +194,14 @@
         @php($whatsapp = getWebConfig(name: 'whatsapp'))
         @if(isset($whatsapp['status']) && $whatsapp['status'] == 1 )
             <div class="wa-widget-send-button">
-                <a href="https://wa.me/{{ $whatsapp['phone'] }}?text=Hello%20there!" target="_blank">
+                <a href="https://wa.me/{{ $whatsapp['phone'] }}?text={{ rawurlencode(translate('hello')) }}" target="_blank" rel="noopener">
                     <img src="{{theme_asset(path: 'public/assets/front-end/img/whatsapp.svg')}}" class="wa-messenger-svg-whatsapp wh-svg-icon" alt="{{ translate('Chat_with_us_on_WhatsApp') }}">
                 </a>
             </div>
         @endif
     </div>
-    <a class="btn-scroll-top btn--primary" href="#top" data-scroll>
-        <i class="btn-scroll-top-icon czi-arrow-up"></i>
+    <a class="btn-scroll-top" aria-label="{{ translate('back_to_top') }}" href="#top" data-scroll>
+        <i class="lk-i lk-i-up" aria-hidden="true"></i>
     </a>
 </div>
 
@@ -240,7 +209,9 @@
       data-required="{{ translate('this_field_is_required') }}"
       data-file-size-larger="{{ translate('file_size_is_larger') }}"
       data-max-limit-crossed="{{ translate('max_limit_crossed') }}"
-      data-something-went-wrong="{{ translate('something_went_wrong!') }}"
+      data-something-went-wrong="{{ translate('something_went_wrong') }}"
+      data-server-error="{{ translate('the_server_could_not_finish_this_please_try_again') }}"
+      data-network-error="{{ translate('no_connection_check_your_internet') }}"
       data-passwords-do-not-match="{{ translate('passwords_do_not_match') }}"
       data-valid-email="{{ translate('please_enter_a_valid_email') }}"
       data-password-validation="{{ translate('password_must_be_8+_chars_with_upper,_lower,_number_&_symbol') }}"
@@ -255,21 +226,11 @@
 
 <script src="{{ theme_asset(path: 'public/assets/front-end/vendor/jquery/dist/jquery-2.2.4.min.js') }}"></script>
 <script src="{{ theme_asset(path: 'public/assets/front-end/vendor/bootstrap/dist/js/bootstrap.bundle.min.js') }}"></script>
-<script src="{{ dynamicAsset(path: 'public/assets/backend/libs/jquery-validate/jquery.validate.min.js') }}"></script>
-<script src="{{ theme_asset(path: 'public/assets/front-end/vendor/bs-custom-file-input/dist/bs-custom-file-input.min.js') }}"></script>
-<script src="{{ theme_asset(path: 'public/assets/front-end/vendor/simplebar/dist/simplebar.min.js') }}"></script>
-<script src="{{ theme_asset(path: 'public/assets/front-end/vendor/tiny-slider/dist/min/tiny-slider.js') }}"></script>
-<script src="{{ theme_asset(path: 'public/assets/front-end/vendor/smooth-scroll/dist/smooth-scroll.polyfills.min.js') }}"></script>
-<script src="{{ theme_asset(path: 'public/js/lightbox.min.js') }}"></script>
-<script src="{{ theme_asset(path: 'public/assets/front-end/vendor/drift-zoom/dist/Drift.min.js') }}"></script>
-<script src="{{ theme_asset(path: 'public/assets/front-end/vendor/lightgallery.js/dist/js/lightgallery.min.js') }}"></script>
-<script src="{{ theme_asset(path: 'public/assets/front-end/vendor/lg-video.js/dist/lg-video.min.js') }}"></script>
-<script src="{{ theme_asset(path: 'public/assets/front-end/js/owl.carousel.min.js')}}"></script>
-<script src="{{ theme_asset(path: 'public/assets/front-end/plugin/swiper/swiper-bundle.min.js')}}"></script>
-<script src="{{ theme_asset(path: 'public/assets/front-end/plugin/easyzoom/easyzoom.min.js')}}"></script>
+<x-lk.on-demand />
 <script src="{{ theme_asset(path: "public/assets/back-end/js/toastr.js" )}}"></script>
 <script src="{{ theme_asset(path: 'public/assets/front-end/js/theme.js') }}"></script>
 <script src="{{ theme_asset(path: 'public/assets/front-end/js/sweet_alert.js') }}"></script>
+<script src="{{ dynamicAsset(path: 'public/assets/aura/js/change-by-post.js') }}"></script>
 <script src="{{ theme_asset(path: 'public/assets/front-end/js/custom.js') }}"></script>
 <script src="{{ theme_asset(path: 'public/assets/front-end/js/seller-filter.js') }}"></script>
 <script src="{{ theme_asset(path: 'public/assets/front-end/js/account-order-details.js') }}"></script>
@@ -277,12 +238,11 @@
      see partials/_phone-input-assets. --}}
 @stack('phone_input_assets')
 
-<script src="{{ dynamicAsset(path: 'public/assets/backend/file-validation/polyfills.js') }}"></script>
-<script src="{{ dynamicAsset(path: 'public/assets/backend/file-validation/just-validate.min.js') }}"></script>
-<script src="{{ dynamicAsset(path: 'public/assets/backend/file-validation/form-advance-validation.js') }}"></script>
+@if(getCheckAddonPublishedStatus(moduleName: 'Auction'))
+    <script src="{{ dynamicAsset(path: 'public/assets/front-end/auction/js/auction-common.js') }}"></script>
+@endif
 
-<script src="{{ dynamicAsset(path: 'public/assets/front-end/auction/js/auction-common.js') }}"></script>
-
+@include('layouts.front-end.partials._session-answer')
 {!! Toastr::message() !!}
 
 @include('layouts.front-end.partials._firebase-script')
@@ -307,7 +267,7 @@
 
             function showBanner() {
                 if (!document.hidden) {
-                    banner.style.display = "block";
+                    banner.style.display = "flex";
                 }
             }
 
@@ -345,9 +305,9 @@
     "use strict";
 
 
-    @if ($errors->any())
+    @if ($errors->any() && trim($__env->yieldPushContent('says_mistakes_itself')) === '')
     @foreach($errors->all() as $error)
-    toastr.error('{{$error}}', Error, {
+    toastr.error(@js(e($error)), null, {
         CloseButton: true,
         ProgressBar: true
     });
@@ -363,7 +323,7 @@
 
     function route_alert(route, message) {
         Swal.fire({
-            title: '{{ translate("are_you_sure")}}?',
+            title: @js(asked(translate('are_you_sure'))),
             text: message,
             type: 'warning',
             showCancelButton: true,
@@ -374,34 +334,28 @@
             reverseButtons: true
         }).then((result) => {
             if (result.value) {
-                location.href = route;
+                changeByPost(route);
             }
         })
     }
 
     @php($cookie = $web_config['cookie_setting'] ? json_decode($web_config['cookie_setting']['value'], true):null)
+    let cookie_text = @js((string) ($cookie ? $cookie['cookie_text'] : ''));
     let cookie_content = `
-        <div class="cookie-section">
-            <div class="container">
-                <div class="d-flex flex-wrap align-items-center justify-content-between column-gap-4 row-gap-3">
-                    <div class="text-wrapper">
-                        <h5 class="title">{{ translate("Your_Privacy_Matter")}}</h5>
-                        <div>{{ $cookie ? $cookie['cookie_text'] : '' }}</div>
-                    </div>
-                    <div class="btn-wrapper">
-                        <button class="btn bg-dark text-white cursor-pointer" id="cookie-reject">{{ translate("no_thanks")}}</button>
-                        <button class="btn btn-success cookie-accept" id="cookie-accept">{{ translate('i_Accept')}}</button>
-                    </div>
-                </div>
+        <div class="lk-cookie">
+            <div><h2>{{ translate("Your_Privacy_Matter")}}</h2><div class="cookie-text"></div></div>
+            <div>
+                <button type="button" class="lk-btn is-quiet is-small" id="cookie-reject">{{ translate("no_thanks")}}</button>
+                <button type="button" class="lk-btn is-main is-small cookie-accept" id="cookie-accept">{{ translate('i_Accept')}}</button>
             </div>
         </div>
     `;
     $(document).on('click','#cookie-accept',function() {
-        document.cookie = '6valley_cookie_consent=accepted; max-age=' + 60 * 60 * 24 * 30;
+        document.cookie = '6valley_cookie_consent=accepted; max-age=' + 60 * 60 * 24 * 30 + '; path=/';
         $('#cookie-section').hide();
     });
     $(document).on('click','#cookie-reject',function() {
-        document.cookie = '6valley_cookie_consent=reject; max-age=' + 60 * 60 * 24;
+        document.cookie = '6valley_cookie_consent=reject; max-age=' + 60 * 60 * 24 + '; path=/';
         $('#cookie-section').hide();
     });
 
@@ -411,7 +365,7 @@
         } else if (document.cookie.indexOf("6valley_cookie_consent=reject") !== -1) {
             $('#cookie-section').hide();
         } else{
-            $('#cookie-section').html(cookie_content).show();
+            $('#cookie-section').html(cookie_content).show().find('.cookie-text').text(cookie_text);
         }
     });
 </script>
@@ -436,7 +390,12 @@
      filter's pushState navigations, and interactions that never navigate. --}}
 @if (config('analytics.enabled', true) && config('analytics.beacon.enabled', true))
     <div id="analytics-beacon" data-endpoint="{{ route('analytics.collect') }}" hidden></div>
-    <script src="{{ asset('assets/front-end/js/analytics-beacon.js') }}" defer></script>
+    <script src="{{ dynamicAsset(path: 'public/assets/front-end/js/analytics-beacon.js') }}" defer></script>
+@endif
+
+@if($__experience)
+    @include('partials.experience.mobile-nav')
+    <script src="{{ dynamicAsset(path: 'public/assets/aura/js/signature.js') }}?v={{ @filemtime(public_path('assets/aura/js/signature.js')) ?: 1 }}" defer></script>
 @endif
 
 @stack('script')

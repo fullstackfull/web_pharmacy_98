@@ -1,28 +1,27 @@
 @if(isset($businessProcess?->status) && $businessProcess?->status)
-    <section class="bg-section--2 py-4 py-lg-5">
-            <div class="container">
-                <div class="d-flex flex-column gap-2 align-items-center text-center mb-5">
-                    <h2 class="text-absolute-white section-title-style-2 text-capitalize">{{$businessProcess?->title??translate('3_easy_steps_to_start_sell')}}</h2>
-                    <p class="max-w-500 text-absolute-white">{{$businessProcess?->sub_title}}</p>
-                </div>
-
-                <div class="horizontal-scroll d-flex justify-content-between gap-3 gap-lg-4">
-                    <div class="d-flex flex-column gap-3 align-items-center text-center">
-                        <img width="100 " src="{{isset($businessProcessStep[0]) && !empty($businessProcessStep[0]->image) ? getStorageImages(path:imagePathProcessing(imageData: $businessProcessStep[0]->image, path: 'vendor-registration-setting'),type: 'product') : theme_asset('public/assets/front-end/img/media/step1.png')}}" alt="" class="dark-support">
-                        <h4 class="text-absolute-white text-capitalize">{{isset($businessProcessStep[0]) ? ($businessProcessStep[0]?->title ?? translate('get_registered')) : translate('get_registered')  }}</h4>
-                        <p class="text-absolute-white max-w-320">{{isset($businessProcessStep[0]) ? $businessProcessStep[0]?->description : ''}}</p>
-                    </div>
-                    <div class="middle-step-of-steps d-flex flex-column gap-3 align-items-center text-center">
-                        <img width="100 " src="{{isset($businessProcessStep[1]) && !empty($businessProcessStep[1]->image) ? getStorageImages(path:imagePathProcessing(imageData: $businessProcessStep[1]->image, path: 'vendor-registration-setting'),type: 'product') : theme_asset('public/assets/front-end/img/media/step2.png')}}" alt="" class="dark-support">
-                        <h4 class="text-absolute-white text-capitalize">{{isset($businessProcessStep[1]) ? ($businessProcessStep[1]?->title ?? translate('upload_products')) : translate('upload_products')}}</h4>
-                        <p class="text-absolute-white max-w-320">{{isset($businessProcessStep[1]) ? $businessProcessStep[1]?->description : ''}}</p>
-                    </div>
-                    <div class="d-flex flex-column gap-3 align-items-center text-center">
-                        <img width="100 " src="{{isset($businessProcessStep[2]) && !empty($businessProcessStep[2]->image) ? getStorageImages(path:imagePathProcessing(imageData: $businessProcessStep[2]->image, path: 'vendor-registration-setting'),type: 'product') : theme_asset('public/assets/front-end/img/media/step3.png')}}" alt="" class="dark-support">
-                        <h4 class="text-absolute-white text-capitalize">{{isset($businessProcessStep[2]) ? ($businessProcessStep[2]?->title ?? translate('start_selling')) : translate('start_selling')}}</h4>
-                        <p class="text-absolute-white max-w-320">{{isset($businessProcessStep[2]) ? $businessProcessStep[2]?->description : ''}}</p>
-                    </div>
-                </div>
+    <section class="lk-start" data-lk-scheme="dark">
+        <div class="container">
+            <h2>{{ $businessProcess?->title ?: translate('3_easy_steps_to_start_sell') }}</h2>
+            @if ($businessProcess?->sub_title)<p>{{ $businessProcess->sub_title }}</p>@endif
+            <div class="lk-start__road">
+                <svg viewBox="0 0 1200 220" preserveAspectRatio="none" fill="none" aria-hidden="true"><path d="M-40 190C140 190 130 120 300 116S480 176 640 150S860 20 1020 30S1180 0 1260 -30" vector-effect="non-scaling-stroke" /></svg>
+                <ol>
+                    @foreach ([translate('get_registered') => 'ticket', translate('upload_products') => 'shelf', translate('start_selling') => 'bag_full'] as $defaultTitle => $scene)
+                        @php($step = $businessProcessStep[$loop->index] ?? null)
+                        <li>
+                            <span class="lk-start__picture">
+                                @if (!empty($step?->image))
+                                    <img src="{{ getStorageImages(path: imagePathProcessing(imageData: $step->image, path: 'vendor-registration-setting'), type: 'product') }}" width="120" height="120" alt="" loading="lazy">
+                                @else
+                                    <x-lk.scene :name="$scene" :height="120" />
+                                @endif
+                            </span>
+                            <h3>{{ $step?->title ?: $defaultTitle }}</h3>
+                            @if ($step?->description)<p>{{ $step->description }}</p>@endif
+                        </li>
+                    @endforeach
+                </ol>
             </div>
-        </section>
+        </div>
+    </section>
 @endif

@@ -1,7 +1,7 @@
 @if (count($products) > 0)
     <div class="select-product-item media gap-3 border-bottom py-3 cursor-pointer action-select-product align-items-center">
         <div class="media-body d-flex flex-column gap-1 text-start">
-            <h5 class="text-capitalize mb-1 product-name">{{ translate('All Products') }}</h5>
+            <h5 class="text-capitalize mb-1 product-name">{{ translate('all_Products') }}</h5>
         </div>
     </div>
     @foreach ($products as $key => $product)
@@ -11,19 +11,20 @@
                 <h5 class="product-id" hidden>{{$product['id']}}</h5>
                 <h5 class="text-capitalize mb-1 product-name">{{$product['name']}}</h5>
                 <div  class="fs-10">
+                    @include('admin-views.partials._market-of-a-product')
                     @if($product['unit_price'] > 0)
-                    <span class="me-2">{{translate('price').' '.':'.' '.setCurrencySymbol(usdToDefaultCurrency(amount: $product['unit_price']))}}</span>
+                    <span class="me-2">{{translate('price') . ': ' . productMoney(product: $product, amount: $product['unit_price'])}}</span>
                     @endif
-                    @if(!empty($product?->category?->name))
-                    <span class="me-2">{{translate('category').' '.':'.' '}}{{  $product->category->name }}</span>
+                    @if(!empty($product?->category?->default_name))
+                    <span class="me-2">{{translate('category') . ': '}}{{  $product->category->default_name }}</span>
                     @endif
-                    @if(!empty($product?->brand?->name))
-                    <span class="me-2">{{translate('brand').' '.':'.' '}}{{ $product?->brand?->name }}</span>
+                    @if(!empty($product?->brand?->default_name))
+                    <span class="me-2">{{translate('brand') . ': '}}{{ $product?->brand?->default_name }}</span>
                     @endif
                     @if ($product->added_by == "seller" && !empty($product?->seller?->shop?->name))
-                        <span>{{translate('shop').' '.':'.' '}} <span class="text-primary">{{ $product?->seller?->shop?->name }}</span></span>
+                        <span>{{translate('shop') . ': '}} <span class="text-primary">{{ $product?->seller?->shop?->name }}</span></span>
                     @elseif(!empty(getInHouseShopConfig(key:'name')))
-                        <span>{{translate('shop').' '.':'.' '}} <span class="text-primary">{{getInHouseShopConfig(key:'name')}}</span></span>
+                        <span>{{translate('shop') . ': '}} <span class="text-primary">{{getInHouseShopConfig(key:'name')}}</span></span>
                     @endif
                 </div>
             </div>

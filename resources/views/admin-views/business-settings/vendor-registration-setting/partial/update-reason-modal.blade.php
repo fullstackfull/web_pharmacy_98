@@ -1,11 +1,11 @@
 <div class="modal fade" id="update-vendor-registration-reason-modal" tabindex="-1" role="dialog" aria-labelledby="reasonEditModalLabel" aria-hidden="true">
     <div class="modal-dialog" role="document">
         <div class="modal-content">
-            <form action="{{route('admin.business-settings.vendor-registration-reason.update',['id'=>$vendorRegistrationReason['id']])}}" method="post">
+            <form action="{{route('admin.pages-and-media.vendor-registration-reason.update',['id'=>$vendorRegistrationReason['id']])}}" method="post">
                 @csrf
                 <div class="modal-header">
                     <h5 class="modal-title flex-grow-1 text-center text-capitalize" id="reasonEditModalLabel">{{translate('why_sell_with_us')}}</h5>
-                    <button type="button" class="close" data-bs-dismiss="modal" aria-label="Close">
+                    <button type="button" class="close" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}">
                         <span aria-hidden="true">&times;</span>
                     </button>
                 </div>
@@ -32,6 +32,7 @@
                             <div class="d-flex gap-2 align-items-center">
                                 <span class="fw-semibold text-dark">{{translate('status')}}</span>
                                 <label class="switcher mx-auto">
+                                    <input type="hidden" name="status" value="0">
                                     <input type="checkbox" class="switcher_input" name="status" value="1" {{$vendorRegistrationReason['status'] == 1?'checked':'' }}>
                                     <span class="switcher_control"></span>
                                 </label>

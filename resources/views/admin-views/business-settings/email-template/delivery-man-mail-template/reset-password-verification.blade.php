@@ -1,18 +1,12 @@
+{{-- For the one on the road: the code of a new password, large enough to read beside the wheel. --}}
 <div>
-    <div class="text-center">
-        <img width="100" class="mb-4" id="view-mail-icon"
-             src="{{ $template->image_full_url['path'] ?? dynamicAsset(path: 'public/assets/back-end/img/email-template/registration-verification.png')}}"
-             alt="">
-        <h3 class="mb-3 view-mail-title text-capitalize">
-            {{$title ?? translate('OTP_Verification_for_password_reset')}}
-        </h3>
-    </div>
-    <div class="view-mail-body">
-        {!! $body !!}
-    </div>
-    <h3 class="mb-3 text-center">
-        {{$data['verificationCode'] ?? '3123123'}}
-    </h3>
-    <hr>
+    <x-letter.opening scene="van" ground="street" :image="$template->image_full_url['path'] ?? null">
+        {{ $title ?? translate('OTP_Verification_for_password_reset') }}
+    </x-letter.opening>
+    <x-letter.body>
+        <x-letter.words class="view-mail-body">{!! $body !!}</x-letter.words>
+        <x-letter.code>{{ $data['verificationCode'] ?? '3123123' }}</x-letter.code>
+        @include('admin-views.business-settings.email-template.partials-design.footer-note')
+    </x-letter.body>
     @include('admin-views.business-settings.email-template.partials-design.footer')
 </div>

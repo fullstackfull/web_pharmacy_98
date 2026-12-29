@@ -1,172 +1,84 @@
-@php use App\Enums\DemoConstant; @endphp
-<!DOCTYPE html>
-<html lang="en">
+@php
+    use App\Enums\DemoConstant;
+    use App\Services\Storefront\StorefrontChoice;
 
-<head>
-    <meta charset="utf-8">
-    <meta name="_token" content="{{ csrf_token() }}">
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <meta name="robots" content="nofollow, noindex ">
-    <title>{{ translate($role) }} | {{ translate('login') }}</title>
-    <link rel="shortcut icon"
-        href="{{ getStorageImages(path: getWebConfig(name: 'company_fav_icon'), type: 'backend-logo') }}">
-
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap">
-
-    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/backend/libs/bootstrap/bootstrap.min.css') }}">
-    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/backend/webfonts/uicons-regular-rounded.css') }}">
-    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/backend/webfonts/uicons-solid-rounded.css') }}">
-
-    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/backend/admin/css/style.css') }}">
-    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/backend/admin/css/style-extended.css') }}">
-    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/backend/admin/css/custom.css') }}">
-
-    @if ($web_config['primary_color'])
-        <style>
-            :root {
-                --bs-primary: {!! $web_config['primary_color'] !!};
-            }
-        </style>
+    $markets = app(StorefrontChoice::class)->offered();
+@endphp
+<x-k.entry panel="admin" :title="translate($role) . ' | ' . translate('login')" :heading="translate('sign_in')"
+           :lead="translate('sign_in_to_run_the_stores')" :line="translate('every_shop_every_order_one_place')">
+    @if ($markets !== [])
+        <x-slot:under>
+            <ul class="k-entry__shops">
+                @foreach ($markets as $market)
+                    <li><i aria-hidden="true"></i><x-k.flag :market="$market['country']" :size="18" /><span>{{ $market['name'] }}</span></li>
+                @endforeach
+            </ul>
+        </x-slot:under>
     @endif
 
-    {!! ToastMagic::styles() !!}
-</head>
-<body>
-    <main id="content" role="main" class="main">
-        <div class="auth-wrapper">
-            <div class="auth-wrapper-left"
-                style="background: url('{{ dynamicAsset('public/assets/back-end/img/login-bg.webp') }}') no-repeat center center / cover">
-                <div class="auth-left-cont user-select-none">
-                    @php($eCommerceLogo = getWebConfig(name: 'company_web_logo'))
-                    <a class="d-inline-flex mb-5" href="{{ route('home') }}">
-                        <img width="310" src="{{ getStorageImages(path: $eCommerceLogo, type: 'backend-logo') }}"
-                            alt="Logo">
-                    </a>
-                    <h2 class="title h1">
-                        {{ translate('Make Your Business') }}
-                        <span class="fw-bold text-primary d-block text-capitalize">
-                            {{ translate('Profitable...') }}
-                        </span>
-                    </h2>
-                </div>
-            </div>
-            <div class="auth-wrapper-right">
-                @if (SOFTWARE_VERSION)
-                    <label class="badge badge-success text-bg-success float-end __inline-2 user-select-none">
-                        {{ translate('software_version') }} : {{ SOFTWARE_VERSION }}
-                    </label>
-                @endif
-                <div class="auth-wrapper-form">
-                    <form action="{{ route('login') }}" method="post" id="admin-login-form"
-                        class="admin-login-form-form">
-                        @csrf
-                        <div>
-                            <div class="mb-5 user-select-none">
-                                <h1 class="display-4">{{ translate('sign_in') }}</h1>
-                                <h1 class="h3 text-body mb-4">
-                                    {{ translate('welcome_back_to') }} {{ translate($role) }}
-                                    {{ translate('Login') }}
-                                </h1>
-                            </div>
-                        </div>
+    <form action="{{ route('login') }}" method="post" id="admin-login-form" class="admin-login-form-form">
+        @csrf
+        <input type="hidden" name="role" id="role" value="{{ $role }}">
 
-                        <input type="hidden" class="form-control mb-3" name="role" id="role"
-                            value="{{ $role }}">
-
-                        <div class="js-form-message form-group">
-                            <label class="form-label user-select-none" for="signingAdminEmail">
-                                {{ translate('your_email') }}
-                            </label>
-
-                            <input type="email" class="form-control form-control-lg" name="email"
-                                id="signingAdminEmail" tabindex="1" placeholder="email@address.com"
-                                value="{{ old('email') }}"
-                                aria-label="email@address.com" required data-msg="Please enter a valid email address.">
-                        </div>
-                        <div class="js-form-message form-group">
-                            <label class="form-label user-select-none" for="signingAdminPassword" tabindex="0">
-                                <span class="d-flex justify-content-between align-items-center">
-                                    {{ translate('password') }}
-                                </span>
-                            </label>
-
-                            <div class="input-group">
-                                <input type="password" class="js-toggle-password form-control form-control-lg"
-                                    name="password" id="signingAdminPassword"
-                                    placeholder="{{ translate('Minimum_8_characters_required') }}"
-                                    aria-label="{{ translate('Minimum_8_characters_required') }}" required
-                                    data-msg="{{ translate('your_password_is_invalid.') }} {{ translate('please_try_again.') }}">
-                                <div id="changePassTarget" class="input-group-append changePassTarget">
-                                    <a class="text-body-light" href="javascript:">
-                                        <i id="changePassIcon" class="fi fi-sr-eye-crossed"></i>
-                                    </a>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="form-group mb-2">
-                            <div class="form-check d-flex gap-2">
-                                <input type="checkbox" class="custom-control-input form-check-input checkbox--input"
-                                    id="termsCheckbox" name="remember">
-                                <label class="custom-control-label text-muted user-select-none" for="termsCheckbox">
-                                    {{ translate('remember_me') }}
-                                </label>
-                            </div>
-                        </div>
-
-                        <button type="submit" id="admin-login-btn" class="btn btn-lg btn-block btn-primary mt-2">
-                            {{ translate('sign_in') }}
-                        </button>
-                    </form>
-
-                    @if (config('app.mode') == 'demo')
-                        <div class="card-footer py-3">
-                            <div class="row align-items-center">
-                                <div class="col-10">
-                                    <div class="align-items-baseline d-flex flex-column gap-1">
-                                        <span id="admin-email" data-email="{{ DemoConstant::ADMIN['email'] }}">
-                                            {{ translate('email') }} : {{ DemoConstant::ADMIN['email'] }}
-                                        </span>
-                                        <span id="admin-password" data-password="{{ DemoConstant::ADMIN['password'] }}">
-                                            {{ translate('password') }} : {{ DemoConstant::ADMIN['password'] }}
-                                        </span>
-                                    </div>
-                                </div>
-                                <div class="col-2">
-                                    <button class="btn btn-primary icon-btn" id="copyLoginInfo">
-                                        <i class="fi fi-rr-copy"></i>
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    @endif
-                </div>
+        <div class="k-entry__field js-form-message">
+            <div class="k-entry__label"><label for="signingAdminEmail">{{ translate('your_email') }}</label></div>
+            <div class="k-entry__input">
+                <input type="email" class="form-control" name="email" id="signingAdminEmail" dir="ltr"
+                       placeholder="name@example.com" value="{{ old('email') }}" autocomplete="email" required>
             </div>
         </div>
-    </main>
 
-    <span id="message-copied_success" data-text="{{ translate('copied_successfully') }}"></span>
+        <div class="k-entry__field js-form-message">
+            <div class="k-entry__label"><label for="signingAdminPassword">{{ translate('password') }}</label></div>
+            <div class="k-entry__input">
+                <input type="password" class="js-toggle-password form-control" name="password" id="signingAdminPassword"
+                       autocomplete="current-password" required>
+                <a id="changePassTarget" class="k-entry__eye changePassTarget" href="javascript:void(0)" role="button" aria-label="{{ translate('show_password') }}">
+                    <span id="changePassIcon"><x-k.icon name="eye" :size="20" /></span>
+                </a>
+            </div>
+        </div>
 
-    <script src="{{ dynamicAsset(path: 'public/assets/new/back-end/libs/jquery/jquery-3.7.1.min.js') }}"></script>
-    <script src="{{ dynamicAsset(path: 'public/assets/backend/libs/bootstrap/bootstrap.bundle.min.js') }}"></script>
-    <script src="{{ dynamicAsset(path: 'public/assets/new/back-end/js/script.js') }}"></script>
-    <script src="{{ dynamicAsset(path: 'public/assets/new/back-end/js/script-extended.js') }}"></script>
-    <script src="{{ dynamicAsset(path: 'public/assets/backend/admin/js/auth.js') }}"></script>
+        @if ($asksForACode)
+            <div class="k-entry__field">
+                <div class="k-entry__label"><label for="signingAdminCode">{{ translate('code_from_your_authenticator_app') }}</label></div>
+                <div class="k-entry__input">
+                    <input type="text" class="form-control" name="{{ \App\Services\Staff\AdminSecondFactor::CODE_FIELD }}" id="signingAdminCode" maxlength="32"
+                           autocomplete="one-time-code" autocapitalize="off" spellcheck="false" aria-describedby="signingAdminCodeHelp">
+                </div>
+                <small id="signingAdminCodeHelp" class="k-entry__hint">
+                    {{ translate('only_the_accounts_of_the_top_management_need_it_and_a_recovery_code_is_taken_in_its_place') }}
+                </small>
+            </div>
+        @endif
 
-    {!! ToastMagic::scripts() !!}
+        <div class="k-entry__remember">
+            <input type="checkbox" id="termsCheckbox" name="remember">
+            <label for="termsCheckbox">{{ translate('remember_me') }}</label>
+        </div>
 
-    @if ($errors->any())
-        <script>
-            "use strict";
-            @foreach ($errors->all() as $error)
-                toastMagic.error('{{ $error }}');
-            @endforeach
-        </script>
+        <button type="submit" id="admin-login-btn" class="k-entry__button">{{ translate('sign_in') }}</button>
+    </form>
+
+    @if (config('app.mode') == 'demo')
+        <div class="k-entry__demo">
+            <div>
+                <strong>{{ translate('demo_login') }}</strong>
+                <span id="admin-email" data-email="{{ DemoConstant::ADMIN['email'] }}">{{ translate('email') }}: {{ DemoConstant::ADMIN['email'] }}</span>
+                <span id="admin-password" data-password="{{ DemoConstant::ADMIN['password'] }}">{{ translate('password') }}: {{ DemoConstant::ADMIN['password'] }}</span>
+            </div>
+            <button type="button" id="copyLoginInfo" aria-label="{{ translate('copy') }}"><x-k.icon name="copy" :size="18" /></button>
+        </div>
+    @endif
+    @if (SOFTWARE_VERSION)
+        <p class="k-entry__hint">v{{ SOFTWARE_VERSION }}</p>
     @endif
 
-
-</body>
-
-</html>
+    <x-slot:scripts>
+        <script src="{{ dynamicAsset(path: 'public/assets/new/back-end/libs/jquery/jquery-3.7.1.min.js') }}"></script>
+        <script src="{{ dynamicAsset(path: 'public/assets/backend/libs/bootstrap/bootstrap.bundle.min.js') }}"></script>
+        <script src="{{ dynamicAsset(path: 'public/assets/new/back-end/js/script.js') }}"></script>
+        <script src="{{ dynamicAsset(path: 'public/assets/new/back-end/js/script-extended.js') }}"></script>
+        <script src="{{ dynamicAsset(path: 'public/assets/backend/admin/js/auth.js') }}"></script>
+    </x-slot:scripts>
+</x-k.entry>

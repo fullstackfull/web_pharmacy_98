@@ -1,41 +1,46 @@
+@use('App\Services\SellerCenter\Shell')
+@php($shopName = $product->added_by === 'seller' ? ($product->seller?->shop?->name ?? getInHouseShopConfig(key: 'name')) : getInHouseShopConfig(key: 'name'))
+{{-- The paper's writer reads no `dir="auto"`, so each name says itself which way it runs: a shortened one then ends at its own end. --}}
+@php($runs = static fn (?string $name): string => preg_match('/\p{Arabic}/u', (string) $name) ? 'rtl' : 'ltr')
 <!DOCTYPE html>
-<html lang="en">
-
+<html dir="{{ Shell::isRtl() ? 'rtl' : 'ltr' }}">
 <head>
-    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
-    <title>{{ translate("product_Barcode") }}</title>
-    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/back-end/css/bootstrap.css') }}" />
+    <meta charset="utf-8">
+    <title>{{ translate('product_barcode') }}</title>
+    <style>
+        body { font-family: tajawal, sans-serif; font-size: 10pt; color: #0B2E22; }
+        table { width: 100%; border-collapse: separate; border-spacing: 2.5mm; }
+        tr { page-break-inside: avoid; }
+        td { width: 33.33%; padding: 3.5mm 2.5mm; border: 0.25mm dashed #B9A06B; text-align: center; vertical-align: top; }
+        .blank { border: 0; }
+        .shop { color: #4F6B60; font-size: 8.5pt; }
+        .name { font-weight: bold; }
+        .price { color: #053522; font-size: 11.5pt; font-weight: bold; }
+        .code { font-size: 9pt; }
+    </style>
 </head>
-
 <body>
-    @if ($quantity)
-        <div class="container">
-            <div class="row">
-                @for ($i = 0; $i < $quantity; $i++)
-                    @if ($i % 3 == 0 && $i != 0)
-            </div>
-            <div class="row">
-    @endif
-    <div align="center" class="col-xs-4" style="border: 1px dotted #CCC; margin: 5px; width: 27%;">
-        <span class="text-capitalize text-bold">
-            @if($product->added_by == 'seller')
-                {{ isset($product?->seller?->shop->name) ? Str::limit($product->seller->shop->name, 20) : getInHouseShopConfig(key: 'name') }}
-            @elseif($product->added_by == 'admin')
-                {{ getInHouseShopConfig(key: 'name') }}
-            @endif
-        </span>
-        <span class="product-name" style="display: block">{{ Str::limit($product->name, 30) }}</span>
-        <span class="currency">
-            {{ $product['selling_price'] . ' ' . setCurrencySymbol(amount: usdToDefaultCurrency(amount: $product->unit_price), currencyCode: getCurrencyCode())  }}</span>
-        <br>
-        <div class="bar-code" style="margin-left: 10px !important; font-weight:bold">{!! DNS1D::getBarcodeHTML($product->code, 'C128') !!}</div>
-        <p class="">{{ translate('code') }} :
-            {{ $product->code }}</p>
-    </div>
-    @endfor
-    </div>
-    </div>
-    @endif
+@if ($quantity)
+    <table>
+        @foreach (array_chunk(range(1, $quantity), 3) as $row)
+            <tr>
+                @foreach ($row as $label)
+                    <td>
+                        <div class="shop" dir="{{ $runs($shopName) }}">{{ Str::limit($shopName, 30) }}</div>
+                        <div class="name" dir="{{ $runs($product->name) }}">{{ Str::limit($product->name, 24) }}</div>
+                        <div class="price"><bdo dir="ltr">{{ productMoney(product: $product, amount: $product->unit_price) }}</bdo></div>
+                        @if ($product->scan_code)
+                            <barcode code="{{ $product->scan_code }}" type="C128A" size="0.8" height="1"/>
+                        @endif
+                        <div class="code">{{ $product->barcode ? translate('barcode') : translate('code') }}: <bdo dir="ltr">{{ $product->scan_code }}</bdo></div>
+                    </td>
+                @endforeach
+                @for ($blank = count($row); $blank < 3; $blank++)
+                    <td class="blank"></td>
+                @endfor
+            </tr>
+        @endforeach
+    </table>
+@endif
 </body>
-
 </html>

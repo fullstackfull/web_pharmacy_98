@@ -1,67 +1,41 @@
-<div class="col-xl-4">
-    <div class="card border h-100 d-flex justify-content-center align-items-center">
-        <div class="card-body d-flex flex-column gap-10 align-items-center justify-content-center">
-            <img width="48" class="mb-2" src="{{dynamicAsset(path: 'public/assets/back-end/img/inhouse-earning.png')}}" alt="">
-            <h3 class="for-card-count mb-0 fz-24">{{setCurrencySymbol(amount: usdToDefaultCurrency(amount: $data['inhouse_earning']), currencyCode: getCurrencyCode())}}</h3>
-            <div class="text-capitalize mb-0 fs-14 text-dark fw-semibold">
-                {{translate('in-house_earning')}}
-            </div>
-        </div>
+@php
+    $columns = [
+        'inhouse_earning' => translate('in-house_earning'),
+        'commission_earned' => translate('commission_earned'),
+        'delivery_charge_earned' => translate('delivery_charge_earned'),
+        'total_tax_collected' => translate('total_tax_collected'),
+        'pending_amount' => translate('pending_amount'),
+    ];
+@endphp
+{{-- One line for every currency: amounts of different currencies are never added to each other here, so there is no line of totals, and the bar under an amount
+     is as long as its share of the largest amount of its own line. A wallet kept in one row since
+     before its currencies were kept apart holds their sum already: its line names them all, says so once, and writes its figures without a sign. --}}
+<x-k.pane class="k-accounts" :title="translate('Admin_Wallet')">
+    <div class="k-accounts__frame" tabindex="0" role="group" aria-label="{{ translate('Admin_Wallet') }}">
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col">{{ translate('currency') }}</th>
+                    @foreach ($columns as $label)<th scope="col">{{ $label }}</th>@endforeach
+                </tr>
+            </thead>
+            <tbody>
+                @foreach ($data['platformWallets'] as $wallet)
+                    @php
+                        $isMixed = $wallet['money']->addsSeveralCurrencies();
+                        $most = max(1e-9, ...array_map(fn (string $figure): float => (float) $wallet['figures'][$figure], array_keys($columns)));
+                    @endphp
+                    <tr @class(['is-mixed' => $isMixed])>
+                        <th scope="row">
+                            {{ collect($wallet['money']->currencyCodes())->sort()->implode(' + ') }}
+                            @if ($isMixed)<small>{{ translate('several_currencies_added_together') }}</small>@endif
+                        </th>
+                        @foreach ($columns as $figure => $label)
+                            <td @class(['k-num', 'is-waiting-for' => $figure === 'pending_amount']) data-label="{{ $label }}" style="--k-part:{{ round(max(0, $wallet['figures'][$figure]) / $most * 100, 1) }}">{{ $isMixed ? number_format($wallet['money']->figure(amount: $wallet['figures'][$figure]), $wallet['money']->decimals()) : $wallet['money']->written(amount: $wallet['figures'][$figure]) }}</td>
+                        @endforeach
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
     </div>
-</div>
-<div class="col-xl-8">
-    <div class="row g-2">
-        <div class="col-md-6">
-            <div class="card border card-body h-100 justify-content-center">
-                <div class="d-flex gap-2 justify-content-between align-items-center">
-                    <div class="d-flex flex-column align-items-start">
-                        <h3 class="mb-1 fz-24">{{setCurrencySymbol(amount: usdToDefaultCurrency(amount: $data['commission_earned']), currencyCode: getCurrencyCode())}}</h3>
-                        <div class="text-capitalize mb-0 fs-14 text-dark">{{translate('commission_earned')}}</div>
-                    </div>
-                    <div>
-                        <img width="40" class="mb-2" src="{{dynamicAsset(path: 'public/assets/back-end/img/ce.png')}}" alt="">
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6">
-            <div class="card border card-body h-100 justify-content-center">
-                <div class="d-flex gap-2 justify-content-between align-items-center">
-                    <div class="d-flex flex-column align-items-start">
-                        <h3 class="mb-1 fz-24">{{setCurrencySymbol(amount: usdToDefaultCurrency(amount: $data['delivery_charge_earned']), currencyCode: getCurrencyCode())}}</h3>
-                        <div class="text-capitalize mb-0 fs-14 text-dark">{{translate('delivery_charge_earned')}}</div>
-                    </div>
-                    <div>
-                        <img width="40" class="mb-2" src="{{dynamicAsset(path: 'public/assets/back-end/img/dce.png')}}" alt="">
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6">
-            <div class="card border card-body h-100 justify-content-center">
-                <div class="d-flex gap-2 justify-content-between align-items-center">
-                    <div class="d-flex flex-column align-items-start">
-                        <h3 class="mb-1 fz-24">{{setCurrencySymbol(amount: usdToDefaultCurrency(amount: $data['total_tax_collected']), currencyCode: getCurrencyCode())}}</h3>
-                        <div class="text-capitalize mb-0 fs-14 text-dark">{{translate('total_tax_collected')}}</div>
-                    </div>
-                    <div>
-                        <img width="40" class="mb-2" src="{{dynamicAsset(path: 'public/assets/back-end/img/ttc.png')}}" alt="">
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-6">
-            <div class="card border card-body h-100 justify-content-center">
-                <div class="d-flex gap-2 justify-content-between align-items-center">
-                    <div class="d-flex flex-column align-items-start">
-                        <h3 class="mb-1 fz-24">{{setCurrencySymbol(amount: usdToDefaultCurrency(amount: $data['pending_amount']), currencyCode: getCurrencyCode())}}</h3>
-                        <div class="text-capitalize mb-0 fs-14 text-dark">{{translate('pending_amount')}}</div>
-                    </div>
-                    <div>
-                        <img width="40" class="mb-2" src="{{dynamicAsset(path: 'public/assets/back-end/img/pa.png')}}" alt="">
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
+</x-k.pane>

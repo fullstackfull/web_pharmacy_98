@@ -1,180 +1,98 @@
 @extends('layouts.admin.app')
 
-@section('title', translate('Theme_Settings'))
+@section('title', translate('logo_and_icon_of_the_store'))
 
 @section('content')
-    <div class="content container-fluid">
-        <x-ui.page-header title="Theme_Settings" subtitle="branding_colors_typography_and_layout_for_the_storefront">
-            <a href="{{ route('admin.theme.index') }}" class="btn btn-outline-secondary">{{ translate('Theme_Management') }}</a>
-            @if($version)
-                <a href="{{ route('admin.theme.builder.index', ['version' => $version->id]) }}" class="btn btn-primary">
-                    {{ translate('Open_Theme_Builder') }}
-                </a>
-            @endif
-        </x-ui.page-header>
+    <div class="content container-fluid k-studio">
+        <x-k.area name="studio" script />
+        <x-k.page-header :title="translate('logo_and_icon_of_the_store')" :subtitle="translate('colours_fonts_sizes_and_motion_are_chosen_in_the_theme_builder')">
+            <x-slot:actions>
+                <a href="{{ route('admin.theme.index') }}" class="k-btn k-btn--secondary">{{ translate('Theme_Management') }}</a>
+                @if($version)
+                    <a href="{{ route('admin.theme.builder.index', ['version' => $version->id]) }}" class="k-btn k-btn--secondary">{{ translate('Open_Theme_Builder') }}</a>
+                @endif
+            </x-slot:actions>
+        </x-k.page-header>
 
         @if(!$version)
-            <x-ui.empty-state title="no_theme_version_is_available_create_a_theme_first" icon="fi-rr-palette">
-                <a href="{{ route('admin.theme.index') }}" class="btn btn-sm btn-primary">{{ translate('Theme_Management') }}</a>
-            </x-ui.empty-state>
+            <x-k.empty scene="door" :title="translate('no_theme_version_is_available_create_a_theme_first')">
+                <x-slot:action><a href="{{ route('admin.theme.index') }}" class="k-btn k-btn--primary">{{ translate('Theme_Management') }}</a></x-slot:action>
+            </x-k.empty>
         @else
             @unless($editable)
-                <div class="alert alert-warning">
-                    {{ translate('this_version_is_published_and_read_only_duplicate_it_to_a_draft_to_edit') }}
-                </div>
+                <p class="k-under__said"><x-k.icon name="lock" :size="18" /> {{ translate('this_version_is_published_and_read_only_duplicate_it_to_a_draft_to_edit') }}</p>
             @endunless
 
-            <form action="{{ route('admin.theme.settings.update') }}" method="post">
+            {{-- The sign over the door: what is written here hangs at the head of the app at once, in the small shop beside it. --}}
+            <form action="{{ route('admin.theme.settings.update') }}" method="post" class="k-sign" data-k-sign>
                 @csrf
                 <input type="hidden" name="version_id" value="{{ $version->id }}">
 
-                <div class="row g-3">
-                    {{-- Branding --}}
-                    <div class="col-lg-6">
-                        <div class="card h-100">
-                            <div class="card-header"><h5 class="mb-0">{{ translate('branding') }}</h5></div>
-                            <div class="card-body">
-                                @foreach(['logo', 'mobile_logo', 'favicon'] as $field)
-                                    <div class="form-group">
-                                        <label class="form-label" for="branding-{{ $field }}">{{ translate($field) }}</label>
-                                        <input type="text" dir="ltr" id="branding-{{ $field }}"
-                                               name="settings[branding][{{ $field }}]"
-                                               class="form-control" @disabled(!$editable)
-                                               value="{{ $settings['branding'][$field] ?? '' }}"
-                                               placeholder="https://…">
-
-                                        {{-- Click an uploaded image to fill the field above. Without this the
-                                             upload feature would only produce a URL to copy by hand. --}}
-                                        @if($editable && $assets->isNotEmpty())
-                                            <div class="d-flex flex-wrap gap-2 mt-2">
-                                                @foreach($assets as $asset)
-                                                    <button type="button"
-                                                            class="btn btn-sm btn-outline-secondary p-1 js-pick-theme-asset"
-                                                            data-target="branding-{{ $field }}"
-                                                            data-url="{{ $asset->url }}"
-                                                            title="{{ $asset->label ?? $asset->mime_type }}">
-                                                        <img src="{{ $asset->url }}" alt="{{ $asset->label ?? translate('theme_image') }}"
-                                                             style="width:34px;height:34px;object-fit:contain;">
-                                                    </button>
-                                                @endforeach
-                                            </div>
-                                        @endif
-                                    </div>
-                                @endforeach
-                                <div class="row">
-                                    @foreach(['logo_width', 'logo_height'] as $field)
-                                        <div class="col-6 form-group">
-                                            <label class="form-label">{{ translate($field) }}</label>
-                                            <input type="number" name="settings[branding][{{ $field }}]"
-                                                   class="form-control" @disabled(!$editable)
-                                                   value="{{ $settings['branding'][$field] ?? '' }}">
-                                        </div>
-                                    @endforeach
-                                </div>
-                            </div>
+                <div class="k-sign__over" aria-hidden="true">
+                    <div class="k-window">
+                        <div class="k-window__bar">
+                            <span class="k-sign__tab"><img src="{{ getStorageImages(path: getWebConfig(name: 'company_fav_icon'), type: 'backend-logo') }}" alt=""><i></i></span>
+                            <span class="k-window__address">{{ preg_replace('#^https?://#', '', url('/')) }}</span>
                         </div>
+                        <div class="k-sign__site"><img src="{{ getStorageImages(path: getWebConfig(name: 'company_web_logo'), type: 'logo') }}" alt=""><span><i></i><i></i><i></i></span></div>
+                        <div class="k-pagephone__drawn"><x-k.shape of="hero" /></div>
                     </div>
-
-                    {{-- Colors --}}
-                    <div class="col-lg-6">
-                        <div class="card h-100">
-                            <div class="card-header"><h5 class="mb-0">{{ translate('colors') }}</h5></div>
-                            <div class="card-body">
-                                <div class="row">
-                                    @foreach($defaults['colors'] as $key => $default)
-                                        <div class="col-6 col-xl-4 form-group">
-                                            <label class="form-label">{{ translate($key) }}</label>
-                                            <div class="d-flex align-items-center gap-2">
-                                                <input type="color" name="settings[colors][{{ $key }}]"
-                                                       class="form-control form-control-color p-1" @disabled(!$editable)
-                                                       value="{{ $settings['colors'][$key] ?? $default }}"
-                                                       aria-label="{{ translate($key) }}">
-                                                <code dir="ltr" class="small">{{ $settings['colors'][$key] ?? $default }}</code>
-                                            </div>
-                                        </div>
-                                    @endforeach
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {{-- Typography --}}
-                    <div class="col-lg-6">
-                        <div class="card h-100">
-                            <div class="card-header">
-                                <h5 class="mb-0">{{ translate('typography') }}</h5>
-                                <small class="text-muted">{{ translate('arabic_and_english_fonts_can_be_configured_separately') }}</small>
-                            </div>
-                            <div class="card-body">
-                                <div class="row">
-                                    @foreach(['heading_font' => 'english', 'body_font' => 'english', 'heading_font_ar' => 'arabic', 'body_font_ar' => 'arabic'] as $field => $scriptLabel)
-                                        <div class="col-md-6 form-group">
-                                            <label class="form-label">
-                                                {{ translate($field) }}
-                                                <span class="badge badge-soft-secondary">{{ translate($scriptLabel) }}</span>
-                                            </label>
-                                            <input type="text" dir="ltr" name="settings[typography][{{ $field }}]"
-                                                   class="form-control" @disabled(!$editable)
-                                                   value="{{ $settings['typography'][$field] ?? '' }}">
-                                        </div>
-                                    @endforeach
-                                    <div class="col-6 form-group">
-                                        <label class="form-label">{{ translate('base_font_size') }}</label>
-                                        <input type="number" name="settings[typography][base_font_size]"
-                                               class="form-control" @disabled(!$editable)
-                                               value="{{ $settings['typography']['base_font_size'] ?? 16 }}">
-                                    </div>
-                                    <div class="col-6 form-group">
-                                        <label class="form-label">{{ translate('line_height') }}</label>
-                                        <input type="number" step="0.1" name="settings[typography][line_height]"
-                                               class="form-control" @disabled(!$editable)
-                                               value="{{ $settings['typography']['line_height'] ?? 1.6 }}">
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {{-- Layout --}}
-                    <div class="col-lg-6">
-                        <div class="card h-100">
-                            <div class="card-header"><h5 class="mb-0">{{ translate('layout') }}</h5></div>
-                            <div class="card-body">
-                                <div class="row">
-                                    @foreach(['container_width', 'page_spacing', 'border_radius'] as $field)
-                                        <div class="col-md-4 form-group">
-                                            <label class="form-label">{{ translate($field) }}</label>
-                                            <input type="number" name="settings[layout][{{ $field }}]"
-                                                   class="form-control" @disabled(!$editable)
-                                                   value="{{ $settings['layout'][$field] ?? '' }}">
-                                        </div>
-                                    @endforeach
-                                    @foreach(['button_style' => ['rounded','pill','square'], 'input_style' => ['outline','filled','underline'], 'card_style' => ['shadow','border','flat']] as $field => $options)
-                                        <div class="col-md-4 form-group">
-                                            <label class="form-label">{{ translate($field) }}</label>
-                                            <select name="settings[layout][{{ $field }}]" class="form-control" @disabled(!$editable)>
-                                                @foreach($options as $option)
-                                                    <option value="{{ $option }}" @selected(($settings['layout'][$field] ?? '') === $option)>
-                                                        {{ translate($option) }}
-                                                    </option>
-                                                @endforeach
-                                            </select>
-                                        </div>
-                                    @endforeach
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                    <div class="k-phone"><div class="k-phone__screen">
+                        <div class="k-sign__head"><img data-k-sign-shown data-k-sign-ours="{{ dynamicAsset('public/assets/aura/brand/aura-logo-green.svg') }}" src="{{ dynamicAsset('public/assets/aura/brand/aura-logo-green.svg') }}" alt=""></div>
+                        <div class="k-pagephone__drawn">@foreach (['hero', 'circles', 'rail', 'tiles'] as $shape)<x-k.shape :of="$shape" />@endforeach</div>
+                    </div></div>
                 </div>
 
-                @if($editable)
-                    <div class="d-flex gap-2 mt-3">
-                        <button type="submit" class="btn btn-primary">{{ translate('save_draft') }}</button>
-                        <span class="text-muted small align-self-center">
-                            {{ translate('changes_apply_to_the_storefront_only_after_you_publish_the_draft') }}
-                        </span>
+                <div class="k-sign__fields">
+                    <h2 class="k-title">{{ translate('branding') }}</h2>
+                    @foreach(['logo', 'mobile_logo', 'favicon'] as $field)
+                        <div class="k-sign__field">
+                            <x-k.field :label="translate($field)" for="branding-{{ $field }}" :hint="match ($field) {
+                                'logo' => translate('the_app_shows_it_when_there_is_no_logo_for_the_phone'), 'mobile_logo' => translate('this_one_stands_at_the_head_of_the_app'), default => null,
+                            }">
+                                <input type="text" dir="ltr" id="branding-{{ $field }}"
+                                       name="settings[branding][{{ $field }}]"
+                                       class="k-input" @disabled(!$editable)
+                                       value="{{ $settings['branding'][$field] ?? '' }}"
+                                       placeholder="https://…" data-k-sign-from="{{ $field }}">
+                            </x-k.field>
+                            <p class="k-sign__broken" data-k-sign-broken hidden role="status">{{ translate('no_picture_opens_at_this_address') }}</p>
+                            {{-- Click an uploaded image to fill the field above. Without this the upload feature would only produce a URL to copy by hand. --}}
+                            @if($editable && $assets->isNotEmpty())
+                                <div class="k-sign__shelf">
+                                    @foreach($assets as $asset)
+                                        <button type="button"
+                                                class="js-pick-theme-asset"
+                                                data-target="branding-{{ $field }}"
+                                                data-url="{{ $asset->url }}"
+                                                title="{{ $asset->label ?? $asset->mime_type }}">
+                                            <img src="{{ $asset->url }}" alt="{{ $asset->label ?? translate('theme_image') }}" loading="lazy" decoding="async">
+                                        </button>
+                                    @endforeach
+                                </div>
+                            @endif
+                        </div>
+                    @endforeach
+                    @if($editable && $assets->isEmpty())
+                        <p class="k-sign__more">{{ translate('pictures_you_upload_to_the_design_can_be_chosen_here') }} <a href="{{ route('admin.app-builder.media') }}">{{ translate('upload_an_image') }}</a></p>
+                    @endif
+                    <div class="k-sign__size">
+                        @foreach(['logo_width', 'logo_height'] as $field)
+                            <x-k.field :label="translate($field)" for="branding-{{ $field }}">
+                                <input type="number" id="branding-{{ $field }}" name="settings[branding][{{ $field }}]"
+                                       class="k-input" @disabled(!$editable)
+                                       value="{{ $settings['branding'][$field] ?? '' }}">
+                            </x-k.field>
+                        @endforeach
                     </div>
-                @endif
+                    @if($editable)
+                        <div class="k-sign__save">
+                            <button type="submit" class="k-btn k-btn--primary k-btn--lg">{{ translate('save_draft') }}</button>
+                            <p>{{ translate('changes_apply_to_the_storefront_only_after_you_publish_the_draft') }}</p>
+                        </div>
+                    @endif
+                    <p class="k-sign__more">{{ translate('the_logo_and_the_icon_of_the_website_are_changed_in') }} <a href="{{ route('admin.business-settings.website-setup') }}">{{ translate('website_setup') }}</a></p>
+                </div>
             </form>
         @endif
     </div>

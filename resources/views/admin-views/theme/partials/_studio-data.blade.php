@@ -1,0 +1,33 @@
+{{-- The marks the scripts of the studio write into rows of their own. --}}
+<template id="ts-icons">@foreach (['image', 'play', 'grid', 'eye', 'eye-off', 'trash', 'chevron-start'] as $mark)<span data-mark="{{ $mark }}"><x-k.icon :name="$mark" :size="16" /></span>@endforeach</template>
+<script type="application/json" id="ts-data">{!! json_encode([
+    'look' => $look,
+    'schema' => $lookSchema,
+    'history' => $history,
+    'words' => $words,
+    'segments' => (object) ($segmentAudiences ?? []),
+    'storefront' => $selectedStorefront ?? null,
+    'markets' => (object) $marketNames,
+    'labels' => array_map(fn (array $definition): string => $componentWords[$definition['label']], $sectionTypes),
+    'demo' => ['folders' => \App\Services\Theme\Studio\DemoPictures::FOLDERS, 'files' => app(\App\Services\Theme\Studio\DemoPictures::class)->copiesIn(themeId: (int) $version->theme_id)],
+    'filmServerKb' => \App\Services\Media\MediaSpecifications::serverTakes(),
+    'urls' => [
+        'look' => route('admin.theme.studio.look'),
+        'undo' => route('admin.theme.studio.undo'),
+        'redo' => route('admin.theme.studio.redo'),
+        'copy' => route('admin.theme.studio.sections.copy'),
+        'pictures' => route('admin.theme.studio.pictures'),
+        'library' => route('admin.theme.builder.media.library'),
+        'upload' => route('admin.theme.builder.media.upload'),
+        'remove' => route('admin.theme.builder.media.delete'),
+        'describe' => route('admin.theme.studio.media.describe'),
+        'crop' => route('admin.theme.studio.media.crop'),
+        'exchange' => route('admin.theme.studio.media.exchange'),
+        'adopt' => route('admin.theme.studio.media.adopt'),
+        'parts' => route('admin.theme.studio.parts'),
+        'take' => route('admin.theme.studio.parts.take'),
+        'keep' => route('admin.theme.studio.parts.keep'),
+        'put' => route('admin.theme.studio.parts.put'),
+        'forget' => route('admin.theme.studio.parts.forget'),
+    ],
+], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) !!}</script>

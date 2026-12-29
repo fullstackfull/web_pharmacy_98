@@ -29,7 +29,7 @@
                     <li>
                         <div class="language-dropdown text-capitalize">
                             <button class="border-0 fs-14 d-flex align-items-center gap-1 fw-normal bg-transparent dropdown-toggle text-capitalize" data-bs-toggle="dropdown">
-                                @foreach($web_config['language'] as $data)
+                                @foreach((is_array($web_config['language']) ? $web_config['language'] : []) as $data)
                                     @if($data['code'] == getDefaultLanguage())
                                             <?php
                                             $langFlagCode = $data['code'];
@@ -46,7 +46,7 @@
                                 @endforeach
                             </button>
                             <ul class="dropdown-menu">
-                                @foreach($web_config['language'] as $key =>$data)
+                                @foreach((is_array($web_config['language']) ? $web_config['language'] : []) as $key =>$data)
                                     @if($data['status'] == 1)
                                         <?php
                                             $langFlagCode = $data['code'];
@@ -205,7 +205,7 @@
                                     </li>
                                     <li class="py-1 px-2">
                                         <a href="{{ route('customer.auth.sign-up') }}" class="dropdown-item d-flex align-items-center gap-10px">
-                                            <i class="fi fi-rr-circle-user"></i> {{ translate('Sign Up') }}
+                                            <i class="fi fi-rr-circle-user"></i> {{ translate('Sign_up') }}
                                         </a>
                                     </li>
                                 </ul>
@@ -330,10 +330,10 @@
                     @if(!auth('customer')->check())
                     <div class="d-flex justify-content-center mt-auto gap-2 bg-white shadow-sm border-top p-3">
                         <a href="{{ route('customer.auth.login') }}" class="btn w-100 bg-light back-to-ecommerce d-flex align-items-center gap-2">
-                           <i class="fi fi-sr-user"></i> {{ translate('Log In') }}
+                           <i class="fi fi-sr-user"></i> {{ translate('Log_in.') }}
                         </a>
                         <a href="{{ route('customer.auth.sign-up') }}" class="btn w-100 bg-light back-to-ecommerce d-flex align-items-center gap-2">
-                           <i class="fi fi-sr-sign-in-alt"></i> {{ translate('Sign Up') }}
+                           <i class="fi fi-sr-sign-in-alt"></i> {{ translate('Sign_up') }}
                         </a>
                     </div>
                     @endif
@@ -374,7 +374,7 @@
                                 @if(getWebConfig(name: 'product_brand'))
                                 <li class="has-sub-item has-dropdown-arrow">
                                     <span class="cursor-pointer text-capitalize no-follow-link d-flex align-items-center gap-5px fs-16 fw-normal text-white">
-                                        {{ translate('All Brands') }}
+                                        {{ translate('all_brands') }}
                                     </span>
                                     <ul class="sub-menu list-inline">
                                         @php($brandIndex=0)

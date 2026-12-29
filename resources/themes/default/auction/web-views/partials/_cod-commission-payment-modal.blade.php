@@ -1,6 +1,6 @@
 @php
     $codCommissionAmount  = $auctionProduct?->admin_commission ?? 0;
-    $codWalletBalance     = (float) (Auth::guard('customer')->user()?->wallet_balance ?? 0);
+    $codWalletBalance     = Auth::guard('customer')->check() ? (float) app(\App\Services\Wallet\MarketBalanceReader::class)->wallet(customer: Auth::guard('customer')->user()) : 0.0;
     $codWalletCoversAll   = $codWalletBalance >= $codCommissionAmount;
     $codWalletRemaining   = max(0, $codWalletBalance - $codCommissionAmount);
     $codWalletPaid        = min($codWalletBalance, $codCommissionAmount);
@@ -14,7 +14,7 @@
 
             <div class="modal-header border-0 justify-content-center pe-4">
                 <h1 class="modal-title fs-18 fw-semibold title-clr text-center" id="auctionCodCommissionModalLabel">
-                    {{ translate('Choose_Payment_Method') }}
+                    {{ translate('choose_Payment_Method') }}
                 </h1>
                 <button type="button"
                         class="position-absolute top-0 inset-inline-end-0 m-2 btn p-0 text-light-gray bg-secondary rounded-circle d-center w-35px h-35px min-w-35px"
@@ -97,7 +97,7 @@
                                            value="offline_payment">
                                     <label for="cod-commission-pay-offline"
                                            class="fw-bold fs-14 title-clr mb-0 cursor-pointer">
-                                        {{ translate('Pay_Offline') }}
+                                        {{ translate('Pay_offline') }}
                                     </label>
                                 </span>
                                 <div data-toggle="tooltip"
@@ -123,7 +123,7 @@
                     @if(isset($digital_payment) && $digital_payment['status'] == 1 && count($payment_gateways_list) > 0)
                         <div class="border rounded p-3">
                             <div class="d-flex flex-column gap-xxl-4 gap-3">
-                                <h6 class="fw-bold fs-14 title-clr mb-0">{{ translate('Pay_Via_Online') }}</h6>
+                                <h6 class="fw-bold fs-14 title-clr mb-0">{{ translate('Pay_via_online') }}</h6>
                                 @foreach($payment_gateways_list as $gateway)
                                     @php
                                         $gwExtra    = $gateway['additional_data'] ? json_decode($gateway['additional_data']) : null;
@@ -131,7 +131,7 @@
                                         if ($gwExtra?->gateway_image && file_exists(base_path('storage/app/public/payment_modules/gateway_image/' . $gwExtra->gateway_image))) {
                                             $gwImgPath = dynamicStorage(path: 'storage/app/public/payment_modules/gateway_image/' . $gwExtra->gateway_image);
                                         }
-                                        $gwLabel = $gwExtra?->gateway_title ?: str_replace('_', ' ', $gateway->key_name);
+                                        $gwLabel = $gwExtra?->gateway_title ?: translateIfKnown(str_replace('_', ' ', $gateway->key_name));
                                     @endphp
                                     <div class="d-flex align-items-center gap-2 justify-content-between w-100">
                                         <label class="d-flex align-items-center gap-1 fs-13 title-clr"

@@ -1,16 +1,12 @@
+{{-- What the product already comes in besides its colours, and the values the shop has recorded for it. --}}
 @foreach($choice_options as $key=>$choice)
-    <div class="col-md-12 col-lg-6">
-        <div class="form-group mb-0">
-            <input type="hidden" name="choice_no[]" value="{{ $choice_no[$key] ?? '' }}">
-            <label class="form-label">{{ $choice['title'] }}</label>
-            <input type="text" name="choice[]" value="{{ $choice['title'] }}" hidden>
-            <div class="">
-                <input type="text" class="form-control call-update-sku alpha-numeric-input"
-                       name="choice_options_{{$choice_no[$key]??''}}[]"
-                       data-role="tagsinput"
-                       value="@foreach($choice['options'] as $c){{$c.','}}@endforeach">
-            </div>
-        </div>
+    @php($attributeId = $choice_no[$key] ?? '')
+    <div class="k-field">
+        <input type="hidden" name="choice_no[]" value="{{ $attributeId }}">
+        <input type="hidden" name="choice[]" value="{{ $choice['title'] }}">
+        <label class="k-field__label" for="choice-options-{{ $attributeId }}">{{ $choice['title'] }}</label>
+        <input type="text" class="form-control call-update-sku alpha-numeric-input" id="choice-options-{{ $attributeId }}" name="choice_options_{{$attributeId}}[]" data-role="tagsinput"
+               value="@foreach($choice['options'] as $c){{$c.','}}@endforeach">
+        @include('admin-views.product.making._known-values')
     </div>
 @endforeach
-

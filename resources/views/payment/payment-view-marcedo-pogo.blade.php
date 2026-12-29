@@ -12,12 +12,9 @@
 @endpush
 
 @section('content')
-    <div class="container">
-        <div class="row justify-content-center align-items-center py-5 min-vh-100">
-            <div class="col-12 col-md-8 col-lg-6">
-                <div id="cardPaymentBrick_container"></div>
-            </div>
-        </div>
+    <div class="lk-card is-wide">
+        @include('payment.layouts._on-the-way', ['provider' => 'Mercado Pago', 'payment' => $data, 'title' => translate('you_pay_in_the_window_of_the_provider')])
+        <div id="cardPaymentBrick_container"></div>
     </div>
     <script>
         const mpLocales = {
@@ -40,7 +37,7 @@
         const renderCardPaymentBrick = async (bricksBuilder) => {
             const settings = {
                 initialization: {
-                    amount: {{$data->payment_amount}},
+                    amount: {{ $amount }},
                     payer: {
                         email: "",
                     },
