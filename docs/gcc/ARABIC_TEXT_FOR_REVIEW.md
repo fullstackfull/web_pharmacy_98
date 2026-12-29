@@ -32598,6 +32598,14 @@ scripts/validation/src/Dashboard.php
 return $this->section('ما الذي يُختبر', 'بدأ الاختبار من فرع `claude/system-validation` بهذه النسخ، ثم استمر على ما بُني بعدها إلى فرع التصميم الجديد. كل سطر في النتائج يحمل وقته.', ['المستودع', 'Commit SHA', 'الإصدار'], $rows, empty: 'لم تُكتب نقطة الأساس بعد.');
 ```
 
+### The shops of one country (1)
+
+`app/Services/MyFatoorah/GatewayConfigRepository.php`
+
+```php
+return 'MyFatoorah — ماي فاتورة' . (HomeCountry::is('SA') ? ' السعودية' : '');
+```
+
 ## Open pull requests
 
 **This heading overstates one thing: pull request 220 is CLOSED, not merged** (`state=closed`, `merged=false`, head `gcc/r15-bnpl-platform-core`). The tool reads
