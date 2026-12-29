@@ -159,8 +159,10 @@ jobs:
           restore-keys: composer-${{ matrix.php }}-
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --prefer-dist --no-scripts
-      - name: Environment (the example file carries a throwaway APP_KEY; no secret is used)
-        run: cp .env.example .env
+      - name: Environment (the example file carries no APP_KEY, so a throwaway one is made here; no secret is used)
+        run: |
+          cp .env.example .env
+          sed -i "s|^APP_KEY=$|APP_KEY=base64:$(head -c 32 /dev/urandom | base64)|" .env
       - name: strace (a deployment-tooling test watches the order in which a rollback restores and deletes)
         run: sudo apt-get install -y --no-install-recommends strace
       - name: Full test suite
@@ -430,7 +432,9 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --prefer-dist --no-scripts
       - name: Environment
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          sed -i "s|^APP_KEY=$|APP_KEY=base64:$(head -c 32 /dev/urandom | base64)|" .env
       - name: The engine is tuned for a database that is thrown away, not for surviving a crash
         # WHY, MEASURED. The comment on this job's ceiling already recorded that "MySQL 8 is several times slower than MariaDB on this
         # suite" and left the cause unnamed. It is the service container's defaults. MySQL 8 writes a binary log and fsyncs on every
@@ -551,8 +555,10 @@ jobs:
           restore-keys: composer-8.3-
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --prefer-dist --no-scripts
-      - name: Environment (the example file carries a throwaway APP_KEY; no secret is used)
-        run: cp .env.example .env
+      - name: Environment (the example file carries no APP_KEY, so a throwaway one is made here; no secret is used)
+        run: |
+          cp .env.example .env
+          sed -i "s|^APP_KEY=$|APP_KEY=base64:$(head -c 32 /dev/urandom | base64)|" .env
       - name: The tests that skip themselves everywhere else
         env:
           EXPECT_DB_DRIVER: sqlite
@@ -623,8 +629,10 @@ jobs:
           restore-keys: composer-8.3-
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --prefer-dist --no-scripts
-      - name: Environment (the example file carries a throwaway APP_KEY; no secret is used)
-        run: cp .env.example .env
+      - name: Environment (the example file carries no APP_KEY, so a throwaway one is made here; no secret is used)
+        run: |
+          cp .env.example .env
+          sed -i "s|^APP_KEY=$|APP_KEY=base64:$(head -c 32 /dev/urandom | base64)|" .env
       - name: Flutter, as its publisher ships it
         run: |
           curl --fail --silent --show-error --location --output "$RUNNER_TEMP/$FLUTTER_ARCHIVE" \
@@ -680,8 +688,10 @@ jobs:
           coverage: none
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --prefer-dist --no-scripts
-      - name: Environment (the example file carries a throwaway APP_KEY; no secret is used)
-        run: cp .env.example .env
+      - name: Environment (the example file carries no APP_KEY, so a throwaway one is made here; no secret is used)
+        run: |
+          cp .env.example .env
+          sed -i "s|^APP_KEY=$|APP_KEY=base64:$(head -c 32 /dev/urandom | base64)|" .env
       - name: Flutter, as its publisher ships it
         run: |
           curl --fail --silent --show-error --location --output "$RUNNER_TEMP/$FLUTTER_ARCHIVE" \
@@ -1095,9 +1105,11 @@ jobs:
       - name: Install the tip's own dependencies
         working-directory: hotfix
         run: composer install --no-interaction --no-progress --prefer-dist --no-scripts
-      - name: Environment (the example file carries a throwaway APP_KEY; no secret is used)
+      - name: Environment (the example file carries no APP_KEY, so a throwaway one is made here; no secret is used)
         working-directory: hotfix
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          sed -i "s|^APP_KEY=$|APP_KEY=base64:$(head -c 32 /dev/urandom | base64)|" .env
       - name: strace (a deployment-tooling test of the tip watches the order in which a rollback restores and deletes)
         run: sudo apt-get install -y --no-install-recommends strace
       - name: Every test of the tip, each on an empty database
@@ -1320,7 +1332,9 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --prefer-dist --no-scripts
       - name: Environment
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          sed -i "s|^APP_KEY=$|APP_KEY=base64:$(head -c 32 /dev/urandom | base64)|" .env
       - name: Tests against real MySQL (unique keys, locks, JSON key order, collation, decimals, dates)
         # -c phpunit.mysql.xml: phpunit.xml pins SQLite with <server> entries, which override this job's DB_* variables.
         run: |
@@ -1441,7 +1455,9 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --prefer-dist --no-scripts
       - name: Environment
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          sed -i "s|^APP_KEY=$|APP_KEY=base64:$(head -c 32 /dev/urandom | base64)|" .env
       - name: The engine is tuned for a database that is thrown away, not for surviving a crash
         # The same step the engine matrix job carries, and for the same reason: see the ceiling comment above. MariaDB 11.4 writes no
         # binary log, so sync_binlog is already 0 here and setting it changes nothing; the one that matters is
@@ -1529,7 +1545,9 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --prefer-dist --no-scripts
       - name: Environment
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          sed -i "s|^APP_KEY=$|APP_KEY=base64:$(head -c 32 /dev/urandom | base64)|" .env
       - name: Wallet tests with the database connection in strict mode
         # Its own job because tests/Feature/Wallet starts from an empty database: inside the serial run above it had to go LAST, and
         # the two together outgrew that job's 110 minutes -- run 651 was cancelled at exactly that, after 91 and 67 minutes in the two
@@ -1598,7 +1616,9 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --prefer-dist --no-scripts
       - name: Environment
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          sed -i "s|^APP_KEY=$|APP_KEY=base64:$(head -c 32 /dev/urandom | base64)|" .env
       - name: Staff scope and platform tests with the database connection in strict mode
         # The two COUPON OWNERSHIP classes ride here by name, not their directory. `tests/Feature/Security` is declared in
         # `CiStrictModeCoverageIsDeclaredTest::NOT_IN_A_STRICT_MODE_JOB` for a measured reason -- six failures that are one
@@ -1707,7 +1727,9 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --prefer-dist --no-scripts
       - name: Environment
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          sed -i "s|^APP_KEY=$|APP_KEY=base64:$(head -c 32 /dev/urandom | base64)|" .env
       # The runner carries MySQL 8's own client; MariaDB's dump is taken with MariaDB's, because each engine's client asks its own server
       # for tables the other has not got. The versions are printed so that a log says which pair was rehearsed.
       - name: The client a backup of this engine is taken with
@@ -1778,7 +1800,9 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --prefer-dist --no-scripts
       - name: Environment
-        run: cp .env.example .env
+        run: |
+          cp .env.example .env
+          sed -i "s|^APP_KEY=$|APP_KEY=base64:$(head -c 32 /dev/urandom | base64)|" .env
       - name: Storefront tests with the database connection in strict mode
         run: |
           status=0
