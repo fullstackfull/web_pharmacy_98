@@ -7,7 +7,10 @@ use App\Models\SellerApiKey;
 use App\Models\SellerAutomationRule;
 use App\Models\SellerWebhook;
 use App\Services\Marketplace\SellerOperationsOverview;
+use App\Services\Marketplace\ShopsByName;
+use App\Services\SellerCenter\Automation\RulePresenter;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 use Tests\Support\BuildsIssueSchema;
@@ -40,7 +43,7 @@ class SellerOperationsAdminTest extends TestCase
             'seller_automation_actions', 'seller_automation_runs', 'seller_automation_rules',
             'seller_webhook_deliveries', 'seller_webhooks', 'seller_api_keys',
             'seller_bulk_jobs', 'seller_staff', 'seller_roles', 'seller_insights',
-            'sellers', 'audit_logs', 'business_settings',
+            'sellers', 'shops', 'audit_logs', 'business_settings',
         ] as $table) {
             Schema::dropIfExists($table);
         }
@@ -56,6 +59,16 @@ class SellerOperationsAdminTest extends TestCase
             $table->string('f_name')->nullable();
             $table->string('l_name')->nullable();
             $table->string('status', 20)->default('approved');
+            $table->timestamp('deleted_at')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('shops', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('seller_id');
+            $table->string('name', 100);
+            $table->string('image', 30)->default('def.png');
+            $table->string('image_storage_type', 10)->nullable()->default('public');
             $table->timestamps();
         });
 
@@ -69,16 +82,16 @@ class SellerOperationsAdminTest extends TestCase
 
     private function installAutomation(): void
     {
-        (require base_path('database/migrations/2026_09_12_000001_create_seller_automation_tables.php'))->up();
-        (require base_path('database/migrations/2026_09_16_000001_record_who_created_deferred_seller_work.php'))->up();
-        (require base_path('database/migrations/2026_09_16_000002_record_who_suspended_an_automation_rule.php'))->up();
-        (require base_path('database/migrations/2026_09_16_000003_note_when_something_else_changed_what_a_rule_touched.php'))->up();
-        (require base_path('database/migrations/2026_09_17_000001_let_a_rule_be_pointed_at_part_of_the_catalogue.php'))->up();
+        (require base_path('database/installation-tables/2026_09_12_000001_create_seller_automation_tables.php'))->up();
+        (require base_path('database/installation-tables/2026_09_16_000001_record_who_created_deferred_seller_work.php'))->up();
+        (require base_path('database/installation-tables/2026_09_16_000002_record_who_suspended_an_automation_rule.php'))->up();
+        (require base_path('database/installation-tables/2026_09_16_000003_note_when_something_else_changed_what_a_rule_touched.php'))->up();
+        (require base_path('database/installation-tables/2026_09_17_000001_let_a_rule_be_pointed_at_part_of_the_catalogue.php'))->up();
     }
 
     private function installIntegrations(): void
     {
-        (require base_path('database/migrations/2026_09_14_000001_create_seller_integration_tables.php'))->up();
+        (require base_path('database/installation-tables/2026_09_14_000001_create_seller_integration_tables.php'))->up();
     }
 
     public function test_a_table_that_does_not_exist_reads_as_not_installed_rather_than_zero(): void
@@ -197,12 +210,15 @@ class SellerOperationsAdminTest extends TestCase
 
     public function test_shop_names_are_read_in_one_query_for_the_whole_page(): void
     {
-        $sellers = $this->overview()->sellersFor([self::SELLER, self::SELLER, null, 999]);
+        DB::enableQueryLog();
+        $names = ShopsByName::of([self::SELLER, self::SELLER, null, 999]);
 
         // Every list on these pages is "rows plus which shop", and looking the shop up per row is
         // how a twenty-five row page becomes twenty-six queries.
-        $this->assertTrue($sellers->has(self::SELLER));
-        $this->assertFalse($sellers->has(999));
+        $this->assertCount(2, DB::getQueryLog(), 'the shops and their sellers are read once each');
+        $this->assertSame('Owner One', $names[self::SELLER]['name']);
+        // A shop that is not there is called by its number and by no name.
+        $this->assertSame('#999', $names[999]['name']);
     }
 
     public function test_delivery_health_reports_not_installed_rather_than_a_clean_bill(): void
@@ -220,9 +236,10 @@ class SellerOperationsAdminTest extends TestCase
 
         $html = $this->renderBody('admin-views.marketplace.seller-operations.index', [
             'summary' => $this->overview()->summary(),
+            'attention' => $this->overview()->attentionItems($this->overview()->summary()),
             'issuesBySeller' => [],
             'deliveryHealth' => $this->overview()->deliveryHealth(),
-            'sellers' => collect(),
+            'shops' => [],
         ]);
 
         $this->assertStringContainsString('Seller operations', $html);
@@ -235,7 +252,7 @@ class SellerOperationsAdminTest extends TestCase
         $html = $this->renderBody('admin-views.marketplace.seller-operations.automation', [
             'rules' => null,
             'activity' => null,
-            'sellers' => collect(),
+            'shops' => [],
         ]);
 
         $this->assertStringContainsString('Not installed', $html);
@@ -262,10 +279,12 @@ class SellerOperationsAdminTest extends TestCase
             'suspended_by' => SellerAutomationRule::SUSPENDED_BY_MARKETPLACE,
         ])->save();
 
+        $rules = $this->overview()->rules();
         $html = $this->renderBody('admin-views.marketplace.seller-operations.automation', [
-            'rules' => $this->overview()->rules(),
+            'rules' => $rules,
+            'sentences' => $rules->getCollection()->mapWithKeys(fn (SellerAutomationRule $rule): array => [$rule->id => app(RulePresenter::class)->sentence(rule: $rule)])->all(),
             'activity' => $this->overview()->automationActivity(),
-            'sellers' => collect(),
+            'shops' => [],
         ]);
 
         // One "Allow again", not two: a breaker suspension is the seller's own to clear, and a
@@ -289,7 +308,7 @@ class SellerOperationsAdminTest extends TestCase
             'keys' => $this->overview()->keys(),
             'webhooks' => $this->overview()->webhooks(),
             'health' => $this->overview()->deliveryHealth(),
-            'sellers' => $this->overview()->sellersFor([$webhook->seller_id]),
+            'shops' => ShopsByName::of([$webhook->seller_id]),
         ]);
 
         // Not a green tick it has not earned.
@@ -315,7 +334,7 @@ class SellerOperationsAdminTest extends TestCase
             'keys' => $this->overview()->keys(),
             'webhooks' => $this->overview()->webhooks(),
             'health' => $this->overview()->deliveryHealth(),
-            'sellers' => $this->overview()->sellersFor([self::SELLER]),
+            'shops' => ShopsByName::of([self::SELLER]),
         ]);
 
         $this->assertStringNotContainsString('a-hash-nobody-should-ever-see', $html);
@@ -327,8 +346,8 @@ class SellerOperationsAdminTest extends TestCase
     public function test_the_team_and_bulk_pages_render_when_their_tables_are_missing(): void
     {
         foreach ([
-            ['admin-views.marketplace.seller-operations.team', ['staff' => null, 'sellers' => collect()]],
-            ['admin-views.marketplace.seller-operations.bulk-jobs', ['jobs' => null, 'sellers' => collect()]],
+            ['admin-views.marketplace.seller-operations.team', ['staff' => null, 'shops' => []]],
+            ['admin-views.marketplace.seller-operations.bulk-jobs', ['jobs' => null, 'shops' => []]],
         ] as [$view, $data]) {
             $this->assertStringContainsString('Not installed', $this->renderBody($view, $data));
         }
@@ -397,7 +416,7 @@ class SellerOperationsAdminTest extends TestCase
             'summary' => $this->overview()->summary(),
             'issues' => $this->overview()->issues(),
             'categories' => $categories,
-            'sellers' => $this->overview()->sellersFor([self::SELLER]),
+            'shops' => ShopsByName::of([self::SELLER]),
         ]);
 
         $this->assertStringContainsString('87 / 100', $html);

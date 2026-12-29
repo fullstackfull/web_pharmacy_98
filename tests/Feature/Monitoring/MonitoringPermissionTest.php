@@ -7,6 +7,8 @@ use App\Services\Monitoring\MonitoringNavigation;
 use App\Services\Monitoring\MonitoringPermissionService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\BuildsTheSettingsTable;
+use Tests\Support\ReadsWhatTheRoleFormsOffer;
 use Tests\TestCase;
 
 /**
@@ -15,6 +17,15 @@ use Tests\TestCase;
  */
 class MonitoringPermissionTest extends TestCase
 {
+    use BuildsTheSettingsTable;
+    use ReadsWhatTheRoleFormsOffer;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->buildTheSettingsTable();
+    }
+
     public function test_a_full_permission_set_fits_in_the_column_that_stores_it(): void
     {
         // This is the bug this test exists for: module_access was a varchar(250), the twelve
@@ -48,16 +59,12 @@ class MonitoringPermissionTest extends TestCase
     {
         // A capability the controller checks but the editor never offers can only ever be granted
         // by editing the database by hand.
-        $editors = file_get_contents(resource_path('views/admin-views/custom-role/create.blade.php'))
-            . file_get_contents(resource_path('views/admin-views/custom-role/edit.blade.php'));
-
-        $this->assertStringContainsString('MonitoringPermissionService::all()', $editors);
-        $this->assertSame(2, substr_count($editors, 'MonitoringPermissionService::all()'));
+        $this->assertBothRoleFormsOffer(array_keys(MonitoringPermissionService::all()));
     }
 
     public function test_every_section_declares_a_capability_that_exists(): void
     {
-        $permissions = new MonitoringPermissionService();
+        $permissions = app(MonitoringPermissionService::class);
         $known = array_keys(MonitoringPermissionService::all());
 
         foreach (array_keys(MonitoringNavigation::sections()) as $section) {
@@ -99,7 +106,7 @@ class MonitoringPermissionTest extends TestCase
 
     public function test_an_unauthenticated_visitor_holds_no_capability(): void
     {
-        $permissions = new MonitoringPermissionService();
+        $permissions = app(MonitoringPermissionService::class);
 
         foreach (array_keys(MonitoringPermissionService::all()) as $capability) {
             $this->assertFalse($permissions->can($capability));
