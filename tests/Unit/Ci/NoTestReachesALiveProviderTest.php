@@ -105,7 +105,7 @@ class NoTestReachesALiveProviderTest extends TestCase
         'www.w3.org',
         'dashboard.flutterwave.com',
         'dashboard.nexmo.com',
-        'pharmacyksa.com',
+        'pharmacysyria.com',
     ];
 
     /**
