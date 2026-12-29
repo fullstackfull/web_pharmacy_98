@@ -167,6 +167,8 @@ class AdminPagesTest extends AdminPagesTestCase
     {
         DB::table('integration_settings')->where('provider', 'torod_point')->update(['settings' => json_encode([])]);
 
+        $this->assertNull(config('fulfillment.providers.torod_point.default_company_id'), 'this shop has no company number of its own yet, and suggests nobody else\'s');
+        config(['fulfillment.providers.torod_point.default_company_id' => 714]);
         $html = $this->get(route('admin.fulfillment-providers.show', 'torod-point'))->assertOk()->getContent();
 
         $this->assertStringContainsString('placeholder="714"', $html);
