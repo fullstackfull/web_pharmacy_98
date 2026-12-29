@@ -265,9 +265,9 @@ return [
             // "create shipment" call is deliberately never made: a warehouse order produces its own
             // last-mile package, so calling both would ship the parcel twice.
             'default_lastmile_base_url' => 'https://apisv2.logestechs.com/api',
-            // Our LogesTechs company id (supplied by the business). It is pre-filled in the admin form
-            // and must be saved there; it is not a secret. Never take this from an API example.
-            'default_company_id' => 714,
+            // The company id LogesTechs gave this shop. It is typed in the admin form and saved there; it is
+            // not a secret. Never take this from an API example.
+            'default_company_id' => null,
             // What is true of ONE country's account with this carrier and of no other: see the same key of M5AZN above.
             'accounts' => [
                 'SA' => ['storefront_country' => 'SA', 'settlement_currencies' => ['SAR']],
