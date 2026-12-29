@@ -24,17 +24,25 @@
         setInterval(tell, 15000);
     });
 
-    // ---- the site in its clothes: both colours are put on as they are chosen, and what is written on them stays readable
+    // ---- the site in its clothes: both colours are put on as they are chosen, or are those of the look the site has, and what is written on them stays readable
     const lightOf = (colour) => {
         const [red, green, blue] = [1, 3, 5].map((place) => parseInt(colour.slice(place, place + 2), 16) / 255).map((part) => (part <= .04045 ? part / 12.92 : ((part + .055) / 1.055) ** 2.4));
         return .2126 * red + .7152 * green + .0722 * blue;
     };
     const inkOn = (colour) => (lightOf(colour) > .36 ? '#06291b' : '#ffffff');
     onStart('[data-k-face]', (face) => whenChanged(face.closest('[data-k-bench]'), () => [['one', 'primary'], ['two', 'secondary']].forEach(([place, name]) => {
-        const colour = valueOf(name, face);
+        const colour = face.dataset.kFace === 'look' ? face.style.getPropertyValue(`--k-${place}`).trim() : valueOf(name, face);
         if (!/^#[0-9a-f]{6}$/i.test(colour)) return;
         face.style.setProperty(`--k-${place}`, colour);
         face.style.setProperty(`--k-ink-${place}`, inkOn(colour));
+    })));
+
+    // ---- whoever chooses a new logo means it to be seen: the switch below the pictures says so, and can be turned back before it is saved
+    onStart('[data-k-worn-instead]', (line) => line.closest('form').querySelectorAll('#imageInput, #footer-logo, #phone-logo').forEach((picture) => picture.addEventListener('change', () => {
+        const isWorn = line.querySelector('input');
+        if (!picture.files.length || isWorn.checked) return;
+        isWorn.checked = true;
+        isWorn.dispatchEvent(new Event('change', { bubbles: true }));
     })));
 
     // ---- as many things are drawn as the figure beside them says
