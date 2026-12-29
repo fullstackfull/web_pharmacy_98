@@ -13,7 +13,7 @@ document.addEventListener('DOMContentLoaded', function () {
             content.style.display = 'none';
         });
         mainContent.style.display = 'block';
-        modalTitle.textContent = 'AI Assistant';
+        modalTitle.textContent = inTheirWords('AI Assistant');
     }
 
     if (modal) {
@@ -31,10 +31,10 @@ document.addEventListener('DOMContentLoaded', function () {
             });
 
             if (action === 'upload') {
-                modalTitle.textContent = 'Upload & Analyze Image';
+                modalTitle.textContent = inTheirWords('Upload & Analyze Image');
                 uploadContent.style.display = 'block';
             } else if (action === 'title') {
-                modalTitle.textContent = 'Generate Product Title';
+                modalTitle.textContent = inTheirWords('Generate Product Title');
                 titleContent.style.display = 'block';
             }
         });
@@ -69,7 +69,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const route = $button.data('route');
 
         if (!keywords) {
-            toastMagic.error('Please enter some keywords.');
+            toastMagic.error(inTheirWords('Please enter some keywords.'));
             return;
         }
 
@@ -94,19 +94,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 $titlesList.empty();
 
                 if (!response.data.titles || response.data.titles.length === 0) {
-                    $titlesList.html('<div class="text-center py-3">No titles generated.</div>');
+                    $titlesList.html($('<p>').text(inTheirWords('Failed to generate product titles.')));
                     return;
                 }
 
                 response.data.titles.forEach(function (title) {
-                    const $item = $(`
-                    <div class="list-group-item list-group-item-action title-option p-0">
-                        <div class="d-flex justify-content-between align-items-center gap-2">
-                            <span class="overflow-wrap-anywhere">${title}</span>
-                            <button class="btn btn-sm btn-outline-primary px-4 use-title-btn" data-title="${title}">Use</button>
-                        </div>
-                    </div>
-                `);
+                    const $item = $('<button type="button" class="use-title-btn">').data('title', title)
+                        .append($('<bdi>').text(title), $('<span>').text(inTheirWords('Use')));
                     $titlesList.append($item);
                 });
 
@@ -122,12 +116,13 @@ document.addEventListener('DOMContentLoaded', function () {
 
                     if ($productNameInput.length) {
                         $productNameInput.val(title);
+                        $productNameInput[0].dispatchEvent(new Event('input', { bubbles: true }));
                         $productNameInput.trigger("focus");
                         $productNameInput[0].scrollIntoView({
                             behavior: 'smooth',
                             block: 'center'
                         });
-                        $titleActionButton.find('.btn-text').text('Re-generate');
+                        $titleActionButton.find('.btn-text').text(inTheirWords('Re-generate'));
                     }
                 });
 
@@ -135,7 +130,7 @@ document.addEventListener('DOMContentLoaded', function () {
             },
             error: function (xhr, status, error) {
                 console.warn(error);
-                toastMagic.error('Failed to generate titles. Please try again.');
+                toastMagic.error(inTheirWords('Failed to generate titles. Please try again.'));
                 $titlesList.empty();
             },
             complete: function () {
@@ -150,6 +145,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
 });
 
+function bringIntoView(element) {
+    element?.scrollIntoView({ block: 'center', behavior: window.auraPanels?.isStill() ? 'auto' : 'smooth' });
+}
+
 $(document).on('click', '#analyzeImageBtn', function () {
     const $button = $(this);
     const $imageRemoveButton = $("#removeImageBtn")
@@ -163,24 +162,19 @@ $(document).on('click', '#analyzeImageBtn', function () {
     // $chooseImageBtn.prop('disabled', true);
 
     if (!imageInput || !imageInput.files[0]) {
-        toastMagic.error('Please select an image first');
+        toastMagic.error(inTheirWords('Please select an image first'));
         return;
     } else {
         $chooseImageBtn.addClass('disabled');
     }
 
-    const $titleField = $('#' + lang + '_name');
-    if ($titleField.length > 0) {
-        $('html, body').animate({
-            scrollTop: $titleField.offset().top - 100
-        }, 800);
-    }
+    bringIntoView(document.getElementById(lang + '_name'));
 
     $container.addClass('outline-animating');
     $container.find('.bg-animate').addClass('active');
 
     $button.prop('disabled', true);
-    $button.find('.btn-text').text('Generating');
+    $button.find('.btn-text').text(inTheirWords('Generating'));
     $button.find('.ai-btn-animation').removeClass('d-none');
     $button.find('i').addClass('d-none');
 
@@ -198,7 +192,6 @@ $(document).on('click', '#analyzeImageBtn', function () {
         },
         data: formData,
         success: function (response) {
-            console.log(response);
             $('#' + lang + '_name').val(response.data);
 
             const aiFile = originalimageInput.files[0];
@@ -209,17 +202,9 @@ $(document).on('click', '#analyzeImageBtn', function () {
                 $("#chooseImageBtn").trigger("change");
             }
 
-            const $nameField = $('#' + lang + '_name');
-            if ($nameField.length > 0) {
-                $('html, body').animate({
-                    scrollTop: $nameField.offset().top - 100
-                }, 800);
-            }
+            bringIntoView(document.getElementById(lang + '_name'));
             setTimeout(function () {
-                const $card = $('.card:has(.auto_fill_description)');
-                $('html, body').animate({
-                    scrollTop: $card.offset().top - 100
-                }, 800);
+                bringIntoView(document.querySelector('.auto_fill_description'));
                 $('.auto_fill_description[data-lang="' + lang + '"]').trigger('click');
 
                 waitForDescriptionAndContinue(lang, $button, $imageRemoveButton, $chooseImageBtn);
@@ -231,7 +216,7 @@ $(document).on('click', '#analyzeImageBtn', function () {
                 }, 500);
 
                 $button.prop('disabled', false);
-                $button.find('.btn-text').text('Re-generate');
+                $button.find('.btn-text').text(inTheirWords('Re-generate'));
 
             }, 3000);
 
@@ -249,13 +234,13 @@ $(document).on('click', '#analyzeImageBtn', function () {
             } else if (xhr.responseJSON && xhr.responseJSON.message) {
                 toastMagic.error(xhr.responseJSON.message);
             } else {
-                toastMagic.error('An unexpected error occurred during image analysis.');
+                toastMagic.error(inTheirWords('An unexpected error occurred during image analysis.'));
             }
 
             $imageRemoveButton.prop('disabled', false);
             $chooseImageBtn.removeClass('disabled');
             $button.prop('disabled', false);
-            $button.find('.btn-text').text('Generate Product Description');
+            $button.find('.btn-text').text(inTheirWords('Generate Product Description'));
             $button.find('.ai-btn-animation').addClass('d-none');
             $button.find('i').removeClass('d-none');
         },
@@ -297,7 +282,7 @@ function waitForDescriptionAndContinue(lang, $button, $imageRemoveButton, $choos
                     $imageRemoveButton.prop('disabled', false);
                     $chooseImageBtn.prop('disabled', false);
                     $button.prop('disabled', false);
-                    $button.find('.btn-text').text('Generate Product Description');
+                    $button.find('.btn-text').text(inTheirWords('Generate Product Description'));
                     $button.find('.ai-btn-animation').addClass('d-none');
                     $button.find('i').removeClass('d-none');
                     const modalEl = document.getElementById('aiAssistantModal');
@@ -309,13 +294,7 @@ function waitForDescriptionAndContinue(lang, $button, $imageRemoveButton, $choos
                 }
 
                 const step = steps[currentStep];
-                const $card = $('.card:has(' + step.selector + ')');
-                if ($card.length > 0) {
-                    $('html, body').animate({
-                        scrollTop: $card.offset().top - 100
-                    }, 800);
-                }
-
+                bringIntoView(document.querySelector(step.selector));
 
                 const $trigger = $(step.selector + '[data-lang="' + lang + '"]');
                 $trigger.trigger('click');
