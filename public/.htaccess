@@ -42,12 +42,6 @@
     Deny from all
 </FilesMatch>
 
-# Key material, dumps and archives are never served, and no folder shows what is in it
-<FilesMatch "\.(p8|pem|key|crt|p12|pfx|env|sql|zip|bak)$">
-    Require all denied
-</FilesMatch>
-Options -Indexes
-
 # What is never a page of the shop, whatever folder it lies in: copies of a database, logs, scripts, key stores, earlier versions of a file, and
 # the lists of the libraries
 <FilesMatch "(?i)(\.(sql|mysql|dump|sqlite3?)(\.[a-z0-9]+)*|\.(db|rdb|wpress|log|bak|bk|old|orig|save|swp|swo|tmp|sh|bash|bat|cmd|ini|env|lock|inc|jks|keystore|ppk|kdbx|ovpn|p8|p12|pem|pfx|key|crt)|~)$|^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$|^(artisan|error_log|web\.config|composer\.json|package(-lock)?\.json|modules_statuses\.json|routes\.json|webpack\.mix\.js)$">
