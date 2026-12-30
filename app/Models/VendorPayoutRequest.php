@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\StaffCountryPayoutScope;
+use App\Traits\NamesTheMarketItIsFor;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -9,6 +11,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class VendorPayoutRequest extends Model
 {
+    use NamesTheMarketItIsFor;
+
     public const STATUS_REQUESTED = 'requested';
     public const STATUS_UNDER_REVIEW = 'under_review';
     public const STATUS_APPROVED = 'approved';
@@ -26,6 +30,9 @@ class VendorPayoutRequest extends Model
      *
      * @var array<int, string>
      */
+    /** What a request says that its own seller cancelled, whose status is that of a refusal. */
+    public const NOTE_OF_THE_SELLER = 'cancelled by seller';
+
     public const STATUSES = [
         self::STATUS_REQUESTED, self::STATUS_UNDER_REVIEW, self::STATUS_APPROVED,
         self::STATUS_PROCESSING, self::STATUS_PAID, self::STATUS_REJECTED, self::STATUS_FAILED,
@@ -40,7 +47,7 @@ class VendorPayoutRequest extends Model
         'reference', 'seller_id', 'seller_is', 'amount', 'currency', 'status',
         'method', 'method_details', 'reserve_entry_id', 'payout_entry_id',
         'reviewed_by', 'reviewed_at', 'review_note', 'paid_at', 'payment_reference',
-        'payout_currency', 'payout_amount', 'exchange_rate',
+        'payout_currency', 'payout_amount', 'exchange_rate', 'legal_entity_id',
     ];
 
     /** Admin review internals — never serialized to the seller-facing API. */
@@ -59,5 +66,15 @@ class VendorPayoutRequest extends Model
     public function isOpen(): bool
     {
         return in_array($this->status, self::OPEN_STATUSES, true);
+    }
+
+    public function wasTakenBack(): bool
+    {
+        return $this->status === self::STATUS_REJECTED && $this->review_note === self::NOTE_OF_THE_SELLER;
+    }
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope(new StaffCountryPayoutScope());
     }
 }

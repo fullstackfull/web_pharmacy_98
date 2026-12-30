@@ -2,14 +2,21 @@
 
 namespace App\Http\Controllers\RestAPI\v3\seller;
 
-use App\Contracts\Repositories\OrderRepositoryInterface;
+use App\Http\Middleware\SellerApiAuthMiddleware;
+use App\Services\Localization\LanguageOfAFolder;
+use App\Services\Marketplace\AccountInTheGrant;
+use App\Services\Marketplace\SellerDevices;
+use App\Services\Marketplace\SellerMarketScope;
+use App\Services\Marketplace\SellerMarketTotals;
+use App\Services\Marketplace\SellerPrincipal;
+use App\Services\Marketplace\SellerRevenueCurrency;
+use App\Services\Money\TheStoresExchangeRate;
 use App\Services\Marketplace\PayoutService;
 use App\Contracts\Repositories\ProductRepositoryInterface;
 use App\Contracts\Repositories\ReviewRepositoryInterface;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\API\v3\SellerUpdateRequest;
 use App\Http\Requests\API\v3\ShopInfoUpdateRequest;
-use App\Models\Coupon;
 use App\Models\DeliveryMan;
 use App\Models\Order;
 use App\Models\OrderTransaction;
@@ -19,20 +26,28 @@ use App\Models\ReviewReply;
 use App\Models\Seller;
 use App\Models\SellerWallet;
 use App\Models\Shop;
-use App\Models\WithdrawalMethod;
 use App\Models\WithdrawRequest;
 use App\Models\User;
 use App\Repositories\OrderTransactionRepository;
 use App\Services\DashboardService;
+use App\Services\Marketplace\VendorWithdrawalMethod;
+use App\Services\Money\WhatABalanceIsCountedIn;
+use App\Services\WithdrawRequestService;
+use App\Traits\ClosesASellerAccountOnlyWhenNothingIsOutstanding;
 use App\Traits\FileManagerTrait;
+use App\Traits\SellerOwnedRecords;
 use App\Utils\BackEndHelper;
-use App\Utils\Convert;
 use App\Utils\Helpers;
 use App\Utils\ImageManager;
 use Carbon\Carbon;
+use Closure;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Modules\Auction\app\Enums\ApprovalStatus;
@@ -43,14 +58,19 @@ use phpDocumentor\Reflection\Types\Boolean;
 
 class SellerController extends Controller
 {
-    use FileManagerTrait;
+    use ClosesASellerAccountOnlyWhenNothingIsOutstanding, FileManagerTrait, SellerOwnedRecords;
 
     public function __construct(
         private readonly OrderTransactionRepository $orderTransactionRepo,
         private readonly DashboardService           $dashboardService,
-        private readonly OrderRepositoryInterface   $orderRepo,
         private readonly ProductRepositoryInterface $productRepo,
         private readonly ReviewRepositoryInterface  $reviewRepo,
+        private readonly WithdrawRequestService     $withdrawRequestService,
+        private readonly SellerMarketScope          $markets,
+        private readonly WhatABalanceIsCountedIn    $countedIn,
+        private readonly SellerDevices              $devices,
+        private readonly AccountInTheGrant          $account,
+        private readonly SellerRevenueCurrency      $revenueCurrency,
     )
     {
     }
@@ -59,14 +79,15 @@ class SellerController extends Controller
     {
         $seller = $request->seller;
 
-        $allProductids = $this->productRepo->getListWithScope(filters: ['added_by' => 'seller', 'seller_id' => $seller['id']], dataLimit: 'all')->pluck('id')->toArray();
+        $allProductids = $this->markets->productIdsInTheGrant(sellerId: $seller['id'])
+            ?? $this->productRepo->getListWithScope(filters: ['added_by' => 'seller', 'seller_id' => $seller['id']], dataLimit: 'all')->pluck('id')->toArray();
         $shop = Shop::where(['seller_id' => $seller['id']])->first();
         $shop['rating'] = round(Review::whereIn('product_id', $allProductids)->avg('rating'), 3);
         $shop['rating_count'] = Review::whereIn('product_id', $allProductids)->count();
 
         $shop['stock_limit'] = $seller['stock_limit'];
         $shop['total_products'] = count($allProductids);
-        $shop['total_orders'] = $this->orderRepo->getListWhere(filters: ['seller_is' => 'seller', 'seller_id' => $seller['id']], dataLimit: 'all')->count();;
+        $shop['total_orders'] = $this->markets->narrowOrders(Order::where(['seller_is' => 'seller', 'seller_id' => $seller['id']]))->count();
         $shop['total_reviews'] = $this->reviewRepo->getListWhereIn(filters: [
             'seller_is' => 'seller',
             'seller_id' => $seller['id'],
@@ -88,15 +109,14 @@ class SellerController extends Controller
     public function shop_product_reviews(Request $request):JsonResponse
     {
         $seller = $request->seller;
-        $product_ids = Product::where(['user_id' => $seller['id'], 'added_by' => 'seller'])->pluck('id')->toArray();
 
         if ($request->has('search')) {
             $key = searchTerms($request['search']);
-            $product_id = Product::where('added_by', 'seller')->where('user_id', $seller->id)->where(function ($q) use ($key) {
+            $product_id = $this->markets->narrowQuery(Product::where('added_by', 'seller')->where('user_id', $seller->id)->where(function ($q) use ($key) {
                 foreach ($key as $value) {
-                    $q->where('name', 'like', "%{$value}%");
+                    $q->namedLike($value);
                 }
-            })->pluck('id')->toArray();
+            }))->pluck('id')->toArray();
             $product_id = !empty($product_id) ? $product_id : [0];
 
             $customer_id = User::where(function ($q) use ($key) {
@@ -107,9 +127,9 @@ class SellerController extends Controller
             })->pluck('id')->toArray();
 
             $reviews = Review::whereHas('product', function ($query) use ($seller) {
-                $query->where('added_by', 'seller')->where('user_id', $seller->id);
+                $this->markets->narrowQuery($query->where('added_by', 'seller')->where('user_id', $seller->id));
             })
-                ->with(['product', 'reply'])
+                ->with(['product', 'customer', 'reply'])
                 ->when($product_id, function ($query) use ($product_id, $customer_id) {
                     return $query->where(function ($query) use ($product_id, $customer_id) {
                         $query->whereIn('product_id', $product_id)->orWhereIn('customer_id', $customer_id);
@@ -129,7 +149,7 @@ class SellerController extends Controller
                 });
         } else {
             $reviews = Review::with(['product', 'customer', 'reply'])->whereHas('product', function ($query) use ($seller) {
-                $query->where('user_id', $seller->id)->where('added_by', 'seller');
+                $this->markets->narrowQuery($query->where('user_id', $seller->id)->where('added_by', 'seller'));
             })
                 ->when(($request['product_id'] != null && $request['product_id'] != 0), function ($query) use ($request) {
                     $query->where('product_id', $request['product_id']);
@@ -163,6 +183,13 @@ class SellerController extends Controller
     public function shopProductReviewReply(Request $request): JsonResponse
     {
         $seller = $request->seller;
+        if (!Review::whereHas(
+            'product',
+            fn ($query) => $this->markets->narrowQuery($query->ofSeller(sellerId: $seller['id'])),
+        )->whereKey($request['review_id'])->exists()) {
+            return $this->recordNotFound(code: 'review', message: 'review_not_found');
+        }
+
         $review = ReviewReply::where(['review_id' => $request['review_id'], 'added_by' => 'seller', 'added_by_id' => $seller['id']])->first();
         if (!$review) {
             ReviewReply::insert([
@@ -191,25 +218,42 @@ class SellerController extends Controller
     {
         // A review that has since been deleted used to fatal here rather than answer, so the app
         // received a 500 HTML page in place of a JSON error it could show.
-        $review = Review::find($request['id']);
+        $review = Review::whereHas(
+            'product',
+            fn ($query) => $this->markets->narrowQuery($query->ofSeller(sellerId: $request->seller['id'])),
+        )->find($request['id']);
         if (!$review) {
-            return response()->json(['errors' => [
-                ['code' => 'review', 'message' => translate('review_not_found')],
-            ]], 404);
+            return $this->recordNotFound(code: 'review', message: 'review_not_found');
         }
 
         $review->status = $request['status'];
         $review->save();
 
-        return response()->json(['message' => translate('status updated successfully!!')], 200);
+        return response()->json(['message' => translate('status_updated_successfully')], 200);
     }
 
     public function getSellerInfo(Request $request): JsonResponse
     {
         $seller = $request->seller;
-        $data = Seller::with(['wallet'])->withCount(['product', 'orders' => function ($query) use ($seller) {
-            $query->where(['seller_id' => $seller['id'], 'seller_is' => ($seller['id'] == 0 ? 'admin' : 'seller')]);
-        }])->find($seller['id']);
+        $data = Seller::with(['wallet'])->withCount([
+            'product' => fn (Builder $query): Builder => $this->markets->narrowQuery($query),
+            'orders' => fn (Builder $query): Builder => $this->markets->narrowOrders(
+                $query->where(['seller_id' => $seller['id'], 'seller_is' => ($seller['id'] == 0 ? 'admin' : 'seller')]),
+            ),
+        ])->find($seller['id']);
+
+        $principal = $request->attributes->get(SellerApiAuthMiddleware::PRINCIPAL);
+        $mayReadTheMoney = !$principal instanceof SellerPrincipal || $principal->can(permission: 'finance.view');
+        if ($mayReadTheMoney) {
+            $data->makeVisible(Seller::OWNER_ONLY_ATTRIBUTES);
+        }
+
+        // One row of money over every market the shop sells in, and nothing on it says which part is whose.
+        $showsTheWholeShop = $mayReadTheMoney && $this->account->showsTheWholeOf(sellerId: $seller['id']);
+        if (!$showsTheWholeShop) {
+            $data->setRelation('wallet', null);
+        }
+        $data->wallet?->setAttribute('currencies', $this->countedIn->theWalletOfTheShop(sellerId: $seller['id'])->currencyCodes());
 
         $data['free_delivery_features_status'] = getWebConfig(name: 'free_delivery_status');
         $data['free_delivery_responsibility'] = getWebConfig(name: 'free_delivery_responsibility');
@@ -232,7 +276,7 @@ class SellerController extends Controller
 
         $data['show_auction_menu_for_vendor'] = $auctionAddonPublished && ($auctionFeatureEnabled || $vendorHasAuctions) ? 1 : 0;
 
-        if (getCheckAddonPublishedStatus(moduleName: 'Auction')) {
+        if ($showsTheWholeShop && getCheckAddonPublishedStatus(moduleName: 'Auction')) {
             foreach (app(AuctionVendorWalletStatsService::class)->getStats($seller['id']) as $key => $value) {
                 $data[$key] = $value;
             }
@@ -244,6 +288,14 @@ class SellerController extends Controller
     public function shop_info_update(ShopInfoUpdateRequest $request): JsonResponse
     {
         $seller = $request->seller;
+
+        // Before the banners are uploaded, not after: a refused request must not leave files on the disk it then does nothing with,
+        // which is the shape `AsellersKycSubmitTest` records as wrong one surface over. Narrowed to the two fields that are CONVERTED,
+        // so a seller changing only a logo or a shop name is not refused for a rate they are not asking the platform to use.
+        if (($request->has('minimum_order_amount') || $request->has('free_delivery_over_amount')) && !TheStoresExchangeRate::isUsable()) {
+            return response()->json(['message' => translate('no_exchange_rate_is_recorded_for_this_store')], 403);
+        }
+
         $shop = Shop::where(['seller_id' => $seller['id']])->first();
 
         $old_bottom_banner = $shop->bottom_banner;
@@ -409,6 +461,7 @@ class SellerController extends Controller
         if ($request['password'] != null) {
             $token = Str::random(50);
             Seller::where(['id' => $seller['id']])->update(['auth_token' => $token]);
+            $this->devices->letGoOfThePerson(sellerId: (int) $seller['id'], staffId: null);
         }
 
         return response()->json([
@@ -419,16 +472,20 @@ class SellerController extends Controller
 
     public function withdraw_method_list(Request $request): JsonResponse
     {
-        $methods = WithdrawalMethod::ofStatus(1)->where('vendor_status', 1)->get();
+        $methods = app(VendorWithdrawalMethod::class)->listForVendors()->get();
         return response()->json($methods, 200);
     }
 
     public function withdraw_request(Request $request): JsonResponse
     {
-        $method = WithdrawalMethod::find($request['withdraw_method_id']);
+        if (($closed = app(\App\Services\Marketplace\PayoutService::class)->whyTheOldWithdrawalIsClosed(sellerId: $request->seller['id'])) !== null) {
+            return response()->json(['message' => $closed], 403);
+        }
+
+        $method = app(VendorWithdrawalMethod::class)->offeredForTheWalletOf(sellerId: $request->seller['id'], methodId: $request['withdraw_method_id']);
 
         if (!$method) {
-            return response()->json(['message' => translate('Invalid_withdraw_request')], 403);
+            return response()->json(['message' => translate('invalid_withdraw_request')], 403);
         }
 
         $fields = !is_null($method->method_fields) ? array_column($method->method_fields, 'input_name') : [];
@@ -445,39 +502,52 @@ class SellerController extends Controller
 
         // Same anti-takeover controls the ledger payout path enforces, so the seller app cannot be used
         // to bypass them: block during the bank-change cooling window and honor the KYC-for-payout gate.
-        if (app(\App\Services\Marketplace\PayoutService::class)->isInCoolingPeriod($seller['id'])) {
+        $country = app(\App\Services\Marketplace\PayoutService::class)->countryOfAnOldWithdrawal(sellerId: $seller['id']);
+        if (app(\App\Services\Marketplace\PayoutService::class)->isInCoolingPeriod(sellerId: $seller['id'], country: $country)) {
             return response()->json(['message' => translate('bank_details_recently_changed_payouts_are_temporarily_paused')], 403);
         }
-        if (!app(\App\Services\Marketplace\SellerVerificationService::class)->isPayoutEligible($seller['id'])) {
+        if (!app(\App\Services\Marketplace\SellerVerificationService::class)->isPayoutEligible(sellerId: $seller['id'], country: $country)) {
             return response()->json(['message' => translate('kyc_verification_required')], 403);
         }
+        $isCreated = DB::transaction(function () use ($seller, $request, $data, $method) {
+            $wallet = SellerWallet::where('seller_id', $seller['id'])->lockForUpdate()->first();
+            $amountInWalletCurrency = $this->withdrawRequestService->getWithdrawAmountInWalletCurrency(requestedAmount: $request['amount']);
+            if (is_null($amountInWalletCurrency) || !(($wallet->total_earning) >= $amountInWalletCurrency && $request['amount'] > 0)) {
+                return false;
+            }
 
-        $wallet = SellerWallet::where('seller_id', $seller['id'])->first();
-        if (($wallet->total_earning) >= Convert::usd($request['amount']) && $request['amount'] > 0) {
             DB::table('withdraw_requests')->insert([
                 'seller_id' => $seller['id'],
-                'amount' => Convert::usd($request['amount']),
+                'amount' => $amountInWalletCurrency,
+                ...$this->withdrawRequestService->whatTheAmountIsIn(walletMoney: $this->countedIn->theWalletOfTheShop(sellerId: $seller['id'])),
                 'transaction_note' => null,
-                'withdrawal_method_id' => $request['withdraw_method_id'],
+                'withdrawal_method_id' => $method->id,
                 'withdrawal_method_fields' => json_encode($data),
                 'approved' => 0,
                 'created_at' => now(),
                 'updated_at' => now()
             ]);
-            $wallet->total_earning -= BackEndHelper::currency_to_usd($request['amount']);
-            $wallet->pending_withdraw += BackEndHelper::currency_to_usd($request['amount']);
+            $wallet->total_earning -= $amountInWalletCurrency;
+            $wallet->pending_withdraw += $amountInWalletCurrency;
             $wallet->save();
+            return true;
+        });
+        if ($isCreated) {
             return response()->json(translate('Withdraw request sent successfully!'), 200);
         }
-        return response()->json(['message' => translate('Invalid_withdraw_request')], 403);
+        return response()->json(['message' => translate('invalid_withdraw_request')], 403);
     }
 
 
     public function withdraw_request_update(Request $request): JsonResponse
     {
-        $method = WithdrawalMethod::find($request['withdraw_method_id']);
+        if (($closed = app(\App\Services\Marketplace\PayoutService::class)->whyTheOldWithdrawalIsClosed(sellerId: $request->seller['id'])) !== null) {
+            return response()->json(['message' => $closed], 403);
+        }
+
+        $method = app(VendorWithdrawalMethod::class)->offeredForTheWalletOf(sellerId: $request->seller['id'], methodId: $request['withdraw_method_id']);
         if (!$method) {
-            return response()->json(['message' => translate('Invalid_withdraw_request')], 403);
+            return response()->json(['message' => translate('invalid_withdraw_request')], 403);
         }
 
         $fields = !is_null($method->method_fields) ? array_column($method->method_fields, 'input_name') : [];
@@ -491,49 +561,77 @@ class SellerController extends Controller
         }
 
         $seller = $request->seller;
-        $wallet = SellerWallet::where('seller_id', $seller['id'])->first();
 
-        $withdrawRequest = WithdrawRequest::where(['id' => $request['withdraw_request_id']])->first();
-        if ($withdrawRequest) {
-            $totalEarning = $wallet->total_earning + $withdrawRequest['amount'];
-            $pendingWithdraw = $wallet->pending_withdraw - $withdrawRequest['amount'];
+        $withdrawRequest = WithdrawRequest::ofSeller(sellerId: $seller['id'])->find($request['withdraw_request_id']);
+        if ($withdrawRequest && $withdrawRequest->approved == 0) {
+            $isUpdated = DB::transaction(function () use ($withdrawRequest, $seller, $request, $data, $method) {
+                $wallet = SellerWallet::where('seller_id', $seller['id'])->lockForUpdate()->first();
+                $pendingRequest = WithdrawRequest::where(['id' => $withdrawRequest['id'], 'seller_id' => $seller['id'], 'approved' => 0])->lockForUpdate()->first();
+                if (!$pendingRequest) {
+                    return false;
+                }
 
-            if (($totalEarning) >= Convert::usd($request['amount']) && $request['amount'] > 0) {
-                WithdrawRequest::where(['id' => $request['withdraw_request_id']])->update([
+                $totalEarning = $wallet->total_earning + $pendingRequest['amount'];
+                $pendingWithdraw = $wallet->pending_withdraw - $pendingRequest['amount'];
+                $amountInWalletCurrency = $this->withdrawRequestService->getWithdrawAmountInWalletCurrency(requestedAmount: $request['amount']);
+                if (is_null($amountInWalletCurrency) || !($totalEarning >= $amountInWalletCurrency && $request['amount'] > 0)) {
+                    return false;
+                }
+
+                $updatedRows = WithdrawRequest::where(['id' => $withdrawRequest['id'], 'seller_id' => $seller['id'], 'approved' => 0])->update([
                     'seller_id' => $seller['id'],
-                    'amount' => Convert::usd($request['amount']),
+                    'amount' => $amountInWalletCurrency,
+                    ...$this->withdrawRequestService->whatTheAmountIsIn(walletMoney: $this->countedIn->theWalletOfTheShop(sellerId: $seller['id'])),
                     'transaction_note' => null,
-                    'withdrawal_method_id' => $request['withdraw_method_id'],
+                    'withdrawal_method_id' => $method->id,
                     'withdrawal_method_fields' => json_encode($data),
                     'approved' => 0,
                     'updated_at' => now()
                 ]);
+                if ($updatedRows !== 1) {
+                    return false;
+                }
                 SellerWallet::where('seller_id', $seller['id'])->update([
-                    'total_earning' => $totalEarning - BackEndHelper::currency_to_usd($request['amount']),
-                    'pending_withdraw' => $pendingWithdraw + BackEndHelper::currency_to_usd($request['amount']),
+                    'total_earning' => $totalEarning - $amountInWalletCurrency,
+                    'pending_withdraw' => $pendingWithdraw + $amountInWalletCurrency,
                 ]);
-                return response()->json(translate('Withdraw request update successfully!'), 200);
+                return true;
+            });
+            if ($isUpdated) {
+                return response()->json(translate('Withdraw_request_update_successfully!'), 200);
             }
         }
-        return response()->json(['message' => translate('Invalid_withdraw_request')], 403);
+        return response()->json(['message' => translate('invalid_withdraw_request')], 403);
     }
 
     public function close_withdraw_request(Request $request): JsonResponse
     {
         $seller = $request->seller;
 
-        $withdraw_request = WithdrawRequest::find($request['id']);
-        $wallet = SellerWallet::where('seller_id', $seller['id'])->first();
+        $withdraw_request = WithdrawRequest::ofSeller(sellerId: $seller['id'])->find($request['id']);
 
         if (isset($withdraw_request) && $withdraw_request->approved == 0) {
-            $wallet->total_earning += $withdraw_request['amount'];
-            $wallet->pending_withdraw -= $withdraw_request['amount'];
-            $wallet->save();
-            $withdraw_request->delete();
-            return response()->json(translate('Withdraw request has been closed successfully!'), 200);
+            $isClosed = DB::transaction(function () use ($withdraw_request, $seller) {
+                $wallet = SellerWallet::where('seller_id', $seller['id'])->lockForUpdate()->first();
+                $pendingRequest = WithdrawRequest::where(['id' => $withdraw_request['id'], 'seller_id' => $seller['id'], 'approved' => 0])->lockForUpdate()->first();
+                if (!$pendingRequest) {
+                    return false;
+                }
+                $deletedRows = WithdrawRequest::where(['id' => $withdraw_request['id'], 'seller_id' => $seller['id'], 'approved' => 0])->delete();
+                if ($deletedRows !== 1) {
+                    return false;
+                }
+                $wallet->total_earning += $pendingRequest['amount'];
+                $wallet->pending_withdraw -= $pendingRequest['amount'];
+                $wallet->save();
+                return true;
+            });
+            if ($isClosed) {
+                return response()->json(translate('Withdraw_request_has_been_closed_successfully!'), 200);
+            }
         }
 
-        return response()->json(translate('Withdraw request is invalid'), 403);
+        return response()->json(translate('Withdraw_request_is_invalid'), 403);
     }
 
     public function transaction(Request $request): JsonResponse
@@ -548,7 +646,7 @@ class SellerController extends Controller
         }
 
         $seller = $request->seller;
-        $transaction = WithdrawRequest::where('seller_id', $seller['id'])
+        $transaction = $this->account->namingACurrency(rows: WithdrawRequest::where('seller_id', $seller['id']), sellerId: $seller['id'])
             ->when(in_array($status, ['0', 1, 2]), function ($query) use ($status) {
                 $query->where('approved', $status);
             })
@@ -565,12 +663,17 @@ class SellerController extends Controller
     {
         $seller = $request->seller;
         $from = Carbon::now()->startOfYear()->format('Y-m-d');
-        $to = Carbon::now()->endOfYear()->format('Y-m-d');
+        $to = Carbon::now()->endOfYear()->format('Y-m-d H:i:s');
+        if ($this->earnsInSeveralCurrencies(sellerId: $seller['id'], from: $from, to: $to)) {
+            return $this->noOneFigureOfSeveralCurrencies();
+        }
+
         $seller_data = '';
         $seller_earnings = OrderTransaction::where([
             'seller_is' => 'seller',
             'seller_id' => $seller['id'],
-            'status' => 'disburse'
+            'status' => 'disburse',
+            ...$this->earningsInTheGrant(),
         ])->select(
             DB::raw('IFNULL(sum(seller_amount),0) as sums'),
             DB::raw('YEAR(created_at) year, MONTH(created_at) month')
@@ -592,13 +695,18 @@ class SellerController extends Controller
     {
         $seller = $request->seller;
         $from = Carbon::now()->startOfYear()->format('Y-m-d');
-        $to = Carbon::now()->endOfYear()->format('Y-m-d');
+        $to = Carbon::now()->endOfYear()->format('Y-m-d H:i:s');
+
+        if ($this->earnsInSeveralCurrencies(sellerId: $seller['id'], from: $from, to: $to)) {
+            return $this->noOneFigureOfSeveralCurrencies();
+        }
 
         $commission_data = '';
         $commission_earnings = OrderTransaction::where([
             'seller_is' => 'seller',
             'seller_id' => $seller['id'],
-            'status' => 'disburse'
+            'status' => 'disburse',
+            ...$this->earningsInTheGrant(),
         ])->select(
             DB::raw('IFNULL(sum(admin_commission),0) as sums'),
             DB::raw('YEAR(created_at) year, MONTH(created_at) month')
@@ -619,62 +727,82 @@ class SellerController extends Controller
     public function update_cm_firebase_token(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [
-            'cm_firebase_token' => 'required',
+            'cm_firebase_token' => $this->devices->isOn() ? 'required|string' : 'required',
         ]);
 
         if ($validator->fails()) {
             return response()->json(['errors' => Helpers::validationErrorProcessor($validator)], 403);
         }
-        $seller = $request->seller;
+        $person = $request->attributes->get(SellerApiAuthMiddleware::PRINCIPAL);
 
-        DB::table('sellers')->where('id', $seller->id)->update([
-            'cm_firebase_token' => $request['cm_firebase_token'],
-        ]);
+        // The shop's own row keeps naming its owner's phone whatever the setting says, so that turning it off finds the phone it always rang.
+        if ($person->isOwner()) {
+            DB::table('sellers')->where('id', $person->sellerId())->update([
+                'cm_firebase_token' => $request['cm_firebase_token'],
+            ]);
+        }
 
-        return response()->json(['message' => translate('successfully updated!')], 200);
+        $this->devices->register(person: $person, pushToken: $request['cm_firebase_token'], platform: $request['platform'], language: App::getLocale());
+
+        return response()->json(['message' => translate('successfully_updated')], 200);
     }
 
     public function account_delete(Request $request): JsonResponse
     {
         $seller = $request->seller;
-        if ($this->getCountOfOngoingOrderStatus(sellerId: $request->seller->id) > 0) {
-            return response()->json(['status' => 'error', 'key' => 'ongoing_order_left', 'message' => translate('please_make_sure_you_don`t_have_any_ongoing_order')], 403);
+        $outstanding = $this->whatThisSellerMustSettleBeforeClosing(sellerId: $seller->id);
+
+        if ($outstanding !== null) {
+            return response()->json(['status' => 'error', 'key' => $outstanding['key'], 'message' => $outstanding['message']], 403);
         }
 
-        if (!$this->checkAdminCommissionAmountClearance(sellerId: $request->seller->id)) {
-            return response()->json(['status' => 'error', 'key' => 'admin_commission_not_paid', 'message' => translate('please_clear_all_the_transaction_with_admin')], 403);
-        }
-
-        if ($this->getCountOfDeliveryManTransactionNotClearWithSeller(sellerId: $request->seller->id) > 0) {
-            return response()->json(['status' => 'error', 'key' => 'delivery_man_transaction_left', 'message' => translate('please_clear_all_the_transaction_with_delivery_man')], 403);
-        }
         if ($seller->id) {
-            Coupon::where(['coupon_bearer' => 'seller', 'seller_id' => $seller->id])->delete();
-            ImageManager::delete('/seller/' . $seller['image']);
-            $seller->delete();
+            $this->closeTheAccountOf(seller: $seller);
+
             return response()->json(['message' => translate('Your_account_deleted_successfully!!')], 200);
         } else {
             return response()->json(['message' => 'access_denied!!'], 403);
         }
     }
 
-    protected function checkAdminCommissionAmountClearance($sellerId)
+    /**
+     * The condition that keeps the earnings of the market a request works in, or of all it was granted, and none for a request nothing narrows (k:206).
+     *
+     * @return list<array{Closure}>
+     */
+    private function earningsInTheGrant(): array
     {
-        $adminCommission = OrderTransaction::where(['seller_is' => 'seller', 'seller_id' => $sellerId])->sum('admin_commission') ?? 0;
-        $sellerGivenToAdmin = SellerWallet::where('seller_id', $sellerId)->first()->admin_commission ?? 0;
-        return $adminCommission >= $sellerGivenToAdmin;
+        if ($this->markets->boundGrant() === null) {
+            return [];
+        }
+
+        $orders = $this->markets->narrowOrdersToTheWorkingMarket(Order::query())->select('orders.id');
+
+        return [[static fn (QueryBuilder $earnings): QueryBuilder => $earnings->whereIn('order_id', clone $orders)]];
     }
 
-    protected function getCountOfDeliveryManTransactionNotClearWithSeller($sellerId): int
+    /** Whether the earnings a request held to some markets would be shown are in more than one currency. They are never added into one. */
+    private function earnsInSeveralCurrencies(int|string $sellerId, string|Carbon $from, string|Carbon $to): bool
     {
-        return DeliveryMan::with('wallet')->whereHas('wallet', function ($query) {
-            return $query->where('current_balance', '!=', 0)->where('cash_in_hand', '!=', 0);
-        })->where('seller_id', $sellerId)->get()->count();
+        if ($this->markets->boundGrant() === null || !Schema::hasColumn('orders', SellerRevenueCurrency::CURRENCY_COLUMN)) {
+            return false;
+        }
+
+        $labels = Order::query()
+            ->whereIn('id', OrderTransaction::where(['seller_is' => 'seller', 'seller_id' => $sellerId, 'status' => 'disburse', ...$this->earningsInTheGrant()])
+                ->whereBetween('created_at', [$from, $to])
+                ->select('order_id'))
+            ->distinct()
+            ->pluck(SellerRevenueCurrency::CURRENCY_COLUMN);
+
+        return count(array_unique($this->revenueCurrency->codesOf($labels))) > 1;
     }
 
-    protected function getCountOfOngoingOrderStatus($sellerId): int
+    private function noOneFigureOfSeveralCurrencies(): JsonResponse
     {
-        return Order::whereIn('order_status', ['pending', 'confirmed', 'out_for_delivery', 'processing'])->where(['seller_is' => 'seller', 'seller_id' => $sellerId])->get()->count();
+        return response()->json(['errors' => [
+            ['code' => 'currency', 'message' => translate('totals_of_different_currencies_are_not_added')],
+        ]], 403);
     }
 
     protected function getVendorEarning(object|array $seller, string|Carbon $from, string|Carbon $to, array $range, string $type): array
@@ -684,6 +812,7 @@ class SellerController extends Controller
                 'seller_is' => 'seller',
                 'seller_id' => $seller?->id,
                 'status' => 'disburse',
+                ...$this->earningsInTheGrant(),
             ],
             selectColumn: 'seller_amount',
             whereBetween: 'created_at',
@@ -700,13 +829,14 @@ class SellerController extends Controller
                 'seller_is' => 'seller',
                 'seller_id' => $seller?->id,
                 'status' => 'disburse',
+                ...$this->earningsInTheGrant(),
             ],
             selectColumn: 'admin_commission',
             whereBetween: 'created_at',
             groupBy: $type,
             whereBetweenFilters: [$from, $to],
         );
-        return $this->dashboardService->getDateWiseAmountInUSD(range: $range, type: $type, amountArray: $commissionGiven);;
+        return $this->dashboardService->getDateWiseAmountInUSD(range: $range, type: $type, amountArray: $commissionGiven);
     }
 
     public function getEarningStatics(Request $request): JsonResponse
@@ -719,6 +849,16 @@ class SellerController extends Controller
         $to = $dateTypeArray['to'];
         $type = $dateTypeArray['type'];
         $range = $dateTypeArray['range'];
+
+        // An app that has not named a market is not handed a line of riyals and dinars in one: it asks again for one of them.
+        if ($this->earnsInSeveralCurrencies(sellerId: $request->seller->id, from: $from, to: $to)) {
+            return response()->json([
+                'seller_earn' => [],
+                'commission_earn' => [],
+                'totals_refused_because' => SellerMarketTotals::CURRENCIES_DIFFER,
+            ], 200);
+        }
+
         $vendorEarning = $this->getVendorEarning(seller: $request->seller, from: $from, to: $to, range: $range, type: $type);
         $commissionEarn = $this->getAdminCommission(seller: $request->seller, from: $from, to: $to, range: $range, type: $type);
         $vendorEarning = array_values($vendorEarning);
@@ -748,11 +888,11 @@ class SellerController extends Controller
 
         $data = [];
         foreach ($statuses as $status) {
-            $query = Order::where([
+            $query = $this->markets->narrowOrdersToTheWorkingMarket(Order::where([
                 'seller_is' => 'seller',
                 'seller_id' => $seller->id,
                 'order_status' => $status,
-            ]);
+            ]));
 
             $data[$status] = $this->filterOrderStatisticsQuery($query, $type)->count();
         }
@@ -784,8 +924,17 @@ class SellerController extends Controller
     public function language_change(Request $request): JsonResponse
     {
         $seller = $request->seller;
+        $person = $request->attributes->get(SellerApiAuthMiddleware::PRINCIPAL);
+
+        // The shop's row holds the language its owner reads. A staff member with a phone of their own has a language of their own to change.
+        if ($person instanceof SellerPrincipal && $person->staffId() !== null && $this->devices->isOn()) {
+            $this->devices->speakTo(person: $person, language: $request['current_language']);
+
+            return response()->json(['message' => 'Successfully change'], 200);
+        }
+
         Seller::where('id', $seller['id'])->update([
-           'app_language' => $request['current_language'],
+           'app_language' => LanguageOfAFolder::inThisShop($request['current_language']),
         ]);
         return response()->json(['message' => 'Successfully change'], 200);
     }

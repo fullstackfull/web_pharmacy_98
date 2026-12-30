@@ -4,13 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\Request;
 use App\Traits\ActivationClass;
+use App\Services\Theme\LocalisedSettings;
 use App\Utils\Helpers;
 use App\Models\BusinessSetting;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Session;
 
@@ -20,18 +20,26 @@ class SharedController extends Controller
 
     public function changeLanguage(Request $request): JsonResponse
     {
-        $direction = 'ltr';
-        $language = getWebConfig('language');
-        foreach ($language as $data) {
-            if ($data['code'] == $request['language_code']) {
-                $direction = $data['direction'] ?? 'ltr';
-            }
+        $languageCode = $request['language_code'];
+        $selectedLanguage = is_string($languageCode) ? collect(getWebConfig('language') ?? [])->firstWhere('code', $languageCode) : null;
+        if (!$selectedLanguage) {
+            return response()->json(['message' => translate('the_language_code_is_not_valid')], 422);
         }
+
+        // And the MARKET has to present it, which this never asked (I1-16). The list above is the INSTALLATION'S languages, so a visitor
+        // on a storefront whose operator listed Arabic only could still switch it to English and read an English page from a market that
+        // does not offer English. The rule lives in one place because the API's `lang` header had the same hole.
+        // Null means this market names no list -- every market today and every market while storefronts are off -- and then this is the
+        // switch it has always been.
+        $offered = LocalisedSettings::localeOfferedToVisitor(requested: (string) $languageCode);
+        if ($offered !== null && $offered !== $languageCode) {
+            return response()->json(['message' => translate('this_market_does_not_present_that_language')], 422);
+        }
+
         session()->forget('language_settings');
         Helpers::language_load();
-        session()->put('local', $request['language_code']);
-        Session::put('direction', $direction);
-        Artisan::call('cache:clear');
+        session()->put('local', $languageCode);
+        Session::put('direction', $selectedLanguage['direction'] ?? 'ltr');
         return response()->json(['message' => translate('language_change_successfully') . '.']);
     }
 
@@ -46,14 +54,25 @@ class SharedController extends Controller
 
     public function getActivationCheckView(Request $request): View|RedirectResponse
     {
-        $config = $this->getAddonsConfig();
-        $adminPanel = $config['admin_panel'] ?? [];
-        $status = ($this->is_local() || env('DEVELOPMENT_ENVIRONMENT', false)) ? 1 : ($adminPanel['active'] ?? 0);
-        return $status == 1 ? redirect(url('/')) : view('installation.activation-check');
+        return $this->isAdminPanelActivated() ? redirect(url('/')) : view('installation.activation-check');
+    }
+
+    /** The activation form and the request it posts have nothing to do on a panel that is activated already. */
+    private function isAdminPanelActivated(): bool
+    {
+        if ($this->is_local() || env('DEVELOPMENT_ENVIRONMENT', false)) {
+            return true;
+        }
+
+        return ($this->getAddonsConfig()['admin_panel']['active'] ?? 0) == 1;
     }
 
     public function activationCheck(Request $request): RedirectResponse
     {
+        if ($this->isAdminPanelActivated()) {
+            return redirect(url('/'));
+        }
+
         $response = $this->getRequestConfig(
             username: $request['username'],
             purchaseKey: $request['purchase_key'],

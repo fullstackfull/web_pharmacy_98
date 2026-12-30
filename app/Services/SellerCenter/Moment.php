@@ -2,6 +2,7 @@
 
 namespace App\Services\SellerCenter;
 
+use App\Services\Localization\DateInWords;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
 
@@ -16,8 +17,8 @@ use Illuminate\Support\Carbon;
  * knows a timestamp is being rendered.
  *
  * **The month is a word.** `format()` returns "Aug" whatever the reader's language;
- * `translatedFormat()` returns "أغسطس". A panel that translates its sentences and not its dates is
- * half-translated.
+ * `translatedFormat()` returns "أغسطس", and a shop of Iraq or of Syria calls the same month "آب"
+ * (`DateInWords`). A panel that translates its sentences and not its dates is half-translated.
  *
  * **The locale is not the language folder.** This install's Arabic lives in `sy`, which Carbon has
  * never heard of: asking it to translate under that locale emits two `include()` failures per call
@@ -31,7 +32,7 @@ class Moment
     /** Date and clock together: a table cell, a card's meta line, a drawer's subtitle. */
     public static function stamp(?DateTimeInterface $at, bool $withYear = false): string
     {
-        return self::render($at, $withYear ? 'j M Y H:i' : 'j M H:i');
+        return self::render($at, $withYear ? 'j M Y, g:i A' : 'j M, g:i A');
     }
 
     /** The day alone, where the time would be noise. */
@@ -43,7 +44,7 @@ class Moment
     /** The clock alone, for a timeline whose rows all happened on the day above them. */
     public static function time(?DateTimeInterface $at): string
     {
-        return self::render($at, 'H:i');
+        return self::render($at, 'g:i A');
     }
 
     /** The long form a page header uses: "Tuesday 25 August". */
@@ -58,8 +59,6 @@ class Moment
             return '—';
         }
 
-        return Carbon::instance(
-            $at instanceof Carbon ? $at : Carbon::parse($at->format('Y-m-d H:i:s'))
-        )->locale(Shell::locale())->translatedFormat($pattern);
+        return DateInWords::of(date: Carbon::instance($at instanceof Carbon ? $at : Carbon::parse($at->format('Y-m-d H:i:s'))), locale: Shell::locale(), format: $pattern);
     }
 }

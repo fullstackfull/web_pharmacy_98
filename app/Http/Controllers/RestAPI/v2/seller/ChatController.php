@@ -3,12 +3,15 @@
 namespace App\Http\Controllers\RestAPI\v2\seller;
 
 use App\Events\ChattingEvent;
+use App\Enums\PagedList;
 use App\Http\Controllers\Controller;
 use App\Models\Chatting;
 use App\Models\DeliveryMan;
 use App\Models\Seller;
 use App\Models\Shop;
 use App\Models\User;
+use App\Services\Marketplace\CustomersASellerMayServe;
+use App\Traits\SellerOwnedRecords;
 use App\Utils\Helpers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -16,8 +19,21 @@ use Illuminate\Support\Facades\Validator;
 
 class ChatController extends Controller
 {
+    use SellerOwnedRecords;
+
     public function list(Request $request, $type):JsonResponse
     {
+        $validator = Validator::make($request->all(), [
+            // How many rows and which page: PagedList::SIZE_RULES and PagedList::PAGE_RULES, the same two the message list of this
+            // controller already asks. Asked for alone, both reach ->paginate() unchecked, where a word is a TypeError and a page
+            // size below zero is a bare OFFSET no engine parses.
+            'offset' => PagedList::PAGE_RULES,
+            'limit' => PagedList::SIZE_RULES,
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['errors' => Helpers::validationErrorProcessor($validator)], 403);
+        }
+
         $data = Helpers::get_seller_by_token($request);
 
         if ($data['success'] == 1) {
@@ -35,17 +51,17 @@ class ChatController extends Controller
             $with_param = 'deliveryMan';
             $id_param = 'delivery_man_id';
         } else {
-            return response()->json(['message' => translate('Invalid Chatting Type!')], 403);
+            return response()->json(['message' => translate('Invalid_Chatting_Type')], 403);
         }
 
-        $total_size = Chatting::where(['seller_id' => $seller['id']])
+        $total_size = Chatting::ofSeller(sellerId: $seller['id'], type: $type)
             ->whereNotNull($id_param)
             ->select($id_param)
             ->distinct()
             ->get()
             ->count();
 
-        $unique_chat_ids = Chatting::where(['seller_id' => $seller['id']])
+        $unique_chat_ids = Chatting::ofSeller(sellerId: $seller['id'], type: $type)
             ->whereNotNull($id_param)
             ->select($id_param)
             ->distinct()
@@ -92,10 +108,12 @@ class ChatController extends Controller
             $id_param = 'user_id';
             $users = User::where('id', '!=', 0)
                 ->when($request->search, function ($query) use ($terms) {
-                    foreach ($terms as $term) {
-                        $query->where('f_name', 'like', '%' . $term . '%')
-                            ->orWhere('l_name', 'like', '%' . $term . '%');
-                    }
+                    $query->where(function ($query) use ($terms) {
+                        foreach ($terms as $term) {
+                            $query->where('f_name', 'like', '%' . $term . '%')
+                                ->orWhere('l_name', 'like', '%' . $term . '%');
+                        }
+                    });
                 })->pluck('id')->toArray();
 
         } elseif ($type == 'delivery-man') {
@@ -103,16 +121,18 @@ class ChatController extends Controller
             $id_param = 'delivery_man_id';
             $users = DeliveryMan::where(['seller_id' => $seller['id']])
                 ->when($request->search, function ($query) use ($terms) {
-                    foreach ($terms as $term) {
-                        $query->where('f_name', 'like', '%' . $term . '%')
-                            ->orWhere('l_name', 'like', '%' . $term . '%');
-                    }
+                    $query->where(function ($query) use ($terms) {
+                        foreach ($terms as $term) {
+                            $query->where('f_name', 'like', '%' . $term . '%')
+                                ->orWhere('l_name', 'like', '%' . $term . '%');
+                        }
+                    });
                 })->pluck('id')->toArray();
         } else {
-            return response()->json(['message' => translate('Invalid Chatting Type!')], 403);
+            return response()->json(['message' => translate('Invalid_Chatting_Type')], 403);
         }
 
-        $unique_chat_ids = Chatting::where(['seller_id' => $seller['id']])
+        $unique_chat_ids = Chatting::ofSeller(sellerId: $seller['id'], type: $type)
             ->whereIn($id_param, $users)
             ->select($id_param)
             ->distinct()
@@ -137,8 +157,10 @@ class ChatController extends Controller
     public function get_message(Request $request, $type, $id):JsonResponse
     {
         $validator = Validator::make($request->all(), [
-            'offset' => 'required',
-            'limit' => 'required',
+            // How many rows and which page: PagedList::SIZE_RULES and PagedList::PAGE_RULES. Asked for alone, both reach
+            // ->paginate() unchecked, where a word is a TypeError and a page size below zero is a bare OFFSET no engine parses.
+            'offset' => PagedList::PAGE_RULES,
+            'limit' => PagedList::SIZE_RULES,
         ]);
         if ($validator->fails()) {
             return response()->json(['errors' => Helpers::validationErrorProcessor($validator)], 403);
@@ -163,10 +185,10 @@ class ChatController extends Controller
             $with = 'deliveryMan';
 
         } else {
-            return response()->json(['message' => translate('Invalid Chatting Type!')], 403);
+            return response()->json(['message' => translate('Invalid_Chatting_Type')], 403);
         }
 
-        $query = Chatting::with($with)->where(['seller_id' => $seller['id'], $id_param => $id])->latest();
+        $query = Chatting::with($with)->ofSeller(sellerId: $seller['id'], type: $type)->where($id_param, $id)->latest();
 
         if (!empty($query->get())) {
             $message = $query->paginate($request->limit, ['*'], 'page', $request->offset);
@@ -193,7 +215,7 @@ class ChatController extends Controller
             'id' => 'required',
             'message' => 'required',
         ], [
-            'message.required' => translate('type something!')
+            'message.required' => translate('type_something')
         ]);
 
         if ($validator->fails()) {
@@ -207,6 +229,14 @@ class ChatController extends Controller
             return response()->json([
                 'auth-001' => translate('Your existing session token does not authorize you any more')
             ], 401);
+        }
+
+        if ($type == 'delivery-man' && !DeliveryMan::where(['id' => $request->id, 'seller_id' => $seller['id']])->exists()) {
+            return $this->recordNotFound(code: 'delivery_man', message: 'delivery_man_not_found');
+        }
+
+        if ($type == 'customer' && !app(CustomersASellerMayServe::class)->mayWriteTo(customerId: $request->id, sellerId: (int) $seller['id'])) {
+            return $this->recordNotFound(code: 'customer', message: 'no_customer_found');
         }
 
         $shop_id = Shop::where('seller_id', $seller['id'])->first()->id;

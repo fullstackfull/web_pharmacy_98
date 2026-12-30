@@ -1,0 +1,557 @@
+{
+  "written": "2026-12-22",
+  "why": "The questions put to the owner are numbered Q-01..Q-50, D-01..D-10 and R-nnn. The decisions of DECISIONS.md are headed by what they decide -- a GCC- number, a date, the CRITERION they change -- and the two numbering schemes never meet, so no string match can tell that one answers the other. This file says which does, and how much of it. It is a JUDGEMENT about subject matter, written once and then read mechanically.",
+  "how_to_read_it": "`records` names what answers: a string is the opening of ONE line of docs/gcc/DECISIONS.md -- a heading, a bullet, a numbered line or a table row, without its mark, its emphasis and its backticks -- and an object names another live document and words that stand on ONE of its lines. `extent` is `whole` (the question is settled), `part` (some of it is, and `what_is_still_open` says what is not) or `deferred` (the owner decided not to act now: the question is closed and the risk is not).",
+  "how_it_is_kept_honest": "Two-way, checked by Tests\\Unit\\Ci\\EveryRecordedDecisionIsMappedToTheQuestionsItAnswersTest and by the tool that reads it. Every record named here must be one line of its document; every id must be a row of OPEN_QUESTIONS.md; every approved decision of DECISIONS.md, the first of them as much as the latest, must appear EITHER in `answers` OR in `records_that_answer_no_question_in_these_lists` with a reason. And every question whose own row in the source list says `yes` or `in part` must be here, so the lists' own reading is never lost again.",
+  "the_measurement_that_produced_it": "2026-12-21: the thirteen records of the delegation were read against the sixty questions, and two questions were touched. 2026-12-22: all the approved decisions were read, from the first line of DECISIONS.md, and with them the live documents the questions' own rows point to. The source list's own column says `yes` of one question and `in part` of 28; the register printed 57 of 60 as open because nothing read it. Each of the 29 was checked against the words of the record before it was written here, and eleven more ids are here because a later record answers them, in whole or in part, or defers them.",
+  "answers": {
+    "Q-01": {
+      "extent": "whole",
+      "records": [
+        "One web domain with intended paths",
+        "GCC-19 | Saudi Arabia initial default storefront",
+        {
+          "document": "docs/gcc/OWNER_DECISIONS_AR.md",
+          "words": "شكل الرابط المعياري: جذر السعودية يبقى `/`"
+        },
+        "The bare Saudi address stays, and every page under a market path names its own (`b:404`)",
+        "The market served first is chosen in the panel, and nothing changes owner with it (part three, A1-03, GCC-19)"
+      ],
+      "what_is_answered": "The root is the address of the market served first, which is Saudi Arabia, and it does not redirect; `/sa` stands beside the five other paths. The day an administrator makes another country the first one, the root answers that country, Saudi Arabia keeps `/sa`, and no record changes owner."
+    },
+    "Q-02": {
+      "extent": "part",
+      "records": [
+        "Distinguish Country, Storefront, Legal Entity"
+      ],
+      "what_is_answered": "A seller's id is never reused as a country, a storefront or a company.",
+      "what_is_still_open": "Whether a seller is one identity over the countries or holds one account in each."
+    },
+    "Q-03": {
+      "extent": "part",
+      "records": [
+        "Independent products/catalogs, prices, SKUs"
+      ],
+      "what_is_answered": "Each country has its own products, SKUs, prices and stock, and an administrator may copy a product on purpose.",
+      "what_is_still_open": "How far a barcode and a slug are unique, and which fields a copy carries."
+    },
+    "Q-04": {
+      "extent": "whole",
+      "records": [
+        "GCC-17 | Central campaigns, local coupon rules",
+        "Each store counts its own coupon uses and its own first order (Q-04, `i:332`)",
+        "A campaign names the coupons of its markets and owns no money (`i:357`)"
+      ],
+      "what_is_answered": "Per store: each store has its own amounts, currency, limits, eligible items and redemption, so a use and a first order are counted inside it."
+    },
+    "Q-05": {
+      "extent": "part",
+      "records": [
+        "GCC-15 | Country-local loyalty now",
+        "2026-11-23 — Owner decision: per-country wallets (GCC-15)",
+        "Each country has its own wallet in its own currency.",
+        "1 | E-01 option 2",
+        "Financial decision 1 — what a loyalty point is worth",
+        "Financial decision 5 — what happens when a refund takes back more loyalty points than the customer still holds",
+        "Financial decision 11 — what the first-order referral reward pays, when five writers disagree about the unit",
+        {
+          "document": "docs/gcc/EXECUTION_STATE.md",
+          "words": "never switch on earning or converting loyalty points automatically in a new"
+        },
+        "An order earns the points its lines record, the same number whichever channel delivers it (`e:352`, `e:353`)",
+        "A refund goes ahead when the customer has already used the points (`e:351`)",
+        "A market earns and converts points once it has adopted a programme (E-02, carried out)"
+      ],
+      "what_is_answered": "PER MARKET: points and wallet are separate in each country, with no transfer between them, and the market's own account becomes the authority market by market. The RULES: what a point is worth, what a refund does to a balance too small for it, what a first-order referral pays, who earns when an order is delivered and how many, and that a new market neither earns nor converts until it adopts a programme.",
+      "what_is_still_open": "The rules of a point's worth, of a delivery and of a refund ship switched off: until each setting is turned, both work as they do today. The FIGURES of each market: its rate, what an order earns there and what a referral pays there. The place for them is built and empty, and no market writes to its own account yet (`writes_for` ships empty)."
+    },
+    "Q-06": {
+      "extent": "part",
+      "records": [
+        "Wallet balances and transaction ledgers are separate by store/legal entity/currency",
+        "1 | E-01 option 2",
+        "2026-12-20 — Decision 1 carried out: E-01 option 2 is the design"
+      ],
+      "what_is_answered": "The column stays, and stays the sum of the market accounts for as long as any market is listed; no balance is rebuilt over it.",
+      "what_is_still_open": "What becomes of a balance the ledger does not explain: the reconciliation on a copy of the real data has not been run."
+    },
+    "Q-08": {
+      "extent": "part",
+      "records": [
+        "Local pricing, not auto-FX",
+        "Financial decision 9 — whether a payment a gateway cannot take in the cart's currency is refused or converted",
+        "A payment is charged in the customer's currency or in the market's, and in no third (`d:811`, D2-V1, decision 5)",
+        "5 | The currency of the market and the currencies the gateway's account takes"
+      ],
+      "what_is_answered": "The PAYMENT half, in force since 2026-12-24: a payment is charged in the customer's currency, else in the market's own, else it is refused before anything is charged, and nothing is converted to the dollar. The CATALOGUE half: no market's prices are made by converting another's.",
+      "what_is_still_open": "The DISPLAY half: whether a new storefront may show an indicative converted price beside its own. The stricter choice of the panel, with which the market's currency does not stand in either, ships switched off."
+    },
+    "Q-09": {
+      "extent": "whole",
+      "records": [
+        "Payment integrations: preserve existing Paymob and MyFatoorah",
+        "A customer pays later through Tabby or Tamara, on the account of the company that sells (`d:466`, `d:467`, `d:468`, decisions 2 to 4)",
+        "2 | Providers of deferred payment are supported for each country and each company by itself",
+        "3 | The amount, the currency and the confirmation of a deferred payment are checked before the order is accepted",
+        "4 | A deferred payment is cancelled and refunded, in part and in whole"
+      ],
+      "what_is_answered": "Built, and more than studied: both providers, each for each country and each company by itself, on the merchant account of the company that sells. The owner switches an account on in the panel as the contract with that company allows. A contract and a trial payment come before a customer sees either. It ships switched off."
+    },
+    "Q-10": {
+      "extent": "part",
+      "records": [
+        "Separate legal selling company per country"
+      ],
+      "what_is_answered": "One selling company per country, with the historical snapshots kept.",
+      "what_is_still_open": "Whether today's Saudi company is registered as the first entity and the old records are tied to it."
+    },
+    "Q-11": {
+      "extent": "part",
+      "records": [
+        "Separate legal selling company per country",
+        "Legal, payment, taxes, shipping rules and sensitive accounts are NOT automatically inherited across companies",
+        "Each company numbers its own invoices, beside the order's number, from the day it names (`d:77`, decision 1)",
+        "1 | Invoices are numbered in a series of its own for each legal company"
+      ],
+      "what_is_answered": "Invoices and taxes belong to the company that sells, and no company inherits another's. Each company numbers its own invoices in a series of its own, from the day it names, beside the number of the order; what was issued before is not renumbered.",
+      "what_is_still_open": "Turning the numbering on: it ships switched off. For each company, a tax adviser's word on whether prices include the tax, on what its law asks of a number, of the day of issue and of a credit note, and on electronic invoicing."
+    },
+    "Q-13": {
+      "extent": "part",
+      "records": [
+        "GCC-16 | Local and cross-border shipping by eligibility",
+        "Checkout validates product eligibility independently of courier coverage"
+      ],
+      "what_is_answered": "A cross-border sale is judged on the product, the destination and the provider, and nothing passes because a courier covers the address.",
+      "what_is_still_open": "The list itself: which regulated products may be sent to which country, and who approves it."
+    },
+    "Q-14": {
+      "extent": "part",
+      "records": [
+        "Separate legal selling company per country",
+        "Never change production or merge outstanding PRs without explicit approval",
+        "Each country keeps each kind of record for its own number of days, and nothing is removed by itself (`i:861`, R-105, decision 7)",
+        "7 | A period of retention for each country and each kind of record"
+      ],
+      "what_is_answered": "Orders, invoices, balances and their legal snapshots are kept. How long is set per country and per kind of record in the panel, it ships without end, and nothing is removed by itself for now.",
+      "what_is_still_open": "The number of days, which needs somebody to read each country's law, and what a deletion erases from the customer's own record."
+    },
+    "Q-15": {
+      "extent": "part",
+      "records": [
+        "One customer can view own orders across countries where allowed",
+        {
+          "document": "docs/gcc/EXECUTION_STATE.md",
+          "words": "push topics and marketing notifications are separate per market"
+        }
+      ],
+      "what_is_answered": "Consent is scoped to a market, and so are the push topics and the marketing notifications.",
+      "what_is_still_open": "The form of the consent for each channel, and whether a cart reminder may be sent before one is recorded."
+    },
+    "Q-16": {
+      "extent": "part",
+      "records": [
+        "GCC-11 | Legal policies approved per country",
+        "The legal pages of today are version 1, and nobody is said to have approved them (`i:455`, decision 6)",
+        "6 | The legal pages of today are kept as version 1"
+      ],
+      "what_is_answered": "A store does not sell before its own approved texts are published, and a copied template is a draft. The pages the Saudi shop serves today are its version 1, each country has versions of its own, and nobody is said to have approved a text who did not.",
+      "what_is_still_open": "Who approves a text in each country, and whether the seller's terms are a document of their own."
+    },
+    "Q-17": {
+      "extent": "part",
+      "records": [
+        "GCC-14 | One staff login with multi-country/entity scopes",
+        "GCC-20 — Platform Super Admin in Flutter Seller App",
+        "The panel's highest role signs in with a second factor (part two of the owner's decisions of 2026-12-24)",
+        "8 | Super Admin has levels 1 and 2 only, and level 3 stays shut"
+      ],
+      "what_is_answered": "One login with the existing roles and a scope by country and company; the platform administrator is a separate principal and never a seller's, has levels 1 and 2 and no third. The highest role of the panel can be asked for a second factor.",
+      "what_is_still_open": "Who holds the widest scope, and whether an administrator of one company exists. The second factor of the panel ships switched off."
+    },
+    "Q-18": {
+      "extent": "part",
+      "records": [
+        "One Laravel website/backend/admin"
+      ],
+      "what_is_answered": "One seller app; a build for each country is refused.",
+      "what_is_still_open": "How a seller who holds shops in several countries moves between them inside it."
+    },
+    "Q-19": {
+      "extent": "part",
+      "records": [
+        "GCC-07 | Independent theme per country; shared component library"
+      ],
+      "what_is_answered": "Each store drafts and publishes its own theme, and copying a theme is a choice.",
+      "what_is_still_open": "Whether a copied theme takes the banners and other files with it or goes on sharing them."
+    },
+    "Q-20": {
+      "extent": "part",
+      "records": [
+        "GCC-12 | Per-store configurable pause",
+        "2026-11-24 — Owner decision: the master storefront switch is not a kill switch"
+      ],
+      "what_is_answered": "The three modes, set for one store through its own settings and never through the master switch.",
+      "what_is_still_open": "Which of the three a store takes when nobody chose."
+    },
+    "Q-22": {
+      "extent": "part",
+      "records": [
+        "One Laravel website/backend/admin",
+        "A store may be configured while inactive"
+      ],
+      "what_is_answered": "Countries open one by one, each on its readiness and a deliberate approval.",
+      "what_is_still_open": "Which country is next, and whose approval that is."
+    },
+    "Q-24": {
+      "extent": "part",
+      "records": [
+        "One fulfillment provider/source per product per country storefront",
+        "Payment integrations: preserve existing Paymob and MyFatoorah",
+        "Keep marketplace/channel integrations and Odoo"
+      ],
+      "what_is_answered": "One source for a product in a store with no automatic fallback, accounts by company, and the channels and Odoo stay.",
+      "what_is_still_open": "Which channel runs in which country, and whether Delivery Syria stays."
+    },
+    "Q-25": {
+      "extent": "part",
+      "records": [
+        "Preserve vendor/seller business behavior",
+        "The seller app's version gate is a separate matter"
+      ],
+      "what_is_answered": "The seller app's behaviour is kept, and a version is raised to meet the published minimum: the minimum is never lowered to clear the lock.",
+      "what_is_still_open": "The minimum and the update policy of each store, and whether an old build that names no store is kept on Saudi Arabia."
+    },
+    "Q-26": {
+      "extent": "part",
+      "records": [
+        "2026-12-20 — Owner decision: the structure-and-data copy is authorised"
+      ],
+      "what_is_answered": "A copy of the real database, structure and data, may be taken to a disposable host.",
+      "what_is_still_open": "The copy has not been taken (it is an operator's act), and nobody has said where a structure-only file is kept."
+    },
+    "Q-33": {
+      "extent": "part",
+      "records": [
+        "Payment integrations: preserve existing Paymob and MyFatoorah",
+        "A customer pays later through Tabby or Tamara, on the account of the company that sells (`d:466`, `d:467`, `d:468`, decisions 2 to 4)"
+      ],
+      "what_is_answered": "Accounts follow the company, the market and the merchant's eligibility, and no provider is assumed to serve a country or a method. What a provider agreed to with a company, its currency and its smallest and largest order, is recorded on that company's account, and the method is offered to nobody until it is.",
+      "what_is_still_open": "The contracts, the companies' identifiers and what each provider really covers. Paying later ships switched off until they are there."
+    },
+    "Q-34": {
+      "extent": "part",
+      "records": [
+        "Keep marketplace/channel integrations and Odoo"
+      ],
+      "what_is_answered": "The channels and Odoo stay.",
+      "what_is_still_open": "Which accounts are live, whether the connection is on, whether the scheduler runs, and for how many companies."
+    },
+    "Q-35": {
+      "extent": "part",
+      "records": [
+        "2026-12-20 — Owner decision: the structure-and-data copy is authorised"
+      ],
+      "what_is_answered": "The reconciliation and the rehearsal may read real rows, on the disposable copy only.",
+      "what_is_still_open": "The copy has not been taken, and a sample that holds counts with nobody's data in it is not covered by the authorisation."
+    },
+    "Q-36": {
+      "extent": "part",
+      "records": [
+        "11 | No branch protection, and no change of the privacy or the settings of the repositories for now.",
+        "40 | Branch protection on main in all three repositories",
+        {
+          "document": "docs/gcc/PHASE0-B-SAUDI-REGRESSION-CI-AUTHORIZATION.md",
+          "words": "protects the **existing Saudi Arabia storefront and backend behavior**"
+        }
+      ],
+      "what_is_answered": "The owner decided on 2026-12-24 that no protection of `main` is applied and no setting is changed for now, which takes back his approval of 2026-12-19. The repair of the CI was authorised and done.",
+      "what_is_still_open": "The other settings of the repositories and the scripts that deploy have not been read."
+    },
+    "Q-37": {
+      "extent": "part",
+      "records": [
+        "No rewrite of working inventory/fulfillment",
+        "Never change production or merge outstanding PRs without explicit approval",
+        "Preserve vendor/seller business behavior"
+      ],
+      "what_is_answered": "The existing contracts are kept: they are widened and never rewritten.",
+      "what_is_still_open": "Who still calls them: installed builds older than today's, API keys and webhooks."
+    },
+    "Q-38": {
+      "extent": "part",
+      "records": [
+        "Local pricing, not auto-FX",
+        "Financial decision 9 — whether a payment a gateway cannot take in the cart's currency is refused or converted",
+        "2026-11-23 — Owner decision: per-country wallets (GCC-15)",
+        "A payment is charged in the customer's currency or in the market's, and in no third (`d:811`, D2-V1, decision 5)"
+      ],
+      "what_is_answered": "The rule covers the catalogue, the payment and the wallet: none of the three is converted by the platform's own choice. The payment half is in force since 2026-12-24.",
+      "what_is_still_open": "Whether the rule covers the price a visitor is shown. The stricter choice of the panel, with which the market's currency does not stand in either, ships switched off."
+    },
+    "Q-39": {
+      "extent": "part",
+      "records": [
+        "Single-store / single-selling-entity checkout"
+      ],
+      "what_is_answered": "One checkout holds one store and one selling company.",
+      "what_is_still_open": "How the old split of a cart over several shops stands inside one company."
+    },
+    "Q-40": {
+      "extent": "part",
+      "records": [
+        "GCC-12 | Per-store configurable pause",
+        "Orders, payments and refunds that already exist are still completed"
+      ],
+      "what_is_answered": "A stop ends new orders only: orders, payments, refunds, support and webhooks that exist go on.",
+      "what_is_still_open": "Which pages a customer still finds open in a stopped store: asking for a refund, writing to support."
+    },
+    "Q-42": {
+      "extent": "part",
+      "records": [
+        "2026-12-20 — Owner decision: the structure-and-data copy is authorised"
+      ],
+      "what_is_answered": "A disposable host for the rehearsal, with the real copy on it and nowhere else.",
+      "what_is_still_open": "A staging host, and who may reach either of the two."
+    },
+    "Q-45": {
+      "extent": "part",
+      "records": [
+        "Preserve vendor/seller business behavior"
+      ],
+      "what_is_answered": "What the seller app does on a 401 is kept.",
+      "what_is_still_open": "Whether an order is created under an idempotency header, and what the customer app says on a 401 of the storefront's making."
+    },
+    "Q-46": {
+      "extent": "part",
+      "records": [
+        "One Laravel website/backend/admin",
+        "Local pricing, not auto-FX"
+      ],
+      "what_is_answered": "One currency for each of the six countries, and a catalogue priced in it.",
+      "what_is_still_open": "The customer app still prefers `SYP` when it works a currency out, and nobody has said to take it away."
+    },
+    "D-01": {
+      "extent": "whole",
+      "records": [
+        {
+          "document": "docs/gcc/PHASE0-D01B-LIMITED-AUTHORIZATION.md",
+          "words": "The owner explicitly chose **D-01 option B**"
+        }
+      ],
+      "what_is_answered": "Option B: P0-A, P0-C and P0-E, for reading and for documents only."
+    },
+    "D-05": {
+      "extent": "deferred",
+      "records": [
+        {
+          "document": "docs/gcc/DEFERRED_RISKS.md",
+          "words": "2026-12-24, the owner (decision 12, as on 2026-11-18): no rotation, revocation or replacement now"
+        },
+        "12 | Every flaw of the program that can be repaired is repaired; no key and no credential is rotated"
+      ],
+      "what_is_answered": "The owner decided on 2026-11-18, and again on 2026-12-24, to rotate, revoke and replace nothing now.",
+      "what_is_still_open": "The risk itself, as DR-1: open, and not considered safe."
+    },
+    "D-06": {
+      "extent": "whole",
+      "records": [
+        {
+          "document": "docs/gcc/PHASE0-D01B-LIMITED-AUTHORIZATION.md",
+          "words": "**Force push:** explicitly not approved."
+        }
+      ],
+      "what_is_answered": "No force push, and the history is not rewritten."
+    },
+    "D-07": {
+      "extent": "part",
+      "records": [
+        "2026-12-20 — Owner decision: the structure-and-data copy is authorised",
+        {
+          "document": "docs/gcc/PHASE0-D01B-LIMITED-AUTHORIZATION.md",
+          "words": "**Authorized only:** `P0-A` + `P0-C` + `P0-E`"
+        }
+      ],
+      "what_is_answered": "Authorised are a read-only inspection of an isolated copy of the structure that somebody has already prepared (P0-C), and the taking of a structure-and-data copy to a disposable host.",
+      "what_is_still_open": "Whether a structure-only snapshot may be taken as a file of its own, which neither record authorises; who takes it and who takes the full copy; and where such a file is kept outside the public repository."
+    },
+    "D-08": {
+      "extent": "part",
+      "records": [
+        "2026-12-20 — Owner decision: the structure-and-data copy is authorised",
+        {
+          "document": "docs/gcc/PHASE0-D01B-LIMITED-AUTHORIZATION.md",
+          "words": "**Authorized only:** `P0-A` + `P0-C` + `P0-E`"
+        }
+      ],
+      "what_is_answered": "The measurements (P0-E) may be made on an authorised isolated copy.",
+      "what_is_still_open": "What only a reading of the live system can give, and who does it."
+    },
+    "D-09": {
+      "extent": "part",
+      "records": [
+        "One web domain with intended paths",
+        {
+          "document": "docs/gcc/OWNER_DECISIONS_AR.md",
+          "words": "شكل الرابط المعياري: جذر السعودية يبقى `/`"
+        },
+        "Distinguish Country, Storefront, Legal Entity",
+        "Separate legal selling company per country"
+      ],
+      "what_is_answered": "The path half, as Q-01 has it: the root stays and `/sa` stands beside it.",
+      "what_is_still_open": "The seller's identity over the countries (Q-02) and whether today's Saudi company is the first entity (Q-10)."
+    },
+    "D-10": {
+      "extent": "part",
+      "records": [
+        "Local pricing, not auto-FX",
+        "Financial decision 9 — whether a payment a gateway cannot take in the cart's currency is refused or converted",
+        "A payment is charged in the customer's currency or in the market's, and in no third (`d:811`, D2-V1, decision 5)"
+      ],
+      "what_is_answered": "The payment half, as Q-08 and Q-38 have it: the customer's currency, else the market's, else a refusal, in force since 2026-12-24.",
+      "what_is_still_open": "The rounding rule of each currency and whether Saudi prices stay without decimals (Q-07), and the display half of Q-08. The stricter choice of the panel, with which the market's currency does not stand in either, ships switched off."
+    }
+  },
+  "records_that_answer_no_question_in_these_lists": {
+    "GCC-08 | One central category tree": "No question asks whether the tree is one. Q-13 speaks of categories, and asks which goods may be sent where.",
+    "GCC-09 | Shared identity/components with web/app customization": "Q-43 is the closest: it asks whether the SELLER app draws the theme at all. The line asks for the effect on that app to be audited and does not say, which is what the source's own column says of it too.",
+    "GCC-10 | Shared brand identity with country overrides": "Q-19 is the closest and asks about a theme's banners and files; a shop's name and logo are not among them.",
+    "GCC-13 | One customer identity across countries": "Q-02 asks this of the SELLER, and Q-14 asks what a deletion keeps. No question asks whether the customer is one: it was settled before the lists were written.",
+    "GCC-18 | Central brands, shared base attributes with local extensions": "Q-03 is the closest and asks how far a barcode and a slug are unique and what a copy carries, not who owns a brand or an attribute.",
+    "Shared caching, queue workers, routes, app-local caches": "An instruction to scope and to verify. Q-44 is the closest and asks which topics the seller app keeps, which the line does not say.",
+    "Identify legacy shop_id, seller_id, wallet_balance": "An instruction for the audit: it lists what to look for and settles nothing that was asked.",
+    "Do not confuse old-repository PRs with PRs in new repos": "Q-30 and D-02 are the closest: they ask for read access to the old repository, and the line grants none.",
+    "Audit first, document findings with file/path/SHA evidence": "How the work was to proceed. The scope it was given is D-01's, which has an authorisation of its own.",
+    "The MET definition is settled": "It settles how the tracker words or grades a criterion. No question in these lists is about the tracker.",
+    "GCC-21 — Payment confirmation isolated per company and gateway account": "Q-33 is the closest and asks what each provider covers and under which contract. No question asks at which address a payment is confirmed.",
+    "Money defects to close before new axes": "The order of the work. No question asks for it.",
+    "Completion target": "The order of the work. No question asks for it.",
+    "Testing posture during development": "When the heavy test runs are made. Q-42 asks on which host and who may reach it, and the line does not say.",
+    "37 | Restate the eleven criteria": "It settles how the tracker words or grades a criterion. No question in these lists is about the tracker.",
+    "56 | Withdraw the nine criteria": "It settles how the tracker words or grades a criterion. No question in these lists is about the tracker.",
+    "46 | The APPROACH to GCC-20's write levels 2 and 3": "Q-17 is the closest and asks who holds the widest scope over the countries. The row settles that a class of actions is named one by one, and names none.",
+    "2026-12-20 — Decision 37 carried out": "It settles how the tracker words or grades a criterion. No question in these lists is about the tracker.",
+    "2026-12-20 — Decision 46 carried out": "The list of candidate actions that row 46 asked for. It names no class and opens nothing, so it answers no question.",
+    "2026-12-20 — GCC-20's write levels: the groundwork is done": "What a ticked row would need, measured. It opens nothing and answers no question.",
+    "2026-12-20 — Owner decision: GCC-20 level 2 only": "What the platform administrator may do from the app, up to level 2. Q-17 is the closest and asks who holds the widest scope over the countries, which the decision leaves as it was.",
+    "2026-12-20 — GCC-20 level 2, slice L2-1": "One function of GCC-20's level 2, as it was built. Q-17 is the closest and asks who holds the widest scope over the countries, which no slice settles.",
+    "2026-12-20 — GCC-20 level 2, slice L2-2": "One function of GCC-20's level 2, as it was built. Q-17 is the closest and asks who holds the widest scope over the countries, which no slice settles.",
+    "2026-12-20 — GCC-20 level 2, slice L2-3": "One function of GCC-20's level 2, as it was built. Q-17 is the closest and asks who holds the widest scope over the countries, which no slice settles.",
+    "2026-12-20 — GCC-20 level 2, slice L2-4": "One function of GCC-20's level 2, as it was built. Q-17 is the closest and asks who holds the widest scope over the countries, which no slice settles.",
+    "2026-12-20 — GCC-20 level 2, slice L2-5": "One function of GCC-20's level 2, as it was built. Q-17 is the closest and asks who holds the widest scope over the countries, which no slice settles.",
+    "2026-12-20 — GCC-20 level 2, slice L2-6": "One function of GCC-20's level 2, as it was built. Q-17 is the closest and asks who holds the widest scope over the countries, which no slice settles.",
+    "Financial decision 2 — which currency a courier is paid in for a non-Saudi order": "No Q-, D- or R- id asks which currency a courier is paid in. Q-05 is the customer's points and referral, not the courier's fee.",
+    "Financial decision 3 — whether an admin-cancelled wallet-paid order refunds itself": "Q-14 is about what is KEPT when an account is deleted, not about what a cancellation gives back. No question in these lists asks this.",
+    "Financial decision 4 — what a payment a gateway took is worth in the unit the platform stores money in": "Closest is Q-07, rounding and decimals per currency. Deliberately NOT claimed: Q-07 asks what each currency's display and rounding is, including whether Saudi display stays at zero decimals, and decision 4 settles the rate a stored amount is read at. Overlapping subject, different question.",
+    "Financial decision 6 — what happens to the market accounts stamped with the wrong company": "Closest is Q-06, the basis of the historical Saudi balances. Deliberately NOT claimed: Q-06 asks whether to rebuild from the ledger or keep the column, and decision 6 settles what to do with rows already stamped wrongly.",
+    "Financial decision 7 — which sale a gateway refund of a multi-vendor payment belongs to": "No question in these lists asks which order a refund of a multi-vendor payment belongs to.",
+    "Financial decision 10 — whether an order may be marked delivered while its money is not in": "No question in these lists asks this.",
+    "Security decision — the fate of the 23 explicit P0 ids, and the 4 conditional ones": "The P0 ids are the gap register's own R- rows and the security triage, not the Q-/D- questions. D-05 names ONE credential (SEC-E21-04) and is an owner action, not one of the 23.",
+    "Owner-register decision §3.10 — what a return that names NO order line may put back on the shelf": "No question in these lists asks what a return with no order line restocks.",
+    "Owner-register decision §3.7 — how a labelled total over six currencies is printed": "Counted under Q-08 as part of what is still open there rather than as an answer: it settles the report documents, and Q-08 asks about display and payment for the storefronts.",
+    "Owner-register decision §3.7, sixth surface — the four cards above the admin earning table": "Counted under Q-08 as part of what is still open there, exactly as the §3.7 record above is: it settles a SIXTH report surface -- the four money cards of the admin earning report, the one axis-d:145 names -- while Q-08 asks about display and payment for the storefronts, which rests on GCC-05.",
+    "axis-d:146's last clause — how many decimals a figure converted into the default currency keeps": "Answers no Q-, D- or R- id: it is the last clause of the acceptance criterion axis-d:146. It is a setting that ships off, and it belongs with financial decision 1, whose arithmetic runs through the same function.",
+    "Owner-register decision §3.19 — whose coupon a `first_order` coupon is, when one write path left the column unanswered": "Q-04 is the closest and the claim is deliberately NOT made: it asks whether a coupon's use limits and `first_order` are counted per store or per customer across countries, which is about COUNTING uses, while this record is about whose coupon it is at all. Nothing in either list asks what an unset `customer_id` means.",
+    "Owner-register decision §3.18 — a coupon typed with three decimals loses the third, wherever the platform shows two": "Q-08 is the closest and the claim is deliberately NOT made: it asks whether currency is CONVERTED for a new market's display or its payment, while this record is about how many decimals one currency is shown in, with no conversion anywhere in it. Nothing in either list asks what happens when the platform shows fewer decimals than a currency uses.",
+    "Owner-register decision K-06/K-12 — how long an unsent offline sale may sit, and who may remove a failed one": "It answers two rows of OWNER_DECISION_REGISTER.md (`k:467` and `k:468`) and no question of `audits/2026-11-12-0115-discovery-01/11-open-decisions-for-owner.md`. NOTHING in either Q list is even close: they ask about money, consent, legal text, taxonomy and topics, and this is a rule about a queue on ONE DEVICE -- how long a POS sale rung up offline may sit before the shop accounts for it, and who may take it off the phone. No question in those lists mentions the outbox, the till or the device at all. The half it does NOT answer, and that no list asks either, is who the store manager IS: the seller app knows no manager, staff member or role, so that authority is a backend and contract change, written out in DECISIONS.md as the executive step and deliberately not run.",
+    "Owner-register decision h:105 — which postal-code pattern each market enforces, and in which markets it is enforced at all": "It answers one row of OWNER_DECISION_REGISTER.md (`h:105`) and no question of `audits/2026-11-12-0115-discovery-01/11-open-decisions-for-owner.md`. Q-23, the unified address mode per storefront, is the closest and the claim is deliberately NOT made: that asks which MODE (off, soft, strict) a storefront runs its address system in, which decides whether the structured address is asked for at all, while this record is about one FIELD of that address and which markets its published format is judged in. They stack rather than overlap -- this rule is unreachable while the mode is off, which has its own case. Nothing in either list asks which markets a postal-code format is enforced in.",
+    "Owner-register decision d:146 (the rate clause) — what a delivery credits in points when the store holds no factor to convert at": "It answers the RATE clause of one row of OWNER_DECISION_REGISTER.md (`d:146`, in section 1's three measured arithmetic defects) and no question of `audits/2026-11-12-0115-discovery-01/11-open-decisions-for-owner.md`. Q-07 (rounding and the number of decimals per currency) and Q-08 (the currency-conversion policy for new storefronts) are the closest and NEITHER claim is made, deliberately: Q-07 is the two-decimal clause of `d:146`, which this record explicitly refuses to settle and leaves with financial decision 1; Q-08 asks which policy a CONVERTING store follows. This record is about a store that holds no honest factor at all -- where the two rows of `currencies` yield nothing to convert at -- and what the five channels that credit loyalty points do then. Nothing in either list asks that.",
+    "Financial decision 5, carried out — the two screens it named (E-14)": "It carries out financial decision 5, which is itself recorded, and decides nothing. The two screens it describes were named by that record as waiting on no ruling, and no question of either list asks whether an operator or a customer is told that a points balance is below zero.",
+    "Owner-register decision PERM-05 (`d:360`) — a guest of the customer app is asked for a secret of its own": "It answers PERM-05, a card of the permissions register and row d:360 of axis D, which neither of these two lists carries: they ask about opening further markets, their money and their providers, and no question of either asks how a guest of the customer app proves that a guest id is its own.",
+    "Owner-register decision d:383, the marketplace half — what becomes of a marketplace order whose buyer ordered after our market had stopped": "It answers the open remainder of I2-09 and H2-12 and row d:383 of axis D, about the sales channels of a country whose store has stopped. These two lists ask about opening further markets, their money and their providers, and no question of either asks what a marketplace may still do when our own market has stopped.",
+    "Owner-register decision §3.7, the report screens: every total above a table, and the payment panel": "Counted under Q-08 as part of what is still open there, exactly as the §3.7 records before it are: it settles how the report screens print amounts of several currencies in the two panels, and not how a storefront prints its prices.",
+    "Owner-register decision §3.7, the tax reports of Modules/TaxModule: each order in its own money, each total once per currency": "Counted under Q-08 as part of what is still open there, exactly as the §3.7 records before it are: it settles how the tax reports print amounts of several currencies in the two panels, and not how a storefront prints its prices.",
+    "Invoice numbers on every copy, one series per company, and the last papers that added currencies (`d:77`, D1-03, D1-06, §3.7)": "It builds what does not depend on the owner's open question about the invoice number (its format and the moment it is given, `d:77`, OWNER_DECISION_REGISTER.md) and says so in its first lines: the number on every copy, one series for one company, and the money of the wallet papers. The question itself stays open.",
+    "A MyFatoorah payment is started, confirmed and refunded through the merchant account of its own company (`d:553`, `m:930`, GCC-21)": "It builds the MyFatoorah half of GCC-21, which the owner approved on 2026-11-22, and names what stays outside the repositories: the hosts, accounts and keys of the other five companies are Q-33's, which stays open.",
+    "PayTabs, PayPal, Paystack and Flutterwave settle a payment only on their own answer about that payment (`d:614`, D2-11)": "It applies the owner's rule for Paymob (R-071, D2-11) to four more gateways. No question in these lists asked for it.",
+    "What counts as Paymob's confirmation of a return, and what the customer is told meanwhile (`d:637`, D2-11)": "It completes R-071, which the owner decided, for the cases that decision did not name. No question in these lists asked for it.",
+    "Financial decision 12 — how a figure the platform stores reaches a customer's wallet (`e:396`, `e:397`; E-16, findings RF-08 and RF-10)": "It settles how the wallet writers convert a stored figure (criteria e:396 and e:397, listed in OWNER_DECISION_REGISTER.md and not among these questions). What a loyalty point is worth stays decision 1's.",
+    "What says that a change needs a review, the order in which main is protected, and the hotfix tip's whole suite (`m:287`, `m:310`, `m:313`, `m:376`)": "It answers no question of the owner's. Decision 40 of 2026-12-19 had already approved the rule for main; this record says in which order it can be applied without locking main, and applying it, naming the reviewers and running the hotfix job stay a person's acts.",
+    "What the records may say about merges, approvals, P0 ids and deferred risks (`m:450`, `m:452`, `m:1172`, `m:1387`, `m:1389`, `m:780`)": "It answers no question of the owner's. It says how the records count merges, approvals, closed P0 ids and deferred risks, names the merges for which no approval was written first, and accepts no risk in the owner's name: DR-7 and DR-8 stay his.",
+    "One account per number, and which customers a shop may be shown (`a:576`, `a:780`; D5, A2-06, A2-10)": "It carries out D5, which was decided on 2026-12-20, and builds the switch the owner's register already asks about for a seller's customers. Turning either switch on stays the owner's, after the duplicates of the live accounts are merged.",
+    "Owner-register decision m:427 — which list is the feature list, when every feature has to carry a reuse class": "It settles which list a criterion of the tracker is read against. Q-30 and D-02 are the closest: they ask for read access to the old repository, and the record grants none.",
+    "Owner-register decision m:1193 — which test axes the nine classes of the threat model name (item D1)": "It settles where a test axis is written down. D-05 is the closest and asks about the keys themselves; the record rotates none and reads none.",
+    "Owner-register decision m:1259 — what one register of open questions has to show": "It settles what the register of these questions has to show, and answers none of them.",
+    "Owner-register decision m:1303 — the two verifier passes a container restart lost (item D3, its first half changed)": "It settles how a lost reading of the tracker and of CI is finished. No question in these lists is about either.",
+    "2026-12-22 — Decisions that stood in two other files, copied here so that this file holds them all": "It copies decisions already taken and decides none on that day. Q-05 is the closest: E-02 says that a new market inherits no loyalty programme, and the table says that this is not yet built.",
+    "A marketing message speaks for one shop: whose consent it needs, how it is stopped, the newsletter and the push topics (`a:734`, `i:113`, `i:181`, `i:184`, `m:780`)": "Q-15 is the closest and asks for the consent model of each market in law. The record settles whose consent a message needs and how it is stopped; which market must ask first, and in which words, stays Q-15's, for a lawyer. Q-32 and Q-44 ask about Firebase projects and the seller topic, which it leaves as they were.",
+    "Paying later: the platform's half is complete and ships closed (`d:466`, `d:467`, `d:468`)": "Q-09 and Q-33 are the closest and ask which provider, which markets and which merchant account. The record answers none of them: it completes what does not depend on the answer and keeps it closed until they are given.",
+    "Whose a promotion is, and who may change it (`a:234`)": "It applies GCC-17, which the owner had already answered: a central campaign selects several markets. What it settles is where the choice is kept and which employee may change it, and no question of these lists asks that.",
+    "Whose a marketplace order is, and whose work a webhook does (`a:302`, `m:618`)": "It answers the open half of I2-09 and A1-13 in the tracker, whose market a marketplace order and a webhook's report are filed under. Neither has a question of its own in these lists.",
+    "A shipment travels, is paid and is settled under one account of its carrier (`c:350`, `c:353`, the carriers' half of `m:930`, the provider clause of `g:342`)": "Q-33 is the closest and asks which carriers cover which countries and under which company. The record leaves that open: it settles which account a shipment travels under once a country has one, and completes financial decision 2, which has no id in these lists.",
+    "A critical action of the panel asks again and, by the shop's policy, a second person approves it (`g:297`)": "It answers the second half of question 43 of OWNER_DECISIONS_AR.md, which has no Q-, D- or R- number in these lists: which actions of the panel need a second approver and what a large refund is. Each is a setting that ships switched off, and which to switch on and the six amounts stay the owner's.",
+    "A storefront is a shop and the country is where it stands (`a:211`)": "It is question 30 of OWNER_DECISIONS_AR.md, which has no Q-, D- or R- number in these lists: whether a storefront needs an identity distinct from its country. Q-02 is the closest and asks about the SELLER over the countries, which this record leaves open.",
+    "A company's gateway accounts, channels and books are reached by the employees of its country (`g:342`)": "It answers the gateway half of G1-13, which the owner's register asks (section 0) and which has no Q-, D- or R- number in these lists. The payout half was answered on 2026-12-23 (`k:451`).",
+    "A stored gateway or SMS credential is encrypted value by value, behind a switch (`g:341`)": "It answers question 41 of OWNER_DECISIONS_AR.md, whether stored live credentials are encrypted, which has no number in these lists. It sits beside DR-1 and DR-2 and rotates no key.",
+    "An alert opens what it is about, an operator's phone hears of it once, and a grant above monitoring names the owner's approval (`l:231`, `l:252`, `l:329`, `l:330`)": "It says how the alerts, the push and the six acts of GCC-20's levels 1 and 2 were built. Q-17 is the closest and asks who holds the widest scope over the countries, which it leaves as it was.",
+    "A seller's money keeps the decimals of the currency it is in, and no statement adds two currencies (`d:146`)": "It is the sellers' half of the criterion axis-d:146. Q-07 is the closest and asks how many decimals each currency SHOWS, Saudi Arabia's included, which it leaves as it was. E-17.2 stays open.",
+    "The unit of a stored amount is its own order's currency, and every row that holds one says so (d:144)": "It answers the criterion axis-d:144, which the list carries under financial decision 4. No Q-, D- or R- id asks in which unit a stored row is.",
+    "A running balance names a currency only while every sale behind it was made in that one, and a withdrawal is paid in the currency it was asked in (d:144)": "It answers the balances half of axis-d:144. Q-12 and E-17.2, which are the closest, ask how a seller is paid and from which currency, and stay open.",
+    "An amount is stored and compared in its own currency's minor unit (d:614)": "It answers the criterion axis-d:614, and replaces a citation of an owner's answer that was only a recommendation. Q-07 asks what each currency shows, which it leaves as it was.",
+    "Seven more gateways settle a payment only on their provider's own confirmation of it (D2-11)": "It applies the owner's rule for Paymob (R-071, D2-11) to seven more gateways. No question in these lists asked for it.",
+    "An employee's role may differ by country and only ever takes away, and the country is the company (`g:254`, `g:255`)": "It answers question 45 of OWNER_DECISIONS_AR.md and the row of the owner's register for g:254, g:255 and k:208, neither of which has a number in these lists.",
+    "An address in one of the five other markets is judged where it is saved, and may be made to name its place (`h:105`)": "It carries out the recorded rule of h:105 where an address is saved and adds one switch; the pattern question of that row was answered on 2026-12-21, and neither has a number in these lists.",
+    "A design prepared for the website or for the apps reaches that surface alone (`f:71`)": "It settles finding F-03, which asks whether the website and the apps are published apart and has no number in these lists; Q-19 asks about sharing banners and assets between markets and is untouched.",
+    "A payment names its currency, or it is not asked for and not settled (`d:811`)": "Defects corrected without a setting. The question of `d:811` is financial decision 9, which is recorded in OPEN-FINANCIAL-DECISIONS.md and is not reopened.",
+    "A price, and every fixed amount taken off it, is in the money of the product's own market (`b:52`, `b:363`)": "It carries out the recorded rule that prices are kept for each store, and corrects defects. The unit of a fixed amount belongs to the family of D18, whose own questions are answered in their records.",
+    "Rows written before the storefronts name their market, and the money of orders is reconciled (`m:881`, `m:882`, `m:883`)": "How rows are named and compared before a migration. Which balance is the authority (E-01) is an owner's question that has its own brief and stays there.",
+    "Auctions are offered in the markets the operator names, and the commission of an auction is taken once (`b:29`, `e:305`)": "Where auctions are offered is the first half of the B-01 line of tracker/owner-decisions.md, which has no number in these lists; the commission is a defect.",
+    "A till counts what a sale costs as the checkout does, behind a setting (`e:257`, `e:395`, the counter half of D18)": "D18 is a line of tracker/owner-decisions.md (E-11, E-16, K-06, M2-05), which has no number in these lists.",
+    "One amount of money stays itself from the price of a product to the refund (`d:812`, `d:146`)": "Three defects of the criteria axis-d:812 and axis-d:146. Q-07 asks how many decimals each currency SHOWS, which this leaves as it is.",
+    "A feature's class comes before its code, and git says so (`m:949`)": "A rule about pull requests, of the criterion axis-m:949. No question of these lists asks in which order a class is written.",
+    "A backup is put back to the state it was taken in, and every migration has a tested way back (`m:883`, `m:1014`)": "An engineering rule about backups and migrations, of the criteria axis-m:883 and axis-m:1014. No question of these lists asks how a database is put back.",
+    "A company that changes its merchant at a gateway keeps the old account for the payments it took (`d:553`)": "An engineering rule of the criterion axis-d:553, for the day a company has a gateway account of its own. No question of these lists asks what becomes of an account when its merchant changes.",
+    "A counter sale is settled at what was paid for it, and whoever sold at the till bears what was taken off there (`e:257`)": "A correction of arithmetic beside the criterion axis-e:257. No question of these lists asks what a delivered counter sale is worth.",
+    "A rider's money is kept in each currency of the orders it came from, and an employee reaches it by that currency (`i:140`, `g:298`, `d:145`)": "It answers the money question beside i:140 of OWNER_DECISION_REGISTER.md section 1, which these lists do not number: whose money a rider's cash is.",
+    "A refund gives back what each payment took, an edit's return included, and only once (`d:241`, `d:238`)": "It answers the money question beside d:238 and d:241 of OWNER_DECISION_REGISTER.md section 1, which these lists do not number: whether an order edit's return is a refund.",
+    "A shop's books follow an edited order, a refund gives the commission back, and a till sale paid from a wallet is owed to its shop (`e:257`, `e:395`)": "It settles how a shop is credited after an edit, a refund and a till sale from a wallet, which no question of these lists asks. What becomes of the sales already made is a new question of the owner's, in the closure report.",
+    "Each person of a shop is alerted on a device of their own, and only of what they may read (`k:391`)": "It answers the question beside k:391 of OWNER_DECISION_REGISTER.md section 1, which these lists do not number: whether a shop's staff get push tokens of their own.",
+    "An order paid later is refunded and cancelled through its provider, by the platform's refund desk, and never into a wallet (`d:467`, `d:468`)": "Q-09 and Q-33 are the closest and ask which provider, which markets and which merchant account. The record answers none of them: it settles which door of the platform asks the provider once there is one.",
+    "A payout is drawn from one company's balance, and a settlement takes off what a payout already took (`e:415`)": "It answers the question beside e:415, from which balance a payout is drawn, which these lists do not number.",
+    "A shop is paid into the account of the market it earned in, and whoever holds that market looks after it (`k:451`)": "It answers the payout half of G1-13, which the owner's register asks (section 0) and which has no Q-, D- or R- number in these lists.",
+    "A shop's coupon screens hold the coupons it made and pays for (`i:261`)": "Whether the platform's coupon for every shop is a shop's own is asked in the owner's register and in no numbered list.",
+    "A shop makes no first-order coupon (`i:282`)": "Which coupon types a shop may make is asked by a tracker row and by no numbered list.",
+    "A seller's markets hold at every door: the old API, keys, rules, endpoints and acts on the whole shop (`k:206`, `k:207`)": "It carries out GCC-14 at the doors K-09 had left; no numbered list asks it.",
+    "The markets of a seller are given and taken back by two commands on the server (`k:206`, `k:208`)": "Who writes a seller's grant is asked by a tracker row and by no numbered list.",
+    "A figure over a shop is, for somebody who holds some of its markets, the figure of those markets (`k:206`)": "It carries out GCC-14 for the figures K-09 had left; no numbered list asks it.",
+    "An independent legal review names the texts it read, and a version none names is not published (`i:590`)": "It says what a review names. Q-16 asks which versions are approved and by whom, and stays the owner's.",
+    "An address is looked up on the platform's own server, in both apps (R-106)": "It closes risk R-106; no numbered list asks it.",
+    "The help sentences that promised tax compliance are reworded, and none is tolerated by name (`i:588`)": "It carries out the principle of the closure directive; no numbered list asks it.",
+    "A refund on an invoiced order gets a credit note of the company that sold it, and it ships off (`i:859`)": "It builds the paper. When one must be issued and what tax it states is asked by Q-11, which stays open for each company.",
+    "The seven acts the plan names each have a second person in the panel, switched off (`l:333`)": "It carries the second half of question 43 on to the seven acts of the plan. Which of them to switch on stays the owner's.",
+    "The app writes the riyal with two decimals, while a switch of the server is on (`b:75`, `j:109`)": "It builds what Q-07 would switch on for the Saudi display and leaves it off. Whether Saudi prices keep no decimals is still Q-07's, and the owner's.",
+    "A legal receipt names the text the customer was shown, not the one in force when the order is made (`j:329`)": "It says what a receipt names. No numbered list asks which documents need acceptance; that stays the owner's and a lawyer's.",
+    "A product goes to a channel with the type, category and brand of that channel's own list (`h:751`, `h:752`, `h:753`)": "It says how a product type is chosen and what a mapping sends. No numbered list asks it.",
+    "noon's items are found by the codes somebody names (`h:365`)": "It says what reading noon's listings means. The register asks it as an operation noon does not publish; no numbered list asks it.",
+    "An Amazon seller has one account here for each country (`h:484`)": "It says how many accounts an Amazon seller of several countries has here. The register asks it as a listing row for each marketplace; no numbered list asks it.",
+    "The accounts of a country are switched over once they are proven (`e:28`, `e:48`, `e:377`, `e:438`, `j:426`)": "It carries out option 2 of E-01, which the owner chose, and says when a country's accounts may be used. Which country goes first stays the owner's; no numbered list asks how it is proven.",
+    "Points are worth what the country's own rate says, in its own money (`e:49`, `e:119`, `j:427`)": "It says what a point is worth where a country has money of its own. Financial decision 1 answers it for the platform's money; no numbered list asks it for a country's own.",
+    "A country with money of its own gives no top-up bonus of the platform's": "It says that no bonus is given there. Whether a country gets one of its own stays the owner's; no numbered list asks it.",
+    "One market is opened and stopped from the panel, and a stopped one says so on the website (`a:62`, `a:430`)": "It says how a market is opened and what its website shows while it is stopped. Which market opens first stays the owner's; no numbered list asks this.",
+    "One account owns each e-mail address and each phone number, by a unique key beside the accounts (`a:466`)": "It says how a second account for one identity is kept out. Whether live duplicates exist, and what becomes of them, needs the live table; no numbered list asks this.",
+    "A staging shop is built from a checkout by one command, holds invented data only, and is thrown away (`m:332`, `m:334`, `m:335`)": "It says that there is a staging shop, how it is built and that its data is invented. Where it stands and who may reach it stay the owner's.",
+    "A migration is rehearsed on a copy by a command that compares first, and can be made to wait for that (`m:860`, `m:997`, `m:998`)": "It says how a migration is rehearsed and what is written down of it. Whether the live server may be asked for its structure stays the owner's; no numbered list asks how.",
+    "A warehouse of the platform belongs to one market, and a courier's city list can come from a file (`m:757`, `m:686`)": "It says which products a market's warehouse holds and how a courier's list comes in. How channel units leave the store's own stock and which couriers are signed stay the owner's; no numbered list asks this.",
+    "An order that crosses a border names the tax it is really charged, and needs a carrier (`h:189`, `m:688`)": "It says which tax a cross-border order names. Q-11, which tax a route ought to carry, and Q-13, the permitted classes, stay a reviewer's; no numbered list asks how the shop names its tax.",
+    "An overdue till sale is shown and is written off through the server (`k:467`, `k:468`)": "It answers `k:467` and `k:468` of OWNER_DECISION_REGISTER.md. No numbered list asks who lets a sale go that never reached the server.",
+    "The images a shop is asked for follow no theme (`k:413`, risk R-117)": "Q-43 asks whether the seller app draws a storefront's theme. This settles only the images it asks a shop for, and says that no theme decides them.",
+    "Every table has a written owner, and six settings tables name their market (`a:230`, A1-10)": "It settles the design question of A1-10, which no numbered list asks. The finance reading of order and ledger ownership stays a reviewer's.",
+    "The six companies keep one folder and one backup until a lawyer answers (`m:1015`, M2-V5)": "No numbered list asks it. It leaves the question of where a country's data may stand to a lawyer of that country.",
+    "The places report 04 leaves out are supplied beside it (`m:1090`, M3-03)": "No numbered list asks it. It says how a report of another session is completed without being rewritten.",
+    "The two apps are proved against a served world of the tests (`b:214`, `f:144`, `j:393`)": "No numbered list asks it. It says how the apps and the server are proved against each other without an installation.",
+    "An emulated phone counts as the device of three proofs (`f:144`, `j:393`, `m:712`)": "No numbered list asks it. It says what counts as the device of three rows that ask for one.",
+    "A gateway's word is compared with the payment, and no private key is served to a visitor (decision 12)": "No numbered list asks it. It says that a payment is settled at its own figure alone, and that no key file and no unchecked certificate is left in the code.",
+    "What was merged on 2026-12-24, on whose word, and where the old audit branch stands (`m:310`, `m:1387`, `m:1389`, decisions 9, 10, 14 and 15)": "No numbered list asks it. It says on whose word the pull requests of 2026-12-24 were merged, and where the old audit branch stands.",
+    "9 | The results of the merges and the approvals are recorded": "No numbered list asks it. It says that what was merged, and on whose word, is written down.",
+    "10 | The required reviews are carried out inside the present way of working": "No numbered list asks it. It says how reviews are carried out, and it names no reviewer.",
+    "13 | The risks the owner defers are recorded as OPEN risks": "No numbered list asks it. It says how a deferred risk is written down.",
+    "14 | The earlier engineering delegation goes on": "No numbered list asks it. It says that the delegation of 2026-12-20 stands.",
+    "15 | The old audit branch is brought up to main": "No numbered list asks it. It says what becomes of the old audit branch.",
+    "2026-12-25 — GCC-20 level 2: daily management of the platform, and the drafts of its themes, from the phone": "No numbered list asks it. It carries out the owner's directive of that day; the six questions it leaves stand in `GCC-20-DAILY-MANAGEMENT-AUDIT.md`.",
+    "2026-12-26 — Owner decisions: the six questions of the final report, and the full validation of the platform": "No numbered list asks it. It answers the six questions put to the owner on 2026-12-26 at the end of the design work, and asks for the validation that follows.",
+    "2026-12-26 — How decision 2 is carried out: who pays for a discount": "No numbered list asks it. It carries out decision 2 of the same day.",
+    "2026-12-26 — The owner's three answers on the \"invite a friend\" discount": "No numbered list asks it. The three questions were put to the owner on 2026-12-26 during the validation.",
+    "2026-12-26 — The owner's answer on the customer's delivery code": "No numbered list asks it. The question was put to the owner on 2026-12-26 during the validation.",
+    "2026-12-26 — \"Fix all of them\": what the owner's answer changes": "No numbered list asks it. It answers a list of twelve faults of the validation."
+  }
+}

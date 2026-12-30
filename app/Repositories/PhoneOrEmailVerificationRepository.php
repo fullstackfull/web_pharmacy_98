@@ -23,7 +23,15 @@ class PhoneOrEmailVerificationRepository implements PhoneOrEmailVerificationRepo
 
     public function getFirstWhere(array $params, array $relations = []): ?Model
     {
-        return $this->phoneOrEmailVerification->with($relations)->where($params)->first();
+        $query = $this->phoneOrEmailVerification->with($relations);
+
+        // Asking for a row BY ITS TOKEN is a redemption, and a code older than its lifetime is not one that may be redeemed (A2-05).
+        if (array_key_exists('token', $params)) {
+            $query->holdingToken($params['token'])->withinLifetime();
+            unset($params['token']);
+        }
+
+        return $query->where($params)->first();
     }
 
     public function getList(array $orderBy = [], array $relations = [], int|string $dataLimit = DEFAULT_DATA_LIMIT, ?int $offset = null): Collection|LengthAwarePaginator
@@ -56,7 +64,9 @@ class PhoneOrEmailVerificationRepository implements PhoneOrEmailVerificationRepo
 
     public function update(string $id, array $data): bool
     {
-        return $this->phoneOrEmailVerification->find($id)->update($data);
+        $phoneOrEmailVerification = $this->phoneOrEmailVerification->find($id);
+
+        return $phoneOrEmailVerification ? $phoneOrEmailVerification->update($data) : false;
     }
 
     public function updateOrCreate(array $params, array $value): mixed

@@ -45,7 +45,7 @@ class MonitoringWriteActionsTest extends TestCase
         DB::purge(self::CONNECTION);
         DB::connection(self::CONNECTION)->getPdo();
 
-        foreach (glob(database_path('migrations/*_create_monitoring_*_tables.php')) as $migration) {
+        foreach (glob(database_path('installation-tables/*_create_monitoring_*_tables.php')) as $migration) {
             (require $migration)->up();
         }
 
@@ -56,7 +56,8 @@ class MonitoringWriteActionsTest extends TestCase
 
     public function test_a_threshold_can_be_changed_and_is_read_back(): void
     {
-        $result = app(MonitoringConfiguration::class)->save(['thresholds.cpu_warning' => 91]);
+        // The danger moves up with it, because a warning that would come after the danger is refused.
+        $result = app(MonitoringConfiguration::class)->save(['thresholds.cpu_warning' => 91, 'thresholds.cpu_critical' => 97]);
 
         $this->assertArrayHasKey('thresholds.cpu_warning', $result['saved']);
         $this->assertSame(91.0, app(MonitoringSettings::class)->threshold('cpu_warning'));

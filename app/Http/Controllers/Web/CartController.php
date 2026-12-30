@@ -13,7 +13,10 @@ use App\Models\DigitalProductVariation;
 use App\Models\RestockProductCustomer;
 use App\Models\Shop;
 use App\Models\Wishlist;
+use App\Services\Checkout\WholeCoins;
+use App\Services\Identity\GuestIdentifier;
 use App\Services\RestockProductService;
+use App\Services\Storefront\StorefrontCatalog;
 use App\Utils\CustomerManager;
 use App\Utils\Helpers;
 use App\Http\Controllers\Controller;
@@ -59,10 +62,9 @@ class CartController extends Controller
         $price = 0;
         $unit_price = 0;
         $discount = 0;
-        $discountedUnitPrice = 0;
         $color_name = '';
         $requestQuantity = $request['quantity'];
-        $product = Product::with(['digitalVariation', 'clearanceSale' => function ($query) {
+        $product = Product::active()->with(['digitalVariation', 'clearanceSale' => function ($query) {
             return $query->active();
         }])->where(['id' => $request['id']])->first();
         abort_if(!$product, 404);
@@ -105,16 +107,12 @@ class CartController extends Controller
             foreach (json_decode($product->variation) ?? [] as $productVariation) {
                 if ($productVariation->type == $string) {
                     $discount = getProductPriceByType(product: $product, type: 'discounted_amount', result: 'value', price: $productVariation->price);
-                    $price = $productVariation->price - $discount;
-                    $discountedUnitPrice = $productVariation->price - $discount;
                     $unit_price = $productVariation->price;
                     $quantity = $productVariation->qty;
                 }
             }
         } else {
             $discount = getProductPriceByType(product: $product, type: 'discounted_amount', result: 'value', price: $product->unit_price);
-            $price = $product->unit_price - $discount;
-            $discountedUnitPrice = $product->unit_price - $discount;
             $unit_price = $product->unit_price;
             $quantity = $product->current_stock;
         }
@@ -122,8 +120,6 @@ class CartController extends Controller
         $digitalVariation = DigitalProductVariation::where(['product_id' => $product['id'], 'variant_key' => $request['variant_key']])->first();
         if ($product['product_type'] == 'digital' && $digitalVariation) {
             $discount = getProductPriceByType(product: $product, type: 'discounted_amount', result: 'value', price: $digitalVariation['price']);
-            $price = $digitalVariation['price'] - $discount;
-            $discountedUnitPrice = $digitalVariation['price'] - $discount;
             $unit_price = $digitalVariation['price'];
             $quantity = $digitalVariation['price'];
 
@@ -153,15 +149,15 @@ class CartController extends Controller
         $discountType = getProductPriceByType(product: $product, type: 'discount_type', result: 'string');
 
         return [
-            'price' => webCurrencyConverter($price * $requestQuantity),
+            'price' => webCurrencyConverter($unit_price * $requestQuantity - WholeCoins::of(amount: $discount * $requestQuantity)),
             'discount' => $discountType == 'flat' ? webCurrencyConverter($discount) : getProductPriceByType(product: $product, type: 'discount', result: 'value') . '%',
             'discount_type' => $discountType,
             'discount_amount' => $discount,
             'quantity' => $product['product_type'] == 'physical' ? $quantity : 100,
             'delivery_cost' => isset($deliveryInfo['delivery_cost']) ? webCurrencyConverter($deliveryInfo['delivery_cost']) : 0,
-            'unit_price' => webCurrencyConverter($price), //fashion theme
+            'unit_price' => webCurrencyConverter($unit_price - WholeCoins::of(amount: $discount)), //fashion theme
             'total_unit_price' => webCurrencyConverter($unit_price), //fashion theme
-            'discounted_unit_price' => webCurrencyConverter($discountedUnitPrice), //fashion theme
+            'discounted_unit_price' => webCurrencyConverter($unit_price - WholeCoins::of(amount: $discount)), //fashion theme
             'color_name' => $color_name,
             'stock_limit' => $stock_limit,
 
@@ -205,8 +201,10 @@ class CartController extends Controller
 
     public function addAllToCartFromWishtList(Request $request): JsonResponse
     {
+        $request->validate(['items.data' => 'required|array', 'items.data.*.product_id' => 'required']);
+
         foreach ($request->items['data'] as $wishlist) {
-            $product = $wishlist['product_full_info'];
+            $product = $wishlist['product_full_info'] ?? [];
             $cartData = [
                 'id' => $wishlist['product_id'],
                 'quantity' => $product['minimum_order_qty'] ?? 1,
@@ -243,11 +241,16 @@ class CartController extends Controller
     {
         $user = Helpers::getCustomerInformation();
 
-        $owner = ($user == 'offline' ? session('guest_id') : auth('customer')->id());
+        // WHOSE cart row this is, asked by both halves (A2-10). `customer_id` alone also named the GUEST filed under that same integer
+        // -- `guest_users` counts from 1 as the customers do -- so a signed-in customer could delete a stranger's cart line by sending
+        // its id, and a guest could delete the line of the customer whose id matched theirs. The mobile API asks for the pair at every
+        // one of its cart reads; the website asked for it only in `CartManager::update_cart_qty()`.
+        $byAGuest = $user == 'offline';
+        $owner = $byAGuest ? session('guest_id') : auth('customer')->id();
         // Read before the delete, because after it there is nothing left to say what was removed.
-        $removed = Cart::where(['id' => $request->key, 'customer_id' => $owner])->first(['product_id', 'quantity', 'price']);
+        $removed = Cart::ownedBy(shopperId: $owner, byAGuest: $byAGuest)->where('id', $request->key)->first(['product_id', 'quantity', 'price']);
 
-        Cart::where(['id' => $request->key, 'customer_id' => $owner])->delete();
+        Cart::ownedBy(shopperId: $owner, byAGuest: $byAGuest)->where('id', $request->key)->delete();
 
         if ($removed !== null) {
             app(Analytics::class)->cartRemoved(
@@ -265,7 +268,7 @@ class CartController extends Controller
         session()->forget('shipping_method_id');
         session()->forget('order_note');
 
-        $cart = Cart::where(['customer_id' => ($user == 'offline' ? session('guest_id') : auth('customer')->id())])->select(['id', 'variant'])->get();
+        $cart = Cart::ownedBy(shopperId: $owner, byAGuest: $byAGuest)->select(['id', 'variant'])->get();
 
         return response()->json([
             'data' => view(VIEW_FILE_NAMES['products_cart_details_partials'], compact('request'))->render(),
@@ -304,12 +307,13 @@ class CartController extends Controller
         session()->forget('coupon_discount');
         session()->forget('coupon_seller_id');
 
-        // Scoped to the requester: an unscoped find() would read a row belonging to somebody else
-        // whenever a client sends an arbitrary key, even though update_cart_qty refuses the write.
-        $product = Cart::where([
-            'id' => $request['key'],
-            'customer_id' => ($user == 'offline' ? (session('guest_id') ?? $request['guest_id']) : $user['id']),
-        ])->first();
+        // Scoped to the requester, by BOTH halves of who that is (A2-10): an unscoped find() would read a row belonging to somebody
+        // else whenever a client sends an arbitrary key, even though update_cart_qty refuses the write -- and `customer_id` alone left
+        // the guest filed under that same integer inside the scope, whose price and quantity this answer is built from.
+        $product = Cart::ownedBy(
+            shopperId: $user == 'offline' ? (session('guest_id') ?? app(GuestIdentifier::class)->idNamedByTheCaller($request['guest_id'])) : $user['id'],
+            byAGuest: $user == 'offline',
+        )->where('id', $request['key'])->first();
 
         if (!$product) {
             return response()->json([
@@ -320,11 +324,14 @@ class CartController extends Controller
         }
 
         $quantity_price = webCurrencyConverter($product['price'] * (int)$product['quantity']);
-        $discount_price = webCurrencyConverter(($product['price'] - $product['discount']) * (int)$product['quantity']);
+        // One line more or less completes a set or breaks it, and that changes the price of the other lines of the set too.
+        $priceOfEachLine = $cart->mapWithKeys(static fn (Cart $line): array => [$line['id'] => webCurrencyConverter($line['price'] * (int)$line['quantity'] - WholeCoins::of(amount: $line['discount'] * (int)$line['quantity']))]);
+        $discount_price = $priceOfEachLine->get($product['id']) ?? webCurrencyConverter($product['price'] * (int)$product['quantity'] - WholeCoins::of(amount: $product['discount'] * (int)$product['quantity']));
         $total_discount = 0;
         foreach ($cart as $cartItem) {
-            $sub_total += ($cartItem['price'] - $cartItem['discount']) * $cartItem['quantity'];
-            $total_discount += $cartItem['discount'] * $cartItem['quantity'];
+            $taken = WholeCoins::of(amount: $cartItem['discount'] * $cartItem['quantity']);
+            $sub_total += $cartItem['price'] * $cartItem['quantity'] - $taken;
+            $total_discount += $taken;
         }
         $total_price = webCurrencyConverter($sub_total);
         $total_discount_price = webCurrencyConverter($total_discount);
@@ -342,13 +349,15 @@ class CartController extends Controller
         // getFreeDeliveryOrderAmountArray() already treats a null group as "no free delivery", so
         // passing it through keeps the exact response shape the storefront JS reads.
         $free_delivery_status = OrderManager::getFreeDeliveryOrderAmountArray($cart->first()?->cart_group_id);
+        $free_delivery_status['amount_need_written'] = webCurrencyConverter(max(0, $free_delivery_status['amount_need']));
 
         return response()->json([
             'status' => $response['status'],
-            'message' => translate('successfully_updated!'),
+            'message' => translate('successfully_updated'),
             'qty' => $response['status'] == 0 ? $response['qty'] : $request->quantity,
             'total_price' => $total_price,
             'discount_price' => $discount_price,
+            'price_of_each_line' => $priceOfEachLine,
             'quantity_price' => $quantity_price,
             'total_discount_price' => $total_discount_price,
             'free_delivery_status' => $free_delivery_status,
@@ -433,7 +442,7 @@ class CartController extends Controller
         $price = 0;
         $discount = 0;
         if ($request->has('color')) {
-            $str = Color::where('code', $request['color'])->first()->name;
+            $str = Color::where('code', $request['color'])->first()?->name ?? '';
             $variations['color'] = $str;
         }
 
@@ -472,7 +481,16 @@ class CartController extends Controller
         ])->first();
 
         if (isset($cart) == false) {
-            $cart = Cart::find($request->id);
+            // The row being changed has to be this customer's own row of this product: its price is taken from the product asked for.
+            $cart = Cart::where([
+                'id' => $request->id,
+                'product_id' => $request['product_id'],
+                'customer_id' => $user == 'offline' ? session('guest_id') : $user->id,
+                'is_guest' => $user == 'offline' ? 1 : '0',
+            ])->first();
+            if (!$cart) {
+                return ['status' => 0, 'message' => translate('Product_is_unavailable')];
+            }
             $cart['color'] = $request->has('color') ? $request['color'] : null;
             $cart['choices'] = json_encode($choices);
 
@@ -525,7 +543,7 @@ class CartController extends Controller
             $price = $digitalVariation['price'];
         }
         $user = Helpers::getCustomerInformation($request);
-        $guestId = session('guest_id') ?? ($request->guest_id ?? 0);
+        $guestId = session('guest_id') ?? app(GuestIdentifier::class)->idNamedByTheCaller($request->guest_id);
 
         if ($user == 'offline') {
             $customerId = $guestId;
@@ -572,7 +590,7 @@ class CartController extends Controller
             Cart::where(['id' => $cart['id']])->update($cartArray);
             return [
                 'status' => 1,
-                'message' => translate('successfully_update!'),
+                'message' => translate('Successfully_Update'),
                 'price' => webCurrencyConverter($price),
                 'discount' => webCurrencyConverter($getProductDiscount),
                 'data' => view(VIEW_FILE_NAMES['products_cart_details_partials'], compact('request'))->render()
@@ -591,7 +609,15 @@ class CartController extends Controller
 
     function update_variation(Request $request)
     {
-        $product = Product::where(['id' => $request['product_id']])->first();
+        $product = Product::active()->where(['id' => $request['product_id']])->first();
+        if (!$product || !StorefrontCatalog::offers(product: $product)) {
+            return ['status' => 0, 'message' => translate('Product_is_unavailable')];
+        }
+        // This screen writes cart rows through its own copies of the two add methods below, so the judge
+        // CartManager::add_to_cart() asks has to be asked here too: the copies carry the same holes.
+        if (CartManager::wholeUnitsACustomerMayOrder($request['quantity']) === null) {
+            return ['status' => 0, 'message' => CartManager::theQuantityIsNotUnits($product)];
+        }
         if ($product['product_type'] == 'digital') {
             return self::addToCartDigitalProduct($request, $product);
         } else {
@@ -646,10 +672,36 @@ class CartController extends Controller
         ], 200);
     }
 
+    /**
+     * A restock request names the customer who asked for it.
+     *
+     * `RestockProductService::getProductRestockRequestAddData()` takes the id from `auth('customer')`, and `restock_product_customers`
+     * declares `customer_id` nullable, so a caller who is signed in to nothing wrote a row naming nobody: the seller is told somebody
+     * wants the product back, with nobody to tell when it comes back, and the next such caller is answered `Already_Requested` because
+     * the de-duplication read matches one null against another. Nothing above this method asked -- the route carries no `customer`
+     * middleware, unlike `order-again` beside it -- and the `$user` this method read was never used.
+     *
+     * The app's own half refuses that caller: {@see \App\Http\Controllers\RestAPI\v1\CartController::addProductRestockRequest()} runs
+     * its whole body inside `if ($product && $user != 'offline')` and answers 403 `invalid_product`. The website's button shows the login
+     * modal before it posts (`product-restock-request-button`, `custom.js`), so this gate answers only what the button does not reach --
+     * which is any other caller of the route. The answer keeps this method's own JSON shape, as the wishlist's AJAX half does it
+     * ({@see \App\Http\Controllers\Web\WebController::storeWishlist()}).
+     *
+     * The product question below is NOT the app's, and its `&&` is deliberate: a request for a product that is merely inactive is taken
+     * as it always was, and only a product another storefront sells is refused -- `getWebFirstWhereActive()` ends in
+     * `Product::scopeInCurrentStorefront()`, so for that product it finds nothing while `Product::find()` still reads the row the
+     * storefront may not sell. Both halves are pinned by {@see \Tests\Feature\Storefront\StorefrontCartEdgesTest}.
+     */
     public function addProductRestockRequest(Request $request): JsonResponse
     {
-        $user = Helpers::getCustomerInformation();
+        if (!auth('customer')->check()) {
+            return response()->json(['status' => 'error', 'message' => translate('please_login_your_account')], 200);
+        }
+
         $product = $this->productRepo->getWebFirstWhereActive(params: ['id' => $request['id']]);
+        if (!$product && !StorefrontCatalog::offers(product: Product::find($request['id']))) {
+            return response()->json(['status' => 'error', 'message' => translate('Product_is_unavailable')], 200);
+        }
         $restockRequest = $this->restockProductRepo->updateOrCreate(params: ['product_id' => $request['id'], 'variant' => $request['product_variation_code']], value: [
             'product_id' => $request['id'],
             'variant' => $request['product_variation_code'],

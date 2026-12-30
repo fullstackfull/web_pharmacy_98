@@ -7,17 +7,24 @@ use App\Contracts\Repositories\BrandRepositoryInterface;
 use App\Contracts\Repositories\CategoryRepositoryInterface;
 use App\Contracts\Repositories\ProductRepositoryInterface;
 use App\Contracts\Repositories\ShopRepositoryInterface;
+use App\Enums\PagedList;
 use App\Http\Controllers\BaseController;
+use App\Http\Middleware\ScopePromotionsToStaffCountries;
 use App\Http\Requests\Admin\BannerAddRequest;
 use App\Http\Requests\Admin\BannerUpdateRequest;
+use App\Services\Banner\BannersByTheirPlace;
+use App\Services\Banner\WhatABannerOpens;
 use App\Services\BannerService;
 use App\Services\CategoryService;
+use App\Services\Storefront\BannerMarkets;
+use App\Services\Staff\PickerChoices;
 use App\Traits\FileManagerTrait;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 class BannerController extends BaseController
 {
@@ -27,6 +34,7 @@ class BannerController extends BaseController
     }
 
     public function __construct(
+        private readonly PickerChoices $pickerChoices,
         private readonly BannerRepositoryInterface   $bannerRepo,
         private readonly CategoryRepositoryInterface $categoryRepo,
         private readonly ShopRepositoryInterface     $shopRepo,
@@ -34,8 +42,15 @@ class BannerController extends BaseController
         private readonly ProductRepositoryInterface  $productRepo,
         private readonly BannerService               $bannerService,
         private readonly CategoryService             $categoryService,
+        private readonly BannerMarkets               $markets,
+        private readonly BannersByTheirPlace         $bannersByTheirPlace,
+        private readonly WhatABannerOpens            $whatABannerOpens,
     )
     {
+        // Slice 4 of the staff country scopes (GCC-14c): a restricted employee reaches only the products of their own countries
+        // on these screens -- the pickers, the lists, the counters and every write that names a product -- and changes only a banner whose
+        // every market is one of theirs (a:234). Inert while the switch is off.
+        $this->middleware(ScopePromotionsToStaffCountries::class);
     }
 
     /**
@@ -47,13 +62,23 @@ class BannerController extends BaseController
     public function index(Request|null $request, ?string $type = null): View
     {
         $bannerTypes = $this->bannerService->getBannerTypes();
+        $words = requestString('searchValue') ?: null;
+        $market = in_array(requestString('market'), $this->markets->choices(), true) ? requestString('market') : null;
+        $state = in_array(requestString('state'), [BannersByTheirPlace::SHOWN, BannersByTheirPlace::HIDDEN], true) ? requestString('state') : null;
+        $everyBanner = $this->bannersOfTheTheme(types: array_keys($bannerTypes));
+        $leadTo = $this->whatABannerOpens->namesOf(banners: $everyBanner);
+        // What was typed is a word of the page, in the language of the page, so it is looked for in what the page says and not in a column.
+        $isAsked = $words !== null || $market !== null || $state !== null;
+        $asked = $isAsked ? $this->bannersByTheirPlace->narrow(banners: $everyBanner, words: $words, market: $market, state: $state, leadTo: $leadTo) : $everyBanner;
         $banners = $this->bannerRepo->getListWhereIn(
             orderBy: ['id' => 'desc'],
-            searchValue: requestString('searchValue') ?: null,
             filters: ['theme' => theme_root_path()],
-            whereInFilters: ['banner_type' => array_keys($bannerTypes)],
-            dataLimit: getWebConfig(name: 'pagination_limit'),
+            whereInFilters: ['banner_type' => array_keys($bannerTypes)] + ($isAsked ? ['id' => $asked->modelKeys()] : []),
+            dataLimit: PagedList::sizeOrTheShopsDefault(),
         );
+        $everyBanner->loadMissing('storage');
+        $banners->loadMissing('storage');
+        $window = $this->bannersByTheirPlace->window(banners: $this->bannersByTheirPlace->narrow(banners: $everyBanner, market: $market));
         // A category page banner heads whichever page the shopper is standing on —
         // main, sub or sub-sub — so the picker offers the whole tree, each entry
         // labelled with its ancestry.
@@ -64,21 +89,18 @@ class BannerController extends BaseController
         $inhouseShop = getInHouseShopConfig();
         $shops = $shops->prepend($inhouseShop);
         $brands = $this->brandRepo->getListWhere(dataLimit: 'all');
-        $products = $this->productRepo->getListWithScope(scope: 'active', dataLimit: 'all');
+        $products = $this->pickerChoices->products(request: request());
         $themeUsage = app(\App\Services\Theme\ThemeBannerLink::class)->usage();
         // The organized panel: every theme section that shows banners, with its images laid out as
         // the storefront lays them — so "which picture is the mosaic's large tile" is answered on
         // THIS screen, not on a page the merchant has to know exists.
         $themeGroups = app(\App\Services\Theme\ThemeBannerLink::class)->themeLayout();
 
-        // Resource names for the placement tag: "Category page — skin care" reads at a glance,
-        // "resource_id 7" does not.
-        $resourceNames = [
-            'category' => \App\Models\Category::pluck('name', 'id'),
-            'brand'    => \App\Models\Brand::pluck('name', 'id'),
-        ];
-
-        return view('admin-views.banner.view', compact('banners', 'categories', 'shops', 'brands', 'products', 'bannerTypes', 'themeUsage', 'themeGroups', 'resourceNames'));
+        return view(
+            'admin-views.banner.view',
+            compact('banners', 'categories', 'shops', 'brands', 'products', 'bannerTypes', 'themeUsage', 'themeGroups', 'leadTo', 'window', 'market', 'state', 'isAsked')
+                + ['promotionMarkets' => $this->markets->forTheList(promotions: $everyBanner->toBase()->concat($banners->items())), 'places' => $this->bannersByTheirPlace],
+        );
     }
 
     /**
@@ -90,7 +112,19 @@ class BannerController extends BaseController
     {
         return view('admin-views.banner.placement-guide', [
             'bannerTypes' => $this->bannerService->getBannerTypes(),
+            'places' => $this->bannersByTheirPlace,
+            'window' => $this->bannersByTheirPlace->window(banners: $this->bannersOfTheTheme(types: array_keys($this->bannerService->getBannerTypes()))),
         ]);
+    }
+
+    private function bannersOfTheTheme(array $types): Collection
+    {
+        return $this->bannerRepo->getListWhereIn(
+            orderBy: ['id' => 'desc'],
+            filters: ['theme' => theme_root_path()],
+            whereInFilters: ['banner_type' => $types],
+            dataLimit: 'all',
+        );
     }
 
     /**
@@ -196,6 +230,11 @@ class BannerController extends BaseController
 
     public function add(BannerAddRequest $request): RedirectResponse
     {
+        if (!$this->markets->mayCreate()) {
+            ToastMagic::error(translate('your_countries_grant_no_market_to_run_a_promotion_in') . '!');
+            return redirect()->route('admin.banner.list');
+        }
+
         $mismatch = $this->getResourceMismatchError(request: $request);
         if ($mismatch) {
             ToastMagic::error($mismatch);
@@ -209,7 +248,8 @@ class BannerController extends BaseController
         }
 
         $data = $this->bannerService->getProcessedData(request: $request, bannerUrl: $banner['banner_url']);
-        $this->bannerRepo->add(data: $data);
+        $savedBanner = $this->bannerRepo->add(data: $data);
+        $this->markets->apply($savedBanner, $this->markets->accepted($request->input(BannerMarkets::FIELD)));
         ToastMagic::success(translate('banner_added_successfully'));
         return redirect()->route('admin.banner.list');
     }
@@ -259,6 +299,7 @@ class BannerController extends BaseController
     {
         $bannerTypes = $this->bannerService->getBannerTypes();
         $banner = $this->bannerRepo->getFirstWhere(params: ['id' => $id]);
+        abort_if(boolean: is_null($banner), code: 404);
         // A category page banner heads whichever page the shopper is standing on —
         // main, sub or sub-sub — so the picker offers the whole tree, each entry
         // labelled with its ancestry.
@@ -269,8 +310,11 @@ class BannerController extends BaseController
         $inhouseShop = getInHouseShopConfig();
         $shops = $shops->prepend($inhouseShop);
         $brands = $this->brandRepo->getListWhere(dataLimit: 'all');
-        $products = $this->productRepo->getListWithScope(scope: 'active', dataLimit: 'all');
-        return view('admin-views.banner.edit', compact('banner', 'categories', 'shops', 'brands', 'products', 'bannerTypes'));
+        $products = $this->pickerChoices->products(request: request(), chosen: $banner['resource_type'] === 'product' ? $banner['resource_id'] : null);
+        return view(
+            'admin-views.banner.edit',
+            compact('banner', 'categories', 'shops', 'brands', 'products', 'bannerTypes') + ['promotionMarkets' => $this->markets, 'places' => $this->bannersByTheirPlace],
+        );
     }
 
     public function update(BannerUpdateRequest $request, $id): RedirectResponse
@@ -288,6 +332,15 @@ class BannerController extends BaseController
         }
 
         $banner = $this->bannerRepo->getFirstWhere(params: ['id' => $id]);
+        $markets = $this->markets->chosenIn($request);
+        // Judged as the type it is about to become: a published banner turned into a popup retires the popups it is shown beside.
+        $banner->fill(['banner_type' => $request['banner_type']]);
+
+        if ($markets !== null && !$this->markets->mayRunIn(promotion: $banner, markets: $markets)) {
+            ToastMagic::error(translate('this_would_switch_off_a_live_promotion_that_also_runs_in_a_market_you_do_not_work_with') . '!');
+            return redirect()->route('admin.banner.list');
+        }
+
         // The freshly resolved link, not $banner['banner_url'] — there is no such column,
         // so every edit used to null the banner's click-through url.
         $data = $this->bannerService->getProcessedData(
@@ -297,41 +350,50 @@ class BannerController extends BaseController
             mobileImage: $banner['mobile_photo'],
         );
         $this->bannerRepo->update(id: $banner['id'], data: $data);
+
+        if ($markets !== null) {
+            $this->markets->runIn(promotion: $banner, markets: $markets);
+        }
+
         ToastMagic::success(translate('banner_updated_successfully'));
         return redirect()->route('admin.banner.list');
     }
 
     public function updateStatus(Request $request): JsonResponse
     {
-        $status = $request->get('status', 0);
+        $isPublished = $request->get('status', 0) == 1;
         $banner = $this->bannerRepo->getFirstWhere(params: ['id' => $request['id']]);
 
-        // Only one popup can be live at a time, so publishing one retires the others.
-        // Previously this ran for EVERY banner type: turning on a footer or promo banner
-        // silently unpublished the merchant's popup.
-        if ($status == 1 && $banner && $banner['banner_type'] == 'Popup Banner') {
-            $popupBanners = $this->bannerRepo->getListWhere(filters: ['banner_type' => 'Popup Banner'], dataLimit: 'all');
-            foreach ($popupBanners as $popupBanner) {
-                if ($popupBanner['id'] != $request['id']) {
-                    $this->bannerRepo->update(id: $popupBanner['id'], data: ['published' => 0]);
-                }
-            }
+        if (!$banner) {
+            return response()->json(['status' => false, 'message' => translate('data_not_found')]);
         }
 
-        $this->bannerRepo->update(id: $request['id'], data: ['published' => $status]);
+        // Only one popup can be live in a storefront at a time, so publishing one retires the popups it is shown beside, and no banner of
+        // any other type.
+        if (!$this->markets->switchTo(promotion: $banner, isLive: $isPublished)) {
+            return response()->json([
+                'status' => false,
+                'message' => translate('this_would_switch_off_a_live_promotion_that_also_runs_in_a_market_you_do_not_work_with'),
+            ]);
+        }
+
         return response()->json([
-            'message' => $status == 1 ? translate("banner_published_successfully") : translate("banner_unpublished_successfully"),
+            'message' => $isPublished ? translate("banner_published_successfully") : translate("banner_unpublished_successfully"),
         ]);
     }
 
     public function delete(Request $request): JsonResponse
     {
         $banner = $this->bannerRepo->getFirstWhere(params: ['id' => $request['id']]);
+        if (!$banner) {
+            return response()->json(['message' => translate('no_banner_found')], 404);
+        }
         $this->deleteFile(filePath: '/banner/' . $banner['photo']);
         if (!empty($banner['mobile_photo'])) {
             $this->deleteFile(filePath: '/banner/' . $banner['mobile_photo']);
         }
         $this->bannerRepo->delete(params: ['id' => $request['id']]);
+        $this->markets->forget($banner);
         // The repository deletes through the query builder, so the model's deleted event —
         // which is what drops the banner caches — never fires. Without this a deleted
         // banner keeps rendering for up to three hours.

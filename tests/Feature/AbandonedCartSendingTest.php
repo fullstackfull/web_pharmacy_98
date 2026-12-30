@@ -14,6 +14,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
+use Tests\Support\BuildsTheFootOfALetter;
 use Tests\TestCase;
 
 /**
@@ -24,6 +25,8 @@ use Tests\TestCase;
  */
 class AbandonedCartSendingTest extends TestCase
 {
+    use BuildsTheFootOfALetter;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -37,7 +40,7 @@ class AbandonedCartSendingTest extends TestCase
         });
         Schema::create('translations', function (Blueprint $t) {
             $t->id(); $t->string('translationable_type'); $t->unsignedBigInteger('translationable_id');
-            $t->string('locale', 20); $t->string('key'); $t->text('value')->nullable();
+            $t->string('locale', 20); $t->string('key')->nullable(); $t->longText('value');
         });
         Schema::create('reviews', function (Blueprint $t) {
             $t->id(); $t->unsignedBigInteger('product_id')->nullable();
@@ -45,19 +48,20 @@ class AbandonedCartSendingTest extends TestCase
             $t->integer('rating')->default(0); $t->boolean('status')->default(1); $t->timestamps();
         });
         Schema::create('products', function (Blueprint $t) {
-            $t->id(); $t->string('name')->nullable(); $t->string('added_by')->default('admin');
+            $t->id(); $t->string('name'); $t->string('added_by')->default('admin');
             $t->unsignedBigInteger('user_id')->nullable(); $t->unsignedBigInteger('brand_id')->nullable();
             $t->string('product_type')->default('physical'); $t->boolean('status')->default(1);
-            $t->string('request_status')->default('1'); $t->decimal('unit_price', 24, 2)->default(0);
+            $t->boolean('request_status')->default('1'); $t->decimal('unit_price', 24, 2)->default(0);
             $t->timestamps();
         });
         Schema::create('sellers', function (Blueprint $t) {
-            $t->id(); $t->string('status')->default('approved'); $t->timestamps();
+            $t->id(); $t->string('status')->default('approved'); $t->timestamp('deleted_at')->nullable();
+            $t->timestamps();
         });
         // The message prints money, so rendering it reaches webCurrencyConverter() -> loadCurrency().
         Schema::create('currencies', function (Blueprint $t) {
             $t->id(); $t->string('name')->nullable(); $t->string('symbol', 20)->default('$');
-            $t->string('code', 20)->default('USD'); $t->decimal('exchange_rate', 24, 8)->default(1);
+            $t->string('code', 20)->default('USD'); $t->string('exchange_rate')->default(1);
             $t->boolean('status')->default(1); $t->timestamps();
         });
         Schema::create('users', function (Blueprint $t) {
@@ -73,24 +77,17 @@ class AbandonedCartSendingTest extends TestCase
             $t->boolean('is_guest')->default(0); $t->timestamps();
         });
         Schema::create('carts', function (Blueprint $t) {
-            $t->id(); $t->string('customer_id')->nullable(); $t->string('cart_group_id')->nullable();
-            $t->unsignedBigInteger('product_id'); $t->integer('quantity')->default(1);
+            $t->id(); $t->bigInteger('customer_id')->nullable(); $t->string('cart_group_id')->nullable();
+            $t->unsignedBigInteger('product_id')->nullable(); $t->integer('quantity')->default(1);
             $t->decimal('price', 24, 2)->default(0); $t->decimal('discount', 24, 2)->default(0);
             $t->string('name')->nullable(); $t->string('thumbnail')->nullable();
             $t->boolean('is_guest')->default(0); $t->boolean('is_checked')->default(1); $t->timestamps();
         });
-        Schema::create('abandoned_cart_reminders', function (Blueprint $t) {
-            $t->id(); $t->string('cart_group_id', 191); $t->unsignedBigInteger('customer_id')->nullable();
-            $t->boolean('is_guest')->default(0); $t->string('email');
-            $t->unsignedTinyInteger('stage')->default(1); $t->decimal('cart_value', 24, 2)->default(0);
-            $t->unsignedInteger('item_count')->default(0); $t->timestamp('sent_at')->nullable();
-            $t->timestamp('clicked_at')->nullable(); $t->timestamp('recovered_at')->nullable();
-            $t->string('recovered_order_id', 191)->nullable(); $t->timestamps();
-            $t->unique(['cart_group_id', 'stage']);
-        });
+        (require database_path('installation-tables/2026_08_09_200001_create_abandoned_cart_reminders_table.php'))->up();
 
         Mail::fake();
         $this->switchOn();
+        $this->buildTheFootOfALetter();
     }
 
     private function switchOn(int $status = 1): void

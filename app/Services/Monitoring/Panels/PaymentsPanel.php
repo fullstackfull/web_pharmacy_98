@@ -2,21 +2,26 @@
 
 namespace App\Services\Monitoring\Panels;
 
+use App\Services\Marketplace\SellerRevenueCurrency;
 use App\Services\Monitoring\Metric;
 use App\Services\Analytics\Support\AnalyticsPolicy;
 use App\Services\Monitoring\Support\Clock;
 use App\Services\Monitoring\Support\Redactor;
 use App\Services\Monitoring\Support\SeriesReader;
+use App\Services\Payments\AuctionCommissionRegister;
+use App\Services\Settlement\AWalletSaleAtAShopsTill;
+use App\Services\Storefront\SmallestUnit;
 use Illuminate\Database\Connection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Payments: what the shop recorded taking, and everywhere the record contradicts itself.
  *
  * Two halves that must never be read as one. The top half is VOLUME — the payment events analytics
- * writes, folded by gateway. The bottom half is INTEGRITY — nine reconciliations between the
+ * writes, folded by gateway. The bottom half is INTEGRITY — ten reconciliations between the
  * gateway ledger, the orders table and the settlement ledger, each of which is a defect when it
  * returns a row. They are separated because they answer different questions and, more importantly,
  * because only one of them has a trustworthy denominator.
@@ -47,7 +52,7 @@ class PaymentsPanel implements Panel
      * The orders this page reconciles, newest first.
      *
      * The sample is the page. Every finding below is a statement about these orders and no others,
-     * which is stated once at the top rather than qualified nine times — and it is what keeps the
+     * which is stated once at the top rather than qualified ten times — and it is what keeps the
      * unindexed lookups bounded, since each of them is keyed on this set.
      */
     private const MAX_ORDERS = 500;
@@ -78,7 +83,7 @@ class PaymentsPanel implements Panel
      *
      * Chosen so the worst case stays inside an admin page's budget: six unindexed tables at this
      * ceiling is a few hundred thousand row reads, tens of milliseconds on InnoDB. Above it the
-     * read is refused and the block names the CREATE INDEX that would make it cheap. The estimate
+     * read is refused and the block names the migration that would make it cheap. The estimate
      * itself comes from information_schema and is approximate for InnoDB, which is why the ceiling
      * is well under anything that would hurt rather than at the edge of it.
      */
@@ -92,14 +97,43 @@ class PaymentsPanel implements Panel
      */
     private const CAPTURE_GRACE_MINUTES = 15;
 
-    /** Money is compared to the cent. Below this two decimal(40,20) columns are the same amount. */
-    private const MONEY_TOLERANCE = 0.01;
+    /**
+     * orders.transaction_ref and payment_requests.transaction_id are both varchar(100).
+     *
+     * This said 30 until `2026_11_30_120000_widen_orders_transaction_ref` widened the order's column to match the
+     * payment's. At 30 the reasoning below it was sound: a 32-character gateway reference could not be written to
+     * `orders.transaction_ref` in full, so a capture carrying one could never have found its order and its absence
+     * was a column-width artefact rather than a finding. At 100 that is false -- and this constant is what decided
+     * which rows an operator is shown, so leaving it behind would have hidden exactly the class of row the widening
+     * exists to make visible: a long-referenced capture with no order against it.
+     */
+    private const REFERENCE_WIDTH = 100;
 
-    /** orders.transaction_ref is varchar(30); payment_requests.transaction_id is varchar(100). */
-    private const REFERENCE_WIDTH = 30;
+    /*
+     * The words the platform's own writers put in `orders.payment_method` besides a gateway's key, by the writer that puts them there.
+     *
+     * Three questions of this page are asked of them and the answers differ, so there is no one list: whether a gateway ever saw the money
+     * (F2, and which kind of method a recorded payment is), whether a settlement row is written for the order when it is placed (F6), and
+     * whether a courier brings the money back (F7).
+     */
 
-    /** The payment methods that never travel through a gateway, so they can never fail through one. */
-    private const OFFLINE_METHODS = ['cash_on_delivery', 'offline_payment', 'wallet_payment', 'wallet'];
+    /** The website's checkout and the app's (`WebController`, `RestAPI\v1\OrderController`), and a till's sale that is delivered and paid at the door. */
+    private const CASH_ON_DELIVERY = 'cash_on_delivery';
+
+    /** The same two checkouts: a bank transfer the buyer describes in a form, which a person reads and approves. */
+    private const OFFLINE_PAYMENT = 'offline_payment';
+
+    /** The same two checkouts: money of the customer's own wallet, taken in the transaction that writes the order. */
+    private const PAID_BY_WALLET = 'pay_by_wallet';
+
+    /**
+     * The three choices of a counter: both panels' till (`TillSaleWriter` through `OrderService`) and the seller app's (`RestAPI\v3\seller\POSController`).
+     * The card is read by the shop's own terminal and the wallet is the customer's, so no gateway of the platform takes part in any of them.
+     */
+    private const TILL_METHODS = ['cash', 'card', 'wallet'];
+
+    /** An order a marketplace was paid for (`ChannelOrderMaterializer`), under the word its own setting names. */
+    private const MARKETPLACE_METHOD_SETTING = 'sales_channels.dispatch.payment_method';
 
     /** The three events Analytics::paymentAttempted() can write. */
     private const EVENT_NAMES = ['payment_started', 'payment_succeeded', 'payment_failed'];
@@ -107,8 +141,8 @@ class PaymentsPanel implements Panel
     /** The order statuses that mean the goods reached the customer. */
     private const DELIVERED_STATUSES = ['delivered'];
 
-    /** order_transactions.status only ever holds one of these two. */
-    private const SETTLEMENT_STATUSES = ['hold', 'disburse'];
+    /** What order_transactions.status holds: a sale's money is held, paid out, or went back to its customer. */
+    private const SETTLEMENT_STATUSES = ['hold', 'disburse', AWalletSaleAtAShopsTill::CLOSED];
 
     /** PayTabs calls this approved. Everything else it returns is a decline or an error. */
     private const PAYTABS_APPROVED = 100;
@@ -116,7 +150,7 @@ class PaymentsPanel implements Panel
     /** What a finding row points at. Panel-authored, so the view may translate it. */
     private const FINDING_KINDS = ['order', 'payment_request', 'settlement', 'refund'];
 
-    /** The nine reconciliations, in the order the page draws them. */
+    /** The ten reconciliations, in the order the page draws them. */
     private const FINDINGS = [
         'captured_without_order',
         'paid_without_gateway_record',
@@ -127,6 +161,7 @@ class PaymentsPanel implements Panel
         'delivered_cod_not_disbursed',
         'commission_does_not_reconcile',
         'refund_without_payment',
+        'auction_commission_paid_again',
     ];
 
     private const ORDERS_SOURCE = 'MySQL orders';
@@ -163,6 +198,8 @@ class PaymentsPanel implements Panel
     public function __construct(
         private readonly SeriesReader $reader,
         private readonly Redactor $redactor,
+        private readonly SmallestUnit $units,
+        private readonly SellerRevenueCurrency $currencies,
     ) {
     }
 
@@ -227,10 +264,11 @@ class PaymentsPanel implements Panel
                 ->limit(self::MAX_ORDERS + 1)
                 ->get([
                     'id', 'payment_status', 'order_status', 'payment_method', 'transaction_ref',
-                    'order_amount', 'paid_amount', 'admin_commission', 'created_at', 'updated_at',
+                    'order_amount', 'paid_amount', 'admin_commission', 'created_at', 'updated_at', 'order_type', 'seller_is',
+                    ...(Schema::hasColumn('orders', SellerRevenueCurrency::CURRENCY_COLUMN) ? [SellerRevenueCurrency::CURRENCY_COLUMN] : []),
                 ]);
         } catch (\Throwable $exception) {
-            // Caught here rather than left to PanelRegistry: losing the sample costs the nine
+            // Caught here rather than left to PanelRegistry: losing the sample costs the ten
             // reconciliations, while letting it escape would blank the recorded volume above them,
             // which is read from a different table on a different connection and is perfectly fine.
             return [
@@ -250,6 +288,7 @@ class PaymentsPanel implements Panel
             ];
         }
 
+        $storesOwn = $this->currencies->codeOf(null);
         $truncated = $rows->count() > self::MAX_ORDERS;
         $orders = [];
         foreach ($rows->take(self::MAX_ORDERS) as $row) {
@@ -261,11 +300,12 @@ class PaymentsPanel implements Panel
                 'payment_status' => (string) $row->payment_status,
                 'order_status' => (string) $row->order_status,
                 'payment_method' => $method === '' ? null : mb_substr($method, 0, 100),
-                'offline_method' => in_array(mb_strtolower($method), self::OFFLINE_METHODS, true),
+                'held_for_a_shop' => mb_strtolower($method) === 'wallet' && $row->order_type === 'POS' && $row->seller_is === 'seller',
                 'reference' => $reference === '' ? null : mb_substr($reference, 0, self::REFERENCE_WIDTH),
                 'order_amount' => (float) $row->order_amount,
                 'paid_amount' => (float) $row->paid_amount,
                 'admin_commission' => (float) $row->admin_commission,
+                'currency' => trim((string) ($row->{SellerRevenueCurrency::CURRENCY_COLUMN} ?? '')) ?: $storesOwn,
                 'created_at' => $this->shopDisplay($row->created_at),
                 'updated_at' => $this->shopDisplay($row->updated_at),
             ];
@@ -1190,7 +1230,7 @@ class PaymentsPanel implements Panel
         if ($method === '') {
             return 'unknown';
         }
-        if (in_array($method, self::OFFLINE_METHODS, true)) {
+        if (in_array($method, $this->methodsWithoutAGateway(), true)) {
             return 'offline';
         }
 
@@ -1202,8 +1242,46 @@ class PaymentsPanel implements Panel
         return array_key_exists($method, $configured['rows']) ? 'gateway' : 'unknown';
     }
 
+    /**
+     * Every word an order is written with when no gateway of the platform took its money, so that there is no gateway record to look for.
+     *
+     * @return list<string>
+     */
+    private function methodsWithoutAGateway(): array
+    {
+        return [self::PAID_BY_WALLET, ...$this->methodsWithoutASettlementRowAtPlacing()];
+    }
+
+    /**
+     * The words whose orders get no settlement row when they are placed, each for a reason of its own.
+     *
+     * An order paid on delivery or by a described transfer gets its row at the delivery (`DeliverySettlement`). A sale at a counter and an order
+     * a marketplace was paid for never put money in the platform's pending pile, so no row is written for them at all. Everything else a checkout
+     * places is paid when it is placed and gets its `hold` row there -- the customer's wallet included, which is why `pay_by_wallet` is not here.
+     *
+     * @return list<string>
+     */
+    private function methodsWithoutASettlementRowAtPlacing(): array
+    {
+        return [
+            self::CASH_ON_DELIVERY,
+            self::OFFLINE_PAYMENT,
+            ...self::TILL_METHODS,
+            mb_strtolower(trim((string) config(self::MARKETPLACE_METHOD_SETTING, 'marketplace_prepaid'))),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $order one row of the sample
+     * @param  list<string>  $methods
+     */
+    private function isPaidBy(array $order, array $methods): bool
+    {
+        return in_array(mb_strtolower((string) $order['payment_method']), $methods, true);
+    }
+
     // -------------------------------------------------------------------------------------------
-    // The nine reconciliations
+    // The ten reconciliations
 
     /**
      * @param  array{scope: array<string, mixed>, rows: array<int, array<string, mixed>>}  $sample
@@ -1222,6 +1300,7 @@ class PaymentsPanel implements Panel
             'delivered_cod_not_disbursed' => $this->codNotDisbursed($sample, $ledger),
             'commission_does_not_reconcile' => $this->commissionMismatch($sample, $ledger),
             'refund_without_payment' => $this->refundWithoutPayment($sample, $ledger),
+            'auction_commission_paid_again' => $this->auctionCommissionPaidAgain($range),
         ];
     }
 
@@ -1332,9 +1411,10 @@ class PaymentsPanel implements Panel
         }
         $offline = array_flip($ledger['offline']['rows']);
 
+        $withoutAGateway = $this->methodsWithoutAGateway();
         $rows = [];
         foreach ($sample['rows'] as $order) {
-            if ($order['payment_status'] !== 'paid' || $order['offline_method']) {
+            if ($order['payment_status'] !== 'paid' || $this->isPaidBy(order: $order, methods: $withoutAGateway)) {
                 continue;
             }
             if ($order['reference'] !== null && isset($paidReferences[$order['reference']])) {
@@ -1349,7 +1429,7 @@ class PaymentsPanel implements Panel
                 'kind' => 'order',
                 'gateway' => $order['payment_method'],
                 'amount' => $order['order_amount'],
-                'currency' => null,
+                'currency' => $order['currency'],
                 'expected' => null,
                 'occurred_at' => $order['created_at'],
                 'detail' => $order['reference'] === null
@@ -1400,7 +1480,7 @@ class PaymentsPanel implements Panel
             }
 
             $request = $paid[$order['reference']];
-            if (abs($order['order_amount'] - $request['amount']) <= self::MONEY_TOLERANCE) {
+            if ($this->units->areTheSame(amount: $order['order_amount'], against: $request['amount'], currencyCode: $request['currency'] ?? $order['currency'])) {
                 continue;
             }
 
@@ -1412,7 +1492,7 @@ class PaymentsPanel implements Panel
                 'currency' => $request['currency'],
                 'expected' => $order['order_amount'],
                 'occurred_at' => $order['created_at'],
-                'detail' => 'The gateway captured a different amount from the order total. The order table has no currency column, so only the amounts are compared — a difference here can also be a currency the gateway recorded and the order did not.',
+                'detail' => 'The gateway captured a different amount from the order total. Only the amounts are compared, to the smallest coin of the currency the gateway recorded — a difference here can also be an order kept in another currency than it was charged in.',
             ];
         }
 
@@ -1506,7 +1586,7 @@ class PaymentsPanel implements Panel
     private function duplicateSettlements(array $sample, array $ledger): array
     {
         $means = 'order_transactions holds more than one row for the same order. The table has no unique key on order_id — it has no index on it at all — so a retried settlement writes a second row, and the vendor is credited twice for one sale.';
-        $action = 'Compare the rows against what the vendor was actually paid, delete the duplicate, and add the missing key: `ALTER TABLE order_transactions ADD UNIQUE KEY ot_order_status_unique (order_id, status);` after the existing duplicates are cleared.';
+        $action = 'Compare the rows against what the vendor was actually paid. Leave both rows as they are: they are the shop\'s record of what happened. If the vendor was credited twice, settle the difference with them before their next withdrawal is approved, and write the reason in its note.';
 
         $blocked = $this->blockedBy($sample, [$ledger['settlements']], self::SETTLEMENT_SOURCE, $means, $action);
         if ($blocked !== null) {
@@ -1563,7 +1643,7 @@ class PaymentsPanel implements Panel
      */
     private function paidWithoutSettlement(array $sample, array $ledger): array
     {
-        $means = 'The order is paid and non-offline, and no row exists in order_transactions for it. OrderManager writes one with status=hold for every such order at generation time, so its absence means the vendor will never be paid for this sale — nothing downstream will ever find it to disburse.';
+        $means = 'The order was paid when a checkout placed it, through a gateway or from the customer’s wallet, and no row exists in order_transactions for it. OrderManager writes one with status=hold for every such order at generation time, so its absence means the vendor will never be paid for this sale — nothing downstream will ever find it to disburse.';
         $action = 'Check whether the order was created outside OrderManager::generateOrder (an import, a manual insert, an add-on). Each of these needs a settlement row before the vendor payout runs.';
 
         $blocked = $this->blockedBy($sample, [$ledger['settlements']], self::SETTLEMENT_SOURCE, $means, $action);
@@ -1576,9 +1656,12 @@ class PaymentsPanel implements Panel
             $settled[$settlement['order_id']] = true;
         }
 
+        $withoutARow = $this->methodsWithoutASettlementRowAtPlacing();
         $rows = [];
         foreach ($sample['rows'] as $order) {
-            if ($order['payment_status'] !== 'paid' || $order['offline_method'] || isset($settled[$order['id']])) {
+            // A sale at a shop's till paid from a customer's wallet puts money in the platform's hands that is the shop's.
+            $needsNoRow = !$order['held_for_a_shop'] && $this->isPaidBy(order: $order, methods: $withoutARow);
+            if ($order['payment_status'] !== 'paid' || isset($settled[$order['id']]) || $needsNoRow) {
                 continue;
             }
 
@@ -1587,7 +1670,7 @@ class PaymentsPanel implements Panel
                 'kind' => 'order',
                 'gateway' => $order['payment_method'],
                 'amount' => $order['order_amount'],
-                'currency' => null,
+                'currency' => $order['currency'],
                 'expected' => null,
                 'occurred_at' => $order['created_at'],
                 'detail' => 'Paid, and order_transactions holds no row for it.',
@@ -1629,7 +1712,7 @@ class PaymentsPanel implements Panel
 
         $rows = [];
         foreach ($sample['rows'] as $order) {
-            if (!in_array($order['order_status'], self::DELIVERED_STATUSES, true) || !$order['offline_method']) {
+            if (!in_array($order['order_status'], self::DELIVERED_STATUSES, true) || !$this->isPaidBy(order: $order, methods: [self::CASH_ON_DELIVERY])) {
                 continue;
             }
 
@@ -1648,7 +1731,7 @@ class PaymentsPanel implements Panel
                 'kind' => 'settlement',
                 'gateway' => $order['payment_method'],
                 'amount' => $undisbursed[0]['seller_amount'],
-                'currency' => null,
+                'currency' => $order['currency'],
                 'expected' => $order['order_amount'],
                 'occurred_at' => $order['updated_at'],
                 'detail' => 'Delivered, and the settlement is still ' . ($undisbursed[0]['status'] ?? 'unset') . '.',
@@ -1707,7 +1790,7 @@ class PaymentsPanel implements Panel
             }
 
             $frozen = $lines['commission_total'] - $lines['reversed_total'];
-            if (abs($order['admin_commission'] - $frozen) <= self::MONEY_TOLERANCE) {
+            if ($this->units->areTheSame(amount: $order['admin_commission'], against: $frozen, currencyCode: $order['currency'])) {
                 continue;
             }
 
@@ -1716,7 +1799,7 @@ class PaymentsPanel implements Panel
                 'kind' => 'order',
                 'gateway' => $order['payment_method'],
                 'amount' => round($frozen, 4),
-                'currency' => null,
+                'currency' => $order['currency'],
                 'expected' => $order['admin_commission'],
                 'occurred_at' => $order['created_at'],
                 'detail' => $lines['lines'] . ' commission line(s) sum to a different figure from orders.admin_commission'
@@ -1807,6 +1890,47 @@ class PaymentsPanel implements Panel
             count: count($rows),
             exact: !$refunds['truncated'],
         );
+    }
+
+    /**
+     * F10. An auction owner paid a commission that was settled already.
+     *
+     * @return array<string, mixed>
+     */
+    private function auctionCommissionPaidAgain(string $range): array
+    {
+        $source = 'MySQL ' . AuctionCommissionRegister::TABLE;
+        $means = 'The commission of an auction product was settled by one payment and another payment took it again. The second one credited nothing, so the shop holds money it is not owed.';
+        $action = 'Pay each of these back to the way it was paid, from the dashboard of the gateway that took it. The reference is the gateway\'s own.';
+
+        if (!Schema::hasTable(AuctionCommissionRegister::TABLE)) {
+            return $this->finding('not_supported', $source, $means, $action, note: 'This table does not exist on this deployment, so the check that reads it cannot be run here.');
+        }
+
+        try {
+            // Rides the index on `state`; the rows it holds are exceptions, so there are few.
+            $again = $this->shop()->table(AuctionCommissionRegister::TABLE)
+                ->where('state', AuctionCommissionRegister::PAID_AGAIN)
+                ->where('created_at', '>=', $this->shopSince($range))
+                ->orderByDesc('id')
+                ->limit(self::MAX_CAPTURES + 1)
+                ->get();
+        } catch (\Throwable $exception) {
+            return $this->finding('failed', $source, $means, $action, note: $this->failureNote($exception));
+        }
+
+        $rows = $again->take(self::MAX_CAPTURES)->map(fn (object $payment): array => [
+            'reference' => $this->shortText($payment->transaction_ref, 64) ?? (string) $payment->payment_request_id,
+            'kind' => 'payment_request',
+            'gateway' => $payment->payment_method,
+            'amount' => (float) $payment->amount,
+            'currency' => $payment->currency_code,
+            'expected' => null,
+            'occurred_at' => $this->shopDisplay($payment->created_at),
+            'detail' => 'Paid again for auction product ' . $payment->auction_product_id . ', whose commission was settled already.',
+        ])->all();
+
+        return $this->finding('ok', $source, $means, $action, rows: $rows, count: count($rows), exact: $again->count() <= self::MAX_CAPTURES);
     }
 
     // -------------------------------------------------------------------------------------------
@@ -2052,7 +2176,7 @@ class PaymentsPanel implements Panel
                 'gateway_latency' => Metric::notConfigured(
                     source: 'monitoring_dependency_buckets',
                     remedy: 'Register one Http::globalMiddleware in MonitoringServiceProvider::boot() and increment MetricSink under BucketWriter::DEPENDENCY_PREFIX. The table, its writer, its rollup and the Overview cards that read it are already built.',
-                    note: 'Nothing times an outbound call to a gateway. Thirteen of the fourteen payment controllers are invisible to an Http:: middleware, but not for one reason: nine use raw curl_exec, three drive a vendor SDK (Stripe, Razorpay, MercadoPago) and SenangPay makes no outbound call at all. Only Paymera goes out through Http::, so the other twelve need instrumenting one at a time even after the middleware exists — and wrapping an SDK is not the same job as wrapping curl.',
+                    note: 'Nothing on this page times an outbound call to a gateway. Ten of the fourteen payment controllers go out through Http:: and one middleware sees them (Bkash, FlutterwaveV3, LiqPay, MercadoPago, Paymera, PayPal, Paystack, PayTabs, Paytm and SslCommerz). The others are invisible to it, but not for one reason: part of Paymob uses raw curl_exec, two drive a vendor SDK (Stripe, Razorpay), and SenangPay makes no outbound call at all. So three need instrumenting one at a time even after the middleware exists — and wrapping an SDK is not the same job as wrapping curl.',
                 ),
                 'webhook_receipts' => Metric::notConfigured(
                     source: 'no table',
@@ -2157,15 +2281,15 @@ class PaymentsPanel implements Panel
         ];
     }
 
-    /** The index that would make this table cheap to read, as a runnable statement. */
+    /** The migration that adds the index which would make this table cheap to read, as the command an operator runs. */
     private function indexRemedy(string $table): ?string
     {
         return match ($table) {
-            'payment_requests' => 'ALTER TABLE payment_requests ADD PRIMARY KEY (id), ADD KEY pr_created_idx (created_at), ADD KEY pr_transaction_idx (transaction_id), ADD KEY pr_paid_created_idx (is_paid, created_at);',
-            'order_transactions' => 'ALTER TABLE order_transactions ADD KEY ot_order_idx (order_id), ADD KEY ot_created_idx (created_at);',
-            'paytabs_invoices' => 'ALTER TABLE paytabs_invoices ADD KEY pti_created_idx (created_at), ADD KEY pti_order_idx (order_id);',
-            'refund_transactions' => 'ALTER TABLE refund_transactions ADD KEY rt_created_idx (created_at), ADD KEY rt_order_idx (order_id);',
-            'offline_payments' => 'ALTER TABLE offline_payments ADD KEY op_order_idx (order_id);',
+            'payment_requests' => 'php artisan migrate --path=database/prepared/2027_03_13_100400_index_payment_requests.php',
+            'order_transactions' => 'php artisan migrate --path=database/prepared/2027_03_13_100500_index_order_transactions.php',
+            'paytabs_invoices' => 'php artisan migrate --path=database/prepared/2027_03_13_100600_index_paytabs_invoices.php',
+            'refund_transactions' => 'php artisan migrate --path=database/prepared/2027_03_13_100700_index_refund_transactions.php',
+            'offline_payments' => 'php artisan migrate --path=database/prepared/2027_03_13_100800_index_offline_payments.php',
             default => null,
         };
     }
@@ -2311,8 +2435,8 @@ class PaymentsPanel implements Panel
      *
      * orders.created_at, payment_requests.created_at and analytics_events.occurred_at are all
      * written with Carbon::now(), which runs on app.timezone. Binding a UTC bound against those
-     * columns would shift every window by the offset — six hours on this deployment — and the page
-     * would quietly reconcile the wrong orders while looking perfectly healthy.
+     * columns would shift every window by the offset between the two, and the page would quietly
+     * reconcile the wrong orders while looking perfectly healthy.
      */
     private function shopStamp(Carbon $moment): string
     {

@@ -6,6 +6,7 @@
 
 <script src="{{ dynamicAsset(path: 'public/assets/backend/libs/intl-tel-input/js/intlTelInput.js') }}"></script>
 <script src="{{ dynamicAsset(path: 'public/assets/backend/libs/intl-tel-input/js/utils.js') }}"></script>
+@include('partials._words-of-borrowed-parts')
 <script src="{{ dynamicAsset(path: 'public/assets/backend/libs/intl-tel-input/js/intlTelInout-validation.js') }}"></script>
 
 <script src="{{ dynamicAsset(path: 'public/assets/new/back-end/libs/tags-input/tags-input.min.js') }}"></script>
@@ -36,6 +37,7 @@
 <script src="{{ dynamicAsset(path: 'public/assets/new/back-end/js/script.js') }}"></script>
 <script src="{{ dynamicAsset(path: 'public/assets/new/back-end/js/script-extended.js') }}"></script>
 <script src="{{ dynamicAsset(path: 'public/assets/backend/common-script.js') }}"></script>
+<script src="{{ dynamicAsset(path: 'public/assets/backend/admin/js/common/panel-confirmation.js') }}"></script>
 <script src="{{ dynamicAsset(path: 'public/assets/backend/admin/js/custom.js') }}"></script>
 <script src="{{ dynamicAsset(path: 'public/assets/new/back-end/js/custom_old.js') }}"></script>
 <script src="{{ dynamicAsset(path: 'public/assets/new/back-end/js/app-utils.js') }}"></script>

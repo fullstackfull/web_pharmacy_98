@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Address\AddressCatalogController;
 use App\Http\Controllers\RestAPI\v1\AppHealthController;
 use App\Http\Controllers\RestAPI\v1\AttributeController;
 use App\Http\Controllers\RestAPI\v1\auth\CustomerAPIAuthController;
@@ -10,6 +11,7 @@ use App\Http\Controllers\RestAPI\v1\auth\PhoneVerificationController;
 use App\Http\Controllers\RestAPI\v1\auth\SocialAuthController;
 use App\Http\Controllers\RestAPI\v1\AnalyticsEventController;
 use App\Http\Controllers\RestAPI\v1\BannerController;
+use App\Http\Controllers\RestAPI\v1\FulfillmentController;
 use App\Http\Controllers\RestAPI\v1\BrandController;
 use App\Http\Controllers\RestAPI\v1\CartController;
 use App\Http\Controllers\RestAPI\v1\CategoryController;
@@ -25,6 +27,8 @@ use App\Http\Controllers\RestAPI\v1\DealOfTheDayController;
 use App\Http\Controllers\RestAPI\v1\FlashDealController;
 use App\Http\Controllers\RestAPI\v1\GeneralController;
 use App\Http\Controllers\RestAPI\v1\MapApiController;
+use App\Http\Controllers\RestAPI\v1\MediaSpecificationController;
+use App\Http\Controllers\RestAPI\v1\NewsletterController;
 use App\Http\Controllers\RestAPI\v1\NotificationController;
 use App\Http\Controllers\RestAPI\v1\OrderController;
 use App\Http\Controllers\RestAPI\v1\OrderEditController;
@@ -32,6 +36,7 @@ use App\Http\Controllers\RestAPI\v1\ProductController;
 use App\Http\Controllers\RestAPI\v1\ReviewController;
 use App\Http\Controllers\RestAPI\v1\SellerController;
 use App\Http\Controllers\RestAPI\v1\ShippingMethodController;
+use App\Http\Controllers\RestAPI\v1\StorefrontController;
 use App\Http\Controllers\RestAPI\v1\ThemeSectionController;
 use App\Http\Controllers\RestAPI\v1\UserLoyaltyController;
 use App\Http\Controllers\RestAPI\v1\UserWalletController;
@@ -49,11 +54,30 @@ use App\Http\Controllers\Customer\PaymentController;
 |
  */
 
-Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
+Route::group(['prefix' => 'v1', 'middleware' => ['api_lang', 'storefront.vary']], function () {
+
+
+
+Route::get('/cash', function () {
+    return 400000;
+});
+
+
+
 
     Route::controller(ConfigController::class)->group(function () {
         Route::get('config', 'configuration');
         Route::get('business-pages', 'getBusinessPagesList');
+    });
+
+    Route::get('storefronts', [StorefrontController::class, 'index'])->middleware('throttle:60,1')->name('api.v1.storefronts');
+
+    // The same for every visitor and every market, so a phone and a shared cache keep it for an hour.
+    Route::get('media-specifications', MediaSpecificationController::class)->middleware(['throttle:60,1', 'cache.headers:public;max_age=3600;etag'])->name('api.v1.media-specifications');
+
+    Route::group(['prefix' => 'address', 'middleware' => ['throttle:120,1,address-catalog-api']], function () {
+        Route::get('regions', [AddressCatalogController::class, 'regions']);
+        Route::get('cities', [AddressCatalogController::class, 'cities']);
     });
 
     /*
@@ -97,8 +121,9 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
 
     /*
      * Rate limited: login, OTP verification/resend and password reset are credential-stuffing and
-     * OTP-brute-force targets. The only limit before this was the global api group's
-     * throttle:3000,1 — effectively none.
+     * OTP-brute-force targets. The only limit before this was the api group's own ceiling — the
+     * literal throttle:3000,1 when this was written, the operator's api_requests_per_minute since
+     * ROUND 20, and on its default the same figure. Either way a flood ceiling, not a barrier.
      */
     Route::group(['prefix' => 'auth', 'middleware' => ['throttle:auth']], function () {
         Route::controller(PassportAuthController::class)->group(function () {
@@ -116,7 +141,6 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
             Route::post('verify-email', 'verifyEmail');
             Route::post('verify-phone', 'verifyPhone');
             Route::post('registration-with-otp', 'registrationWithOTP');
-            Route::post('existing-account-check', 'existingAccountCheck');
             Route::post('registration-with-social-media', 'registrationWithSocialMedia');
             Route::post('forgot-password', 'passwordResetRequest');
         });
@@ -146,7 +170,9 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
         });
     });
 
-    Route::group(['prefix' => 'shipping-method', 'middleware' => 'apiGuestCheck'], function () {
+    // `storefront` for the same reason as the cart below: a shipping method belongs to one market and is charged in that market's money, so the
+    // list this answers and the method it lets a cart group be charged are both of the market the app names in X-Storefront.
+    Route::group(['prefix' => 'shipping-method', 'middleware' => ['apiGuestCheck', 'storefront']], function () {
         Route::controller(ShippingMethodController::class)->group(function () {
             Route::get('detail/{id}', 'get_shipping_method_info');
             Route::get('by-seller/{id}/{seller_is}', 'shipping_methods_by_seller');
@@ -156,7 +182,7 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
         });
     });
 
-    Route::group(['prefix' => 'cart', 'middleware' => 'apiGuestCheck'], function () {
+    Route::group(['prefix' => 'cart', 'middleware' => ['apiGuestCheck', 'storefront', 'storefront.available']], function () {
         Route::controller(CartController::class)->group(function () {
             Route::get('/', 'getCartList');
             Route::post('add', 'addToCart');
@@ -168,15 +194,24 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
             Route::post('get-referral-discount-redeem', 'getReferralDiscountRedeem');
             Route::post('get-merge-guest-cart', 'getMergeGuestCart');
         });
+        // Additive: tells the app whether to show the "may arrive in separate shipments" notice.
+        Route::get('fulfillment-notice', [FulfillmentController::class, 'cartNotice']);
+        // Additive: what the app tells the customer about customs duty before payment (H1-09). Answers null on every order that crosses
+        // no border, which is every order a one-country platform takes.
+        Route::get('customs-duty', [FulfillmentController::class, 'customsDuty']);
     });
 
     Route::group(['prefix' => 'customer/order', 'middleware' => 'apiGuestCheck'], function () {
         Route::controller(CustomerController::class)->group(function () {
             Route::get('get-order-by-id', 'getOrderById');
         });
+        // Additive: the shipments of one order (the existing order-details endpoint returns a bare array).
+        Route::get('fulfillments', [FulfillmentController::class, 'orderFulfillments']);
     });
 
-    Route::group(['prefix' => 'notifications'], function () {
+    // `storefront` so that the app's X-Storefront header reaches the inbox: a broadcast limited to one market must not be listed by
+    // another market's app, and a reader that is never told which market it is serving cannot narrow anything (I1-04).
+    Route::group(['prefix' => 'notifications', 'middleware' => ['storefront']], function () {
         Route::controller(NotificationController::class)->group(function () {
             Route::get('/', 'list');
             Route::get('/seen', 'notification_seen')->middleware('auth:api');
@@ -208,7 +243,7 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
         });
     });
 
-    Route::group(['prefix' => 'products'], function () {
+    Route::group(['prefix' => 'products', 'middleware' => ['storefront']], function () {
         Route::controller(ProductController::class)->group(function () {
             Route::get('reviews/{slug}', 'get_product_reviews');
             Route::get('rating/{product_id}', 'get_product_rating');
@@ -223,7 +258,7 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
     });
 
     Route::group(['middleware' => 'apiGuestCheck'], function () {
-        Route::group(['prefix' => 'products'], function () {
+        Route::group(['prefix' => 'products', 'middleware' => ['storefront', 'storefront.available']], function () {
             Route::controller(ProductController::class)->group(function () {
                 Route::get('latest', 'get_latest_products');
                 Route::get('new-arrival', 'getNewArrivalProducts');
@@ -250,6 +285,8 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
                 // A merchant-defined dynamic collection — the endpoint behind a theme section
                 // whose product source is "collection". Same response dialect as its siblings.
                 Route::get('theme-collection', 'getThemeCollectionProducts');
+                // Every other shelf of a theme, read by the website's own query so that both show the same products in the same order.
+                Route::get('theme-shelf', 'getThemeShelfProducts');
             });
         });
 
@@ -301,9 +338,9 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
 
             Route::group(['prefix' => 'order'], function () {
                 Route::controller(OrderController::class)->group(function () {
-                    Route::get('place', 'place_order');
+                    Route::get('place', 'place_order')->middleware(['storefront', 'storefront.sellable', 'storefront.method:cash_on_delivery']);
                     Route::get('offline-payment-method-list', 'offline_payment_method_list');
-                    Route::post('place-by-offline-payment', 'placeOrderByOfflinePayment');
+                    Route::post('place-by-offline-payment', 'placeOrderByOfflinePayment')->middleware(['storefront', 'storefront.sellable', 'storefront.method:offline_payment']);
                 });
                 Route::controller(CustomerController::class)->group(function () {
                     Route::get('details', 'get_order_details');
@@ -320,8 +357,14 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
     });
 
     Route::group(['prefix' => 'customer', 'middleware' => 'auth:api'], function () {
+        // `storefront` on the profile READ alone, and not on the group around it nor on the whole customer group: the two balances it
+        // answers are the market's
+        // (J-09, E-04), and the app names that market in its `X-Storefront` header. Binding the context for the whole group would
+        // also narrow the lists under it -- the wish list, the comparison, the addresses -- and whether those belong to a market is
+        // not settled, so a wide bind could hide rows a customer already has. The middleware only READS the request, and while
+        // storefronts are off it answers the default storefront, so this is the Saudi platform as it stands.
         Route::controller(CustomerController::class)->group(function () {
-            Route::get('info', 'info');
+            Route::get('info', 'info')->middleware('storefront');
             Route::put('update-profile', 'update_profile');
             Route::get('account-delete/{id}', 'account_delete');
         });
@@ -367,11 +410,11 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
 
         Route::group(['prefix' => 'order'], function () {
             Route::controller(OrderController::class)->group(function () {
-                Route::get('place-by-wallet', 'placeOrderByWallet');
+                Route::get('place-by-wallet', 'placeOrderByWallet')->middleware(['storefront', 'storefront.sellable', 'storefront.wallet']);
                 Route::get('refund', 'refund_request');
                 Route::post('refund-store', 'store_refund');
                 Route::get('refund-details', 'refund_details');
-                Route::post('again', 'order_again');
+                Route::post('again', 'order_again')->middleware(['storefront', 'storefront.sellable']);
             });
 
             Route::controller(CustomerController::class)->group(function () {
@@ -394,8 +437,10 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
             });
         });
 
+        // The balance and the statement these two answer are the market's: both controllers already ask MarketBalanceReader, and
+        // without this the header never reached them, so the per-market read was unreachable (E-01, E-04).
         //wallet
-        Route::group(['prefix' => 'wallet'], function () {
+        Route::group(['prefix' => 'wallet', 'middleware' => 'storefront'], function () {
             Route::controller(UserWalletController::class)->group(function () {
                 Route::get('list', 'list');
                 Route::get('bonus-list', 'bonus_list');
@@ -403,7 +448,7 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
         });
 
         //loyalty
-        Route::group(['prefix' => 'loyalty'], function () {
+        Route::group(['prefix' => 'loyalty', 'middleware' => 'storefront'], function () {
             Route::controller(UserLoyaltyController::class)->group(function () {
                 Route::get('list', 'list');
                 Route::post('loyalty-exchange-currency', 'loyalty_exchange_currency');
@@ -414,25 +459,30 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
     Route::group(['prefix' => 'customer', 'middleware' => 'apiGuestCheck'], function () {
         Route::group(['prefix' => 'order'], function () {
             Route::controller(OrderController::class)->group(function () {
-                Route::get('digital-product-download/{id}', 'digital_product_download');
+                Route::get('digital-product-download/{id}/{fileName?}', 'digital_product_download')->name('customer-api.orders.digital-file');
                 Route::get('digital-product-download-otp-verify', 'digital_product_download_otp_verify');
                 Route::post('digital-product-download-otp-resend', 'digital_product_download_otp_resend');
             });
         });
     });
 
-    Route::group(['prefix' => 'digital-payment', 'middleware' => 'apiGuestCheck'], function () {
+    Route::group(['prefix' => 'digital-payment', 'middleware' => ['apiGuestCheck', 'storefront', 'storefront.sellable', 'storefront.method:digital_payment']], function () {
         Route::post('/', [PaymentController::class, 'payment']);
     });
 
-    Route::group(['prefix' => 'add-to-fund', 'middleware' => 'auth:api'], function () {
+    Route::group(['prefix' => 'add-to-fund', 'middleware' => ['auth:api', 'storefront', 'storefront.sellable', 'storefront.method:digital_payment']], function () {
         Route::post('/', [PaymentController::class, 'customer_add_to_fund_request']);
     });
 
     Route::group(['prefix' => 'order'], function () {
         Route::controller(OrderController::class)->group(function () {
-            Route::get('track', 'track_by_order_id');
-            Route::get('track-order-details', 'track_order_details_history');
+            // The gate on the two that take a guest id, and not on the group: their guest branch is
+            // `where(['customer_id' => $request['guest_id'], 'is_guest' => 1])` against a bigInteger column, so without it whatever a
+            // caller sends is coerced to 0 by a lenient MySQL and raises 1366 on a strict one (A2-07). `track-order` is the public
+            // look-up by order number and telephone number: it has no guest id to check and must answer without one, and `cancel-order`
+            // asks for a token.
+            Route::get('track', 'track_by_order_id')->middleware('apiGuestCheck');
+            Route::get('track-order-details', 'track_order_details_history')->middleware('apiGuestCheck');
             Route::get('cancel-order', 'order_cancel')->middleware('auth:api');
             Route::post('track-order', 'track_order');
         });
@@ -440,10 +490,10 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
 
     Route::group(['prefix' => 'edit-order', 'middleware' => 'apiGuestCheck'], function () {
         Route::controller(OrderEditController::class)->group(function () {
-            Route::post('due-payment-by-offline-payment', 'duePaymentByOfflinePayment');
+            Route::post('due-payment-by-offline-payment', 'duePaymentByOfflinePayment')->middleware('storefront.method:offline_payment');
             Route::post('due-payment-by-wallet', 'duePaymentByWallet');
-            Route::post('due-payment-by-cod', 'duePaymentByCod');
-            Route::post('due-payment-by-digital-payment', 'duePaymentByDigitalPayment');
+            Route::post('due-payment-by-cod', 'duePaymentByCod')->middleware('storefront.method:cash_on_delivery');
+            Route::post('due-payment-by-digital-payment', 'duePaymentByDigitalPayment')->middleware('storefront.method:digital_payment');
         });
     });
 
@@ -452,7 +502,7 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
      * throttled because it walks the theme structure per call; the renderer behind it caches per
      * page, so the throttle is about politeness, not protection.
      */
-    Route::group(['prefix' => 'theme', 'middleware' => ['throttle:60,1']], function () {
+    Route::group(['prefix' => 'theme', 'middleware' => ['throttle:60,1', 'storefront', 'storefront.available']], function () {
         Route::controller(ThemeSectionController::class)->group(function () {
             Route::get('sections', 'sections')->name('api.v1.theme.sections');
 
@@ -463,8 +513,18 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
              */
             Route::get('home', 'home')->name('api.v1.theme.home');
             Route::get('version', 'version')->name('api.v1.theme.version');
+
+            /*
+             * The marketing name, logos and favicon of this storefront (F-13). It lives in this group rather than on
+             * /api/v1/config because that route deliberately resolves no storefront -- an app asks it before it knows
+             * which storefront it is in -- so a storefront's brand asked for there would always be the default's.
+             */
+            Route::get('brand', 'brand')->name('api.v1.theme.brand');
         });
     });
+
+    // Writes a row for an address anybody can type, so it is asked for far less often than a page.
+    Route::post('newsletter', [NewsletterController::class, 'signUp'])->middleware(['throttle:10,1', 'storefront'])->name('api.v1.newsletter');
 
     Route::group(['prefix' => 'banners'], function () {
         Route::controller(BannerController::class)->group(function () {
@@ -510,4 +570,14 @@ Route::group(['prefix' => 'v1', 'middleware' => ['api_lang']], function () {
         Route::get('get-guest-id', 'get_guest_id');
         Route::post('contact-us', 'contact_store');
     });
+
+    /*
+     * What the app asks after a MyFatoorah payment, instead of reading the outcome out of the redirect
+     * URL. Not behind `auth:api`: a guest checkout has no token, and the customer may be coming back
+     * from an external browser that never had one. The reference is the credential — it is unguessable
+     * and tied to one attempt — and a logged-in customer may only read their own (see the controller).
+     */
+    Route::get('payment/myfatoorah/status', [\App\Http\Controllers\RestAPI\v1\MyFatoorahStatusController::class, 'status'])
+        ->middleware('throttle:myfatoorah-status')
+        ->name('api.myfatoorah.status');
 });

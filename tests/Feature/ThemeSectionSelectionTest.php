@@ -84,7 +84,7 @@ class ThemeSectionSelectionTest extends TestCase
     public function test_a_deal_carries_its_own_products(): void
     {
         $deal = $this->makeDeal('With products', active: true);
-        $product = Product::create(['name' => 'Serum', 'status' => 1, 'request_status' => 1]);
+        $product = Product::create(['name' => 'Serum', 'details' => '', 'status' => 1, 'request_status' => 1]);
         FlashDealProduct::create(['flash_deal_id' => $deal->id, 'product_id' => $product->id]);
 
         $products = $this->resolver->flashDealProducts($deal->id, 10);
@@ -114,7 +114,7 @@ class ThemeSectionSelectionTest extends TestCase
     public function test_picked_products_keep_the_order_they_were_picked_in(): void
     {
         $ids = collect(['A', 'B', 'C'])
-            ->map(fn ($name) => Product::create(['name' => $name, 'status' => 1, 'request_status' => 1])->id)
+            ->map(fn ($name) => Product::create(['name' => $name, 'details' => '', 'status' => 1, 'request_status' => 1])->id)
             ->all();
         $picked = [$ids[1], $ids[2], $ids[0]];
 
@@ -128,9 +128,9 @@ class ThemeSectionSelectionTest extends TestCase
         $parent = Category::create(['name' => 'Skincare', 'position' => 0]);
         $child = Category::create(['name' => 'Serums', 'position' => 1, 'parent_id' => $parent->id]);
 
-        Product::create(['name' => 'Direct', 'status' => 1, 'request_status' => 1, 'category_id' => $parent->id]);
-        Product::create(['name' => 'Filed under the child', 'status' => 1, 'request_status' => 1, 'sub_category_id' => $child->id]);
-        Product::create(['name' => 'Elsewhere', 'status' => 1, 'request_status' => 1, 'category_id' => 999]);
+        Product::create(['name' => 'Direct', 'details' => '', 'status' => 1, 'request_status' => 1, 'category_id' => $parent->id]);
+        Product::create(['name' => 'Filed under the child', 'details' => '', 'status' => 1, 'request_status' => 1, 'sub_category_id' => $child->id]);
+        Product::create(['name' => 'Elsewhere', 'details' => '', 'status' => 1, 'request_status' => 1, 'category_id' => 999]);
 
         $names = $this->resolver
             ->products(['source' => 'category', 'source_id' => $parent->id, 'limit' => 10])

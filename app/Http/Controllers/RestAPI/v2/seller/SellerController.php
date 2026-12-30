@@ -5,12 +5,15 @@ namespace App\Http\Controllers\RestAPI\v2\seller;
 use App\Models\Shop;
 use App\Models\Review;
 use App\Models\Seller;
-use App\Utils\Convert;
+use App\Services\Marketplace\SellerDevices;
+use App\Services\Money\WhatABalanceIsCountedIn;
+use App\Services\WithdrawRequestService;
 use App\Utils\Helpers;
 use App\Models\Product;
 use App\Models\DeliveryMan;
 use App\Utils\ImageManager;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Str;
 use App\Models\SellerWallet;
 use App\Utils\BackEndHelper;
@@ -20,10 +23,14 @@ use App\Models\WithdrawRequest;
 use App\Models\OrderTransaction;
 use Illuminate\Support\Facades\DB;
 use App\Http\Controllers\Controller;
+use App\Traits\ClosesASellerAccountOnlyWhenNothingIsOutstanding;
+use App\Traits\SellerOwnedRecords;
 use Illuminate\Support\Facades\Validator;
 
 class SellerController extends Controller
 {
+    use ClosesASellerAccountOnlyWhenNothingIsOutstanding, SellerOwnedRecords;
+
     public function shop_info(Request $request):JsonResponse
     {
         $data = Helpers::get_seller_by_token($request);
@@ -66,10 +73,6 @@ class SellerController extends Controller
             $seller = $data['data'];
             $product_ids = Product::where(['user_id' => $seller['id'], 'added_by' => 'seller'])->pluck('id')->toArray();
             $reviews = Review::whereIn('product_id', $product_ids)->with(['product', 'customer'])->get();
-            $reviews->map(function ($data) {
-                $data['attachment'] = json_decode($data['attachment'], true);
-                return $data;
-            });
         } else {
             return response()->json([
                 'auth-001' => translate('Your existing session token does not authorize you any more')
@@ -84,10 +87,13 @@ class SellerController extends Controller
         $data = Helpers::get_seller_by_token($request);
 
         if ($data['success'] == 1) {
-            $reviews = Review::find($request->id);
+            $reviews = Review::whereHas('product', fn ($query) => $query->ofSeller(sellerId: $data['data']['id']))->find($request->id);
+            if (!$reviews) {
+                return $this->recordNotFound(code: 'review', message: 'review_not_found');
+            }
             $reviews->status = $request->status;
             $reviews->save();
-            return response()->json(['message'=>translate('status updated successfully!!')],200);
+            return response()->json(['message'=>translate('status_updated_successfully')],200);
         } else {
             return response()->json([
                 'auth-001' => translate('Your existing session token does not authorize you any more')
@@ -107,7 +113,9 @@ class SellerController extends Controller
             ], 401);
         }
 
-        return response()->json(Seller::with(['wallet'])->withCount(['product', 'orders'])->where(['id' => $seller['id']])->first(), 200);
+        $profile = Seller::with(['wallet'])->withCount(['product', 'orders' => fn ($query) => $query->where('seller_is', 'seller')])->where(['id' => $seller['id']])->first();
+
+        return response()->json($profile?->makeVisible(Seller::OWNER_ONLY_ATTRIBUTES), 200);
     }
 
     public function shop_info_update(Request $request):JsonResponse
@@ -138,7 +146,7 @@ class SellerController extends Controller
             'updated_at' => now()
         ]);
 
-        return response()->json(translate('Shop info updated successfully!'), 200);
+        return response()->json(translate('Shop_info_updated_successfully'), 200);
     }
 
     public function seller_info_update(Request $request):JsonResponse
@@ -178,6 +186,7 @@ class SellerController extends Controller
             Seller::where(['id' => $seller['id']])->update([
                 'auth_token' => Str::random('50')
             ]);
+            app(SellerDevices::class)->letGoOfThePerson(sellerId: (int) $seller['id'], staffId: null);
         }
 
         return response()->json(translate('Info updated successfully!'), 200);
@@ -200,29 +209,44 @@ class SellerController extends Controller
 
         // Same anti-takeover controls the ledger payout path and the v3 seller app enforce, so the
         // legacy app cannot bypass them: bank-change cooling window and the KYC-for-payout gate.
-        if (app(\App\Services\Marketplace\PayoutService::class)->isInCoolingPeriod($seller['id'])) {
+        $country = app(\App\Services\Marketplace\PayoutService::class)->countryOfAnOldWithdrawal(sellerId: $seller['id']);
+        if (app(\App\Services\Marketplace\PayoutService::class)->isInCoolingPeriod(sellerId: $seller['id'], country: $country)) {
             return response()->json(['message' => translate('bank_details_recently_changed_payouts_are_temporarily_paused')], 403);
         }
-        if (!app(\App\Services\Marketplace\SellerVerificationService::class)->isPayoutEligible($seller['id'])) {
+        if (!app(\App\Services\Marketplace\SellerVerificationService::class)->isPayoutEligible(sellerId: $seller['id'], country: $country)) {
             return response()->json(['message' => translate('kyc_verification_required')], 403);
         }
+        if (($closed = app(\App\Services\Marketplace\PayoutService::class)->whyTheOldWithdrawalIsClosed(sellerId: $seller['id'])) !== null) {
+            return response()->json(['message' => $closed], 403);
+        }
 
-        $wallet = SellerWallet::where('seller_id', $seller['id'])->first();
-        if (($wallet->total_earning) >= Convert::usd($request['amount']) && $request['amount'] > 0) {
+        // The wallet is held while its balance is asked and lowered, as the newer app and the panel hold it, so what is filed never comes to more than the shop has.
+        $isFiled = DB::transaction(static function () use ($seller, $request): bool {
+            $wallet = SellerWallet::where('seller_id', $seller['id'])->lockForUpdate()->first();
+            $amountInWalletCurrency = app(WithdrawRequestService::class)->getWithdrawAmountInWalletCurrency(requestedAmount: $request['amount']);
+            if (is_null($amountInWalletCurrency) || !(($wallet->total_earning) >= $amountInWalletCurrency && $request['amount'] > 0)) {
+                return false;
+            }
+
+            $walletMoney = app(WhatABalanceIsCountedIn::class)->theWalletOfTheShop(sellerId: $seller['id']);
             DB::table('withdraw_requests')->insert([
                 'seller_id' => $seller['id'],
-                'amount' => Convert::usd($request['amount']),
+                'amount' => $amountInWalletCurrency,
+                ...app(WithdrawRequestService::class)->whatTheAmountIsIn(walletMoney: $walletMoney),
                 'transaction_note' => null,
                 'approved' => 0,
                 'created_at' => now(),
                 'updated_at' => now()
             ]);
-            $wallet->total_earning -= BackEndHelper::currency_to_usd($request['amount']);
-            $wallet->pending_withdraw += BackEndHelper::currency_to_usd($request['amount']);
-            $wallet->save();
-            return response()->json(translate('Withdraw request sent successfully!'), 200);
-        }
-        return response()->json(['message'=>translate('Invalid withdraw request')], 400);
+            $wallet->total_earning -= $amountInWalletCurrency;
+            $wallet->pending_withdraw += $amountInWalletCurrency;
+
+            return $wallet->save();
+        });
+
+        return $isFiled
+            ? response()->json(translate('Withdraw request sent successfully!'), 200)
+            : response()->json(['message' => translate('invalid_withdraw_request')], 400);
     }
 
     public function close_withdraw_request(Request $request):JsonResponse
@@ -236,18 +260,30 @@ class SellerController extends Controller
             ], 401);
         }
 
-        $withdraw_request = WithdrawRequest::find($request['id']);
-        $wallet = SellerWallet::where('seller_id', $seller['id'])->first();
+        $withdraw_request = WithdrawRequest::ofSeller(sellerId: $seller['id'])->find($request['id']);
 
         if (isset($withdraw_request) && $withdraw_request->approved == 0) {
-            $wallet->total_earning += BackEndHelper::currency_to_usd($withdraw_request['amount']);
-            $wallet->pending_withdraw -= BackEndHelper::currency_to_usd($request['amount']);
-            $wallet->save();
-            $withdraw_request->delete();
-            return response()->json(translate('Withdraw request has been closed successfully!'), 200);
+            $isClosed = DB::transaction(function () use ($withdraw_request, $seller) {
+                $wallet = SellerWallet::where('seller_id', $seller['id'])->lockForUpdate()->first();
+                $pendingRequest = WithdrawRequest::where(['id' => $withdraw_request['id'], 'seller_id' => $seller['id'], 'approved' => 0])->lockForUpdate()->first();
+                if (!$pendingRequest) {
+                    return false;
+                }
+                $deletedRows = WithdrawRequest::where(['id' => $withdraw_request['id'], 'seller_id' => $seller['id'], 'approved' => 0])->delete();
+                if ($deletedRows !== 1) {
+                    return false;
+                }
+                $wallet->total_earning += $pendingRequest['amount'];
+                $wallet->pending_withdraw -= $pendingRequest['amount'];
+                $wallet->save();
+                return true;
+            });
+            if ($isClosed) {
+                return response()->json(translate('Withdraw_request_has_been_closed_successfully!'), 200);
+            }
         }
 
-        return response()->json(translate('Withdraw request is invalid'), 400);
+        return response()->json(translate('Withdraw_request_is_invalid'), 400);
     }
 
     public function transaction(Request $request):JsonResponse
@@ -278,7 +314,7 @@ class SellerController extends Controller
         }
 
         $from = \Carbon\Carbon::now()->startOfYear()->format('Y-m-d');
-        $to = Carbon::now()->endOfYear()->format('Y-m-d');
+        $to = Carbon::now()->endOfYear()->format('Y-m-d H:i:s');
         $seller_data = '';
         $seller_earnings = OrderTransaction::where([
             'seller_is' => 'seller',
@@ -313,7 +349,7 @@ class SellerController extends Controller
         }
 
         $from = \Carbon\Carbon::now()->startOfYear()->format('Y-m-d');
-        $to = Carbon::now()->endOfYear()->format('Y-m-d');
+        $to = Carbon::now()->endOfYear()->format('Y-m-d H:i:s');
 
         $commission_data = '';
         $commission_earnings = OrderTransaction::where([
@@ -359,8 +395,13 @@ class SellerController extends Controller
         DB::table('sellers')->where('id', $seller->id)->update([
             'cm_firebase_token' => $request['cm_firebase_token'],
         ]);
+        app(SellerDevices::class)->registerTheOwner(
+            seller: $seller,
+            pushToken: (string) $request['cm_firebase_token'],
+            language: App::getLocale(),
+        );
 
-        return response()->json(['message' => translate('successfully updated!')], 200);
+        return response()->json(['message' => translate('successfully_updated')], 200);
     }
 
     public function account_delete(Request $request):JsonResponse
@@ -374,10 +415,18 @@ class SellerController extends Controller
             ], 401);
         }
 
-        if($seller->id){
-            ImageManager::delete('/seller/' . $seller['image']);
+        // The same three questions the seller app's own call asks, and the same coupon cleanup, from one place (#306). This call used to
+        // resolve the token and delete: a seller could close their account with an order still on its way, with money unsettled between
+        // them and a courier, and with their discounts left live for customers to keep claiming.
+        $outstanding = $this->whatThisSellerMustSettleBeforeClosing(sellerId: $seller->id);
 
-            $seller->delete();
+        if ($outstanding !== null) {
+            return response()->json(['status' => 'error', 'key' => $outstanding['key'], 'message' => $outstanding['message']], 403);
+        }
+
+        if($seller->id){
+            $this->closeTheAccountOf(seller: $seller);
+
             return response()->json(['message' => translate('Your_account_deleted_successfully!!')],200);
 
         }else{

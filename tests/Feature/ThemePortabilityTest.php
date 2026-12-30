@@ -6,11 +6,12 @@ use App\Models\Theme;
 use App\Models\ThemeBlock;
 use App\Models\ThemeSection;
 use App\Models\ThemeVersion;
-use App\Services\Theme\SectionRegistry;
-use App\Services\Theme\ThemeManager;
+use App\Services\Theme\Starters\StarterThemeLibrary;
 use App\Services\Theme\ThemePortabilityService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Tests\Concerns\CreatesCatalogueSchema;
+use Tests\Support\BuildsTheSettingsTable;
 use Tests\TestCase;
 
 /**
@@ -19,11 +20,16 @@ use Tests\TestCase;
  */
 class ThemePortabilityTest extends TestCase
 {
+    use BuildsTheSettingsTable;
+    use CreatesCatalogueSchema;
+
     private ThemePortabilityService $svc;
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->buildTheSettingsTable();
+        $this->createCatalogueSchema();
 
         foreach (['theme_blocks', 'theme_sections', 'theme_versions', 'themes'] as $t) {
             Schema::dropIfExists($t);
@@ -52,7 +58,13 @@ class ThemePortabilityTest extends TestCase
             $t->json('settings')->nullable(); $t->timestamps();
         });
 
-        $this->svc = new ThemePortabilityService(new SectionRegistry(), new ThemeManager());
+        $this->svc = app(ThemePortabilityService::class);
+    }
+
+    /** @return array<string, mixed> a ready-made theme as the file it is brought in from */
+    private function readyMade(string $starter = 'classic'): array
+    {
+        return app(StarterThemeLibrary::class)->payload(starter: $starter);
     }
 
     // ---- export ----
@@ -93,7 +105,7 @@ class ThemePortabilityTest extends TestCase
 
     public function test_import_never_activates_or_marks_system(): void
     {
-        $payload = $this->svc->presets()['starter']['payload'];
+        $payload = $this->readyMade();
         $payload['theme']['is_active'] = true;   // hostile fields in the file
         $payload['theme']['is_system'] = true;
 
@@ -105,7 +117,7 @@ class ThemePortabilityTest extends TestCase
 
     public function test_import_always_creates_a_draft_never_a_published_version(): void
     {
-        $payload = $this->svc->presets()['starter']['payload'];
+        $payload = $this->readyMade();
         $payload['status'] = 'published';
 
         $imported = $this->svc->import($payload);
@@ -192,7 +204,7 @@ class ThemePortabilityTest extends TestCase
 
     public function test_duplicate_names_get_unique_slugs(): void
     {
-        $payload = $this->svc->presets()['starter']['payload'];
+        $payload = $this->readyMade();
 
         $a = $this->svc->import($payload, 'Same Name');
         $b = $this->svc->import($payload, 'Same Name');
@@ -204,8 +216,8 @@ class ThemePortabilityTest extends TestCase
 
     public function test_every_preset_imports_cleanly(): void
     {
-        foreach ($this->svc->presets() as $key => $preset) {
-            $imported = $this->svc->import($preset['payload'], 'Preset ' . $key);
+        foreach (array_keys(app(StarterThemeLibrary::class)->all()) as $key) {
+            $imported = $this->svc->import($this->readyMade($key), 'Preset ' . $key);
 
             $this->assertNotNull($imported['theme'], $key);
             $this->assertTrue($imported['result']['valid'], $key);
@@ -216,7 +228,19 @@ class ThemePortabilityTest extends TestCase
 
     public function test_preset_sections_are_resequenced_per_page(): void
     {
-        $imported = $this->svc->import($this->svc->presets()['promotional']['payload']);
+        // Five sections of the home page and one of the header, with places of their own in the file.
+        $imported = $this->svc->import([
+            'format_version' => 1,
+            'theme' => ['name' => 'Promotional'],
+            'sections' => [
+                ['page' => 'header', 'type' => 'announcement_bar', 'sort_order' => 9],
+                ...array_map(
+                    static fn (string $type, int $place): array => ['page' => 'home', 'type' => $type, 'sort_order' => 10 * ($place + 1)],
+                    $types = ['hero_banner', 'flash_deal', 'product_slider', 'promotional_banner', 'brand_slider'],
+                    array_keys($types),
+                ),
+            ],
+        ]);
 
         $home = ThemeSection::where('theme_version_id', $imported['version']->id)->where('page', 'home')->orderBy('sort_order')->pluck('sort_order')->all();
         $header = ThemeSection::where('theme_version_id', $imported['version']->id)->where('page', 'header')->pluck('sort_order')->all();

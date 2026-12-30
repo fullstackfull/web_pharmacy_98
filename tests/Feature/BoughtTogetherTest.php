@@ -57,7 +57,7 @@ class BoughtTogetherTest extends TestCase
     private function product(string $name, array $overrides = []): Product
     {
         return Product::create(array_merge([
-            'name' => $name, 'status' => 1, 'request_status' => 1,
+            'name' => $name, 'details' => '', 'status' => 1, 'request_status' => 1,
             'product_type' => 'physical', 'current_stock' => 5, 'unit_price' => 100,
         ], $overrides));
     }

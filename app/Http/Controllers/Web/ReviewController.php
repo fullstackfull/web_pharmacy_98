@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers\Web;
 
-use App\Contracts\Repositories\OrderRepositoryInterface;
 use App\Contracts\Repositories\ReviewRepositoryInterface;
 use App\Http\Controllers\Controller;
 use App\Models\Review;
+use App\Services\Retention\ReviewEligibilityService;
 use App\Traits\FileManagerTrait;
 use App\Utils\ImageManager;
 use Brian2694\Toastr\Facades\Toastr;
@@ -20,7 +20,7 @@ class ReviewController extends Controller
 
     public function __construct(
         private readonly ReviewRepositoryInterface $reviewRepo,
-        private readonly OrderRepositoryInterface  $orderRepo,
+        private readonly ReviewEligibilityService  $reviewEligibility,
     )
     {
     }
@@ -75,12 +75,7 @@ class ReviewController extends Controller
             }
         }
 
-        if ($request['review_id']) {
-            $reviewId = $request['review_id'];
-        } else {
-            $oldReview = $this->reviewRepo->getListWhere(orderBy: ['id' => 'desc'], filters: ['order_id' => $request['order_id']]);
-            $reviewId = $request['order_id'] . (count($oldReview) < 10 ? '0' . (count($oldReview) + 1) : (count($oldReview) + 1));
-        }
+        $reviewId = $request['review_id'] ?: Review::freeIdOf(orderId: $request['order_id']);
 
         $dataArray = [
             'id' => $reviewId,
@@ -113,7 +108,8 @@ class ReviewController extends Controller
 
     public function addDeliveryManReview(Request $request): RedirectResponse
     {
-        $order = $this->orderRepo->getFirstWhere(params: ['id' => $request['order_id'], 'customer_id' => auth('customer')->id(), 'payment_status' => 'paid']);
+        // THEIR OWN paid order (A2-10); the same read as the app's, which answered a guest's paid order of the same id as the customer's.
+        $order = $this->reviewEligibility->customersPaidOrder(customerId: auth('customer')->id(), orderId: $request['order_id']);
         if (!isset($order->delivery_man_id)) {
             Toastr::error(translate('Invalid_review'));
             return redirect('/');
@@ -157,9 +153,9 @@ class ReviewController extends Controller
     public function deleteReviewImage(Request $request): JsonResponse
     {
         // Ownership scope: a customer may only edit their OWN review's images.
-        $review = Review::where('id', $request['id'])->where('customer_id', auth('customer')->id())->first();
+        $review = Review::writtenBy(customerId: auth('customer')->id())->where('id', $request['id'])->first();
         if (!$review) {
-            return response()->json(['message' => translate('access_denied')], 403);
+            return response()->json(['message' => translate('access_Denied')], 403);
         }
         $array = [];
 

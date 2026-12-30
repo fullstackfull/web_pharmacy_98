@@ -60,6 +60,7 @@ class SellerCenterWave3Test extends TestCase
             $table->string('f_name')->nullable();
             $table->string('l_name')->nullable();
             $table->string('status', 20)->default('approved');
+            $table->timestamp('deleted_at')->nullable();
             $table->timestamps();
         });
         Schema::create('products', function (Blueprint $table) {
@@ -67,16 +68,16 @@ class SellerCenterWave3Test extends TestCase
             $table->string('added_by', 20)->default('seller');
             $table->unsignedBigInteger('user_id')->nullable();
             $table->string('product_type', 20)->default('physical');
-            $table->string('name')->nullable();
+            $table->string('name');
             $table->text('variation')->nullable();
             $table->unsignedBigInteger('brand_id')->nullable();
-            $table->unsignedBigInteger('category_id')->nullable();
-            $table->unsignedBigInteger('sub_category_id')->nullable();
-            $table->unsignedBigInteger('sub_sub_category_id')->nullable();
-            $table->text('category_ids')->nullable();
+            $table->string('category_id')->nullable();
+            $table->string('sub_category_id')->nullable();
+            $table->string('sub_sub_category_id')->nullable();
+            $table->string('category_ids');
             $table->integer('status')->default(1);
             $table->decimal('unit_price', 24, 3)->default(0);
-            $table->decimal('discount', 24, 3)->default(0);
+            $table->string('discount')->default(0);
             $table->string('discount_type', 20)->default('flat');
             $table->integer('current_stock')->default(0);
             $table->timestamps();
@@ -422,6 +423,7 @@ class SellerCenterWave3Test extends TestCase
             'user_id' => self::SELLER,
             'product_type' => 'physical',
             'name' => 'A product',
+            'category_ids' => '[]',
             'status' => 1,
             'unit_price' => 100,
             'current_stock' => 10,

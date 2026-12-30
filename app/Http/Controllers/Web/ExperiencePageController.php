@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\ExperiencePage;
-use App\Models\Theme;
 use App\Services\Theme\Channel;
 use App\Services\Theme\ExperiencePageService;
+use App\Services\Theme\ShopScreens;
+use App\Services\Theme\StorefrontThemeRenderer;
+use App\Services\Theme\StorefrontThemeResolver;
 use Illuminate\Contracts\View\View;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -23,13 +25,17 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  */
 class ExperiencePageController extends Controller
 {
-    public function __construct(private readonly ExperiencePageService $pages)
-    {
+    public function __construct(
+        private readonly ExperiencePageService $pages,
+        private readonly StorefrontThemeResolver $themes,
+        private readonly StorefrontThemeRenderer $renderer,
+    ) {
     }
 
     public function show(string $slug): View
     {
-        $theme = Theme::query()->where('is_active', true)->first();
+        $previewed = $this->renderer->versionPreviewed()?->theme;
+        $theme = $this->themes->activeTheme() ?? $previewed;
 
         if ($theme === null) {
             throw new NotFoundHttpException();
@@ -45,13 +51,20 @@ class ExperiencePageController extends Controller
         // The website may show a page that is shared or made for the web. A page a merchant made
         // for the app is the app's alone, and a 404 is the honest answer for it here — not an
         // empty page that looks like the shop is broken.
-        $servable = $this->pages->servableSlugs($theme->id, Channel::WEB);
+        if (ShopScreens::has(slug: $slug)) {
+            abort_if($previewed === null, 404);
 
-        if (!in_array($slug, $servable, true)) {
-            throw new NotFoundHttpException();
+            return view('theme-sections.page', ['pageSlug' => $slug, 'pageTitle' => translate(ShopScreens::titleOf(slug: $slug))]);
         }
 
-        $page = $this->pages->find($theme->id, $slug);
+        $servable = $this->pages->servableSlugs($theme->id, Channel::WEB);
+        $ofTheDraft = $previewed === null ? null : $this->pages->find($previewed->id, $slug);
+        $page = $ofTheDraft ?? $this->pages->find($theme->id, $slug);
+
+        // Whoever previews a draft also sees the pages of its theme that are switched off, or that are the app's.
+        if ($ofTheDraft === null && !in_array($slug, $servable, true)) {
+            throw new NotFoundHttpException();
+        }
 
         return view('theme-sections.page', [
             'pageSlug'  => $slug,

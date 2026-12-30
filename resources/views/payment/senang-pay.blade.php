@@ -3,20 +3,21 @@
 @section('content')
 
     @if(isset($config))
-        <div>
-            <h1 class="text-center my-3">{{ "Please do not refresh this page..." }}</h1>
-        </div>
+    <div class="lk-card">
+        @include('payment.layouts._on-the-way', ['provider' => 'senangPay', 'payment' => $payment_data])
+        <p class="lk-later"><button type="submit" form="form" class="lk-button lk-button--quiet">{{ translate('go_on_if_nothing_happens') }}</button></p>
+    </div>
 
-        <div class="row justify-content-center">
-            <div class="col-md-6 mb-4">
-                <div class="card">
-                    <div class="card-body" style="height: 70px">
+        <div hidden>
                         @php
                             $secretkey = trim($config->secret_key);
 
                             $detail = trim($payment_data->attribute ?? '');
-                            $order_id = trim($payment_data->attribute_id ?? '');
-                            $amount = number_format($payment_data->payment_amount, 2, '.', '');
+                            $order_id = $payment_data->id;
+                            $amount = number_format(\App\Services\Payments\CurrencyMinorUnit::inWholeUnits(
+                                amount: $payment_data->payment_amount,
+                                currencyCode: $payment_data->currency_code,
+                            ), 2, '.', '');
 
                             $name = $payer->name ?? '';
                             $email = $payer->email ?? '';
@@ -36,19 +37,23 @@
                             <input type="hidden" name="detail" value="{{ $detail }}">
                             <input type="hidden" name="order_id" value="{{ $order_id }}">
                         </form>
-
-                    </div>
-                </div>
-            </div>
         </div>
 
+    @else
+        <div class="lk-card">
+            <h1>{{ translate('the_way_you_chose_cannot_be_used_right_now') }}</h1>
+            <p>{{ translate('nothing_was_taken_from_you') }}</p>
+            @include('payment.layouts._back', ['payment' => $payment_data])
+        </div>
     @endif
 
+    @if(isset($config))
     <script type="text/javascript">
         document.addEventListener("DOMContentLoaded", function () {
             const senangPayForm = document.getElementById("form");
             senangPayForm.submit();
         });
     </script>
+    @endif
 
 @endsection

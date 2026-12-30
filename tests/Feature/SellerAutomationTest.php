@@ -55,7 +55,8 @@ class SellerAutomationTest extends TestCase
             $table->string('f_name')->nullable();
             $table->string('l_name')->nullable();
             $table->string('status', 20)->default('approved');
-            $table->string('auth_token')->nullable();
+            $table->text('auth_token')->nullable();
+            $table->timestamp('deleted_at')->nullable();
             $table->timestamps();
         });
         Schema::create('products', function (Blueprint $table) {
@@ -63,11 +64,11 @@ class SellerAutomationTest extends TestCase
             $table->string('added_by', 20)->default('seller');
             $table->unsignedBigInteger('user_id')->nullable();
             $table->string('product_type', 20)->default('physical');
-            $table->string('name')->nullable();
+            $table->string('name');
             $table->integer('status')->default(1);
-            $table->integer('request_status')->default(1);
+            $table->boolean('request_status')->default(1);
             $table->decimal('unit_price', 24, 3)->default(0);
-            $table->decimal('discount', 24, 3)->default(0);
+            $table->string('discount')->default(0);
             $table->string('discount_type', 20)->default('flat');
             $table->integer('current_stock')->default(0);
             $table->text('variation')->nullable();
@@ -104,9 +105,9 @@ class SellerAutomationTest extends TestCase
             $table->string('action', 60);
             $table->string('subject_type', 60)->nullable();
             $table->string('subject_id', 60)->nullable();
-            $table->text('before')->nullable();
-            $table->text('after')->nullable();
-            $table->text('context')->nullable();
+            $table->json('before')->nullable();
+            $table->json('after')->nullable();
+            $table->json('context')->nullable();
             $table->string('ip_address', 60)->nullable();
             $table->text('user_agent')->nullable();
             $table->timestamps();
@@ -122,16 +123,16 @@ class SellerAutomationTest extends TestCase
 
     private function runAutomationMigration(): void
     {
-        (require base_path('database/migrations/2026_09_12_000001_create_seller_automation_tables.php'))->up();
+        (require base_path('database/installation-tables/2026_09_12_000001_create_seller_automation_tables.php'))->up();
         // The column that records which credential wrote the rule, so revoking a key stops it.
-        (require base_path('database/migrations/2026_09_16_000001_record_who_created_deferred_seller_work.php'))->up();
+        (require base_path('database/installation-tables/2026_09_16_000001_record_who_created_deferred_seller_work.php'))->up();
         // And the one that records who stopped it, so a marketplace suspension is not the seller's
         // to clear.
-        (require base_path('database/migrations/2026_09_16_000002_record_who_suspended_an_automation_rule.php'))->up();
+        (require base_path('database/installation-tables/2026_09_16_000002_record_who_suspended_an_automation_rule.php'))->up();
         // And the one that releases automation's claim on a listing somebody else has changed.
-        (require base_path('database/migrations/2026_09_16_000003_note_when_something_else_changed_what_a_rule_touched.php'))->up();
+        (require base_path('database/installation-tables/2026_09_16_000003_note_when_something_else_changed_what_a_rule_touched.php'))->up();
         // And the one that lets a rule be pointed at part of the catalogue rather than all of it.
-        (require base_path('database/migrations/2026_09_17_000001_let_a_rule_be_pointed_at_part_of_the_catalogue.php'))->up();
+        (require base_path('database/installation-tables/2026_09_17_000001_let_a_rule_be_pointed_at_part_of_the_catalogue.php'))->up();
     }
 
     private function product(array $attributes = []): Product
@@ -498,7 +499,7 @@ class SellerAutomationTest extends TestCase
 
     public function test_a_rule_written_by_a_key_stops_when_the_key_is_revoked(): void
     {
-        (require base_path('database/migrations/2026_09_14_000001_create_seller_integration_tables.php'))->up();
+        (require base_path('database/installation-tables/2026_09_14_000001_create_seller_integration_tables.php'))->up();
 
         $issued = app(\App\Services\Marketplace\SellerApiKeyService::class)
             ->issue($this->principal(), 'ERP', ['products.manage']);

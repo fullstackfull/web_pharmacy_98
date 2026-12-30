@@ -17,6 +17,7 @@ use App\Services\SellerIntelligence\Producers\StaleInventoryProducer;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\BuildsTheCurrenciesTable;
 use Tests\TestCase;
 
 /**
@@ -33,9 +34,12 @@ use Tests\TestCase;
  */
 class DetectorSetTest extends TestCase
 {
+    use BuildsTheCurrenciesTable;
+
     protected function setUp(): void
     {
         parent::setUp();
+        $this->buildTheCurrenciesTable();
 
         foreach ([
             'orders', 'order_details', 'order_status_histories', 'products', 'product_price_changes',
@@ -55,10 +59,11 @@ class DetectorSetTest extends TestCase
             $table->id();
             $table->string('seller_is', 20)->nullable();
             $table->unsignedBigInteger('seller_id')->nullable();
-            $table->string('order_status', 30)->nullable();
+            $table->string('order_status', 30);
             $table->string('payment_status', 30)->nullable();
-            $table->string('payment_method', 60)->nullable();
+            $table->string('payment_method', 60);
             $table->decimal('order_amount', 24, 3)->default(0);
+            $table->char('storefront_country', 2)->nullable();
             $table->timestamps();
         });
         Schema::create('order_details', function (Blueprint $table) {
@@ -74,7 +79,7 @@ class DetectorSetTest extends TestCase
         Schema::create('order_status_histories', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('order_id');
-            $table->string('status', 30)->nullable();
+            $table->string('status', 30);
             $table->timestamps();
         });
         Schema::create('products', function (Blueprint $table) {
@@ -82,15 +87,16 @@ class DetectorSetTest extends TestCase
             $table->string('added_by', 20)->default('seller');
             $table->unsignedBigInteger('user_id')->nullable();
             $table->string('product_type', 20)->default('physical');
-            $table->string('name')->nullable();
+            $table->string('name');
             $table->string('barcode')->nullable();
-            $table->unsignedBigInteger('category_id')->nullable();
+            $table->string('category_id')->nullable();
             $table->text('attributes')->nullable();
             $table->text('choice_options')->nullable();
             $table->integer('status')->default(1);
             $table->decimal('unit_price', 24, 3)->default(0);
             $table->decimal('purchase_price', 24, 3)->default(0);
             $table->integer('current_stock')->default(0);
+            $table->char('storefront_country', 2)->default('SA');
             $table->timestamps();
         });
         Schema::create('product_price_changes', function (Blueprint $table) {
@@ -112,8 +118,8 @@ class DetectorSetTest extends TestCase
         });
         Schema::create('refund_requests', function (Blueprint $table) {
             $table->id();
-            $table->unsignedBigInteger('order_id')->nullable();
-            $table->unsignedBigInteger('order_details_id')->nullable();
+            $table->unsignedBigInteger('order_id');
+            $table->unsignedBigInteger('order_details_id');
             $table->string('status', 30)->default('pending');
             $table->decimal('amount', 24, 3)->default(0);
             $table->timestamps();
@@ -155,6 +161,7 @@ class DetectorSetTest extends TestCase
             $table->text('required_attributes')->nullable();
             $table->timestamps();
         });
+        $this->theShopCountsInDollars();
     }
 
     /** @return array<int, InsightDraft> */
@@ -411,7 +418,7 @@ class DetectorSetTest extends TestCase
     {
         $orderId = $this->order();
         DB::table('refund_requests')->insert([
-            'order_id' => $orderId, 'status' => 'pending', 'amount' => 80,
+            'order_id' => $orderId, 'order_details_id' => 1, 'status' => 'pending', 'amount' => 80,
             'created_at' => now()->subHours(2), 'updated_at' => now(),
         ]);
 
@@ -422,7 +429,7 @@ class DetectorSetTest extends TestCase
     {
         $orderId = $this->order(['seller_id' => 2]);
         DB::table('refund_requests')->insert([
-            'order_id' => $orderId, 'status' => 'pending', 'amount' => 80,
+            'order_id' => $orderId, 'order_details_id' => 1, 'status' => 'pending', 'amount' => 80,
             'created_at' => now()->subDays(4), 'updated_at' => now()->subDays(4),
         ]);
 
@@ -483,6 +490,7 @@ class DetectorSetTest extends TestCase
 
     public function test_a_delivered_line_with_no_earning_recorded_is_raised(): void
     {
+        $this->order(['id' => 1, 'order_status' => 'delivered']);
         DB::table('order_details')->insert([
             'order_id' => 1, 'product_id' => 1, 'seller_id' => 1, 'delivery_status' => 'delivered',
             'qty' => 2, 'price' => 150, 'created_at' => now()->subDays(2), 'updated_at' => now(),
@@ -498,6 +506,7 @@ class DetectorSetTest extends TestCase
 
     public function test_a_line_that_was_credited_is_not_raised(): void
     {
+        $this->order(['id' => 1, 'order_status' => 'delivered']);
         $lineId = DB::table('order_details')->insertGetId([
             'order_id' => 1, 'product_id' => 1, 'seller_id' => 1, 'delivery_status' => 'delivered',
             'qty' => 2, 'price' => 150, 'created_at' => now()->subDays(2), 'updated_at' => now(),
@@ -513,6 +522,7 @@ class DetectorSetTest extends TestCase
 
     public function test_a_line_delivered_minutes_ago_is_given_time_to_catch_up(): void
     {
+        $this->order(['id' => 1, 'order_status' => 'delivered']);
         DB::table('order_details')->insert([
             'order_id' => 1, 'product_id' => 1, 'seller_id' => 1, 'delivery_status' => 'delivered',
             'qty' => 1, 'price' => 150, 'created_at' => now()->subMinutes(5), 'updated_at' => now(),

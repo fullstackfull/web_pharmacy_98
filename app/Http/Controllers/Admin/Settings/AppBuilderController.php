@@ -3,20 +3,26 @@
 namespace App\Http\Controllers\Admin\Settings;
 
 use App\Http\Controllers\BaseController;
+use App\Http\Middleware\ScopePromotionsToStaffCountries;
 use App\Models\ExperiencePage;
 use App\Models\Theme;
+use App\Models\ThemeSection;
 use App\Models\ThemeVersion;
+use App\Services\Commerce\CampaignResolver;
 use App\Services\Theme\BuilderReadiness;
 use App\Services\Theme\Channel;
 use App\Services\Theme\ExperiencePageService;
 use App\Services\Theme\SectionRegistry;
-use App\Services\Theme\ThemeAssetService;
+use App\Services\Theme\Starters\StarterThemeLibrary;
+use App\Services\Theme\StorefrontThemeResolver;
+use App\Services\Theme\ThemeStorefrontSelection;
 use App\Services\Theme\ThemePermissionService;
 use App\Services\Theme\ThemePortabilityService;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -41,7 +47,14 @@ class AppBuilderController extends BaseController
         private readonly ThemePermissionService $permissions,
         private readonly BuilderReadiness $readiness,
         private readonly ThemePortabilityService $portability,
+        private readonly StorefrontThemeResolver $themes,
+        private readonly ThemeStorefrontSelection $selection,
+        private readonly StarterThemeLibrary $starters,
     ) {
+        // Slice 4 of the staff country scopes (GCC-14c), as on the theme library and the builder: a restricted employee reaches only the
+        // pages of the themes of their own markets. Inert while the switch is off, and it refuses an action this screen gains until
+        // somebody gives it a rule in `StaffPromotionRoutes`.
+        $this->middleware(ScopePromotionsToStaffCountries::class);
     }
 
     /** Straight into composing: the App Builder's front door is the app's home page. */
@@ -66,6 +79,7 @@ class AppBuilderController extends BaseController
             'pages'   => $theme ? $this->pages->forChannel($theme->id, $channel) : [],
             'ready'   => $this->pages->isReady(),
             'draft'   => $theme ? $this->latestDraft($theme) : null,
+            'drawn'   => $theme ? $this->sectionsOnThePagesOf($theme) : [],
             'editable' => $this->permissions->canEdit(),
             // What this server can and cannot do right now — the checks features run for
             // themselves, gathered where the merchant will actually see them.
@@ -104,17 +118,13 @@ class AppBuilderController extends BaseController
             // learns the table is missing, and it must not 500 while telling them.
             'theme'        => $assetsReady ? $theme?->load('assets') : $theme,
             'assetsReady'  => $assetsReady,
-            'maxAssetSize' => ThemeAssetService::maxBytes(),
             'editable'     => $this->permissions->canEdit(),
         ]);
     }
 
     /**
-     * Ready-made starting points and the file form of a composed experience.
-     *
-     * All four actions already exist on Theme Management — presets, import, export, the annotated
-     * example — and stay there; this is the same catalogue shown where a merchant starting an app
-     * from nothing will actually look for it.
+     * The ready-made themes, and the file form of a composed experience: import, export and the annotated example of Theme
+     * Management, shown where a merchant working on the app will look for them.
      */
     public function templates(Request $request): View
     {
@@ -123,11 +133,7 @@ class AppBuilderController extends BaseController
 
         if ($theme !== null) {
             try {
-                $exportable = ThemeVersion::query()
-                    ->where('theme_id', $theme->id)
-                    ->where('status', ThemeVersion::STATUS_PUBLISHED)
-                    ->orderByDesc('id')
-                    ->first() ?? $this->latestDraft($theme);
+                $exportable = $this->themes->versionLiveFor(ThemeVersion::CHANNEL_APP, $theme) ?? $this->latestDraft($theme);
             } catch (\Throwable) {
                 $exportable = null;
             }
@@ -136,8 +142,9 @@ class AppBuilderController extends BaseController
         return view('admin-views.app-builder.templates', [
             'channel'    => $this->channel($request),
             'theme'      => $theme,
-            'presets'    => $this->portability->presets(),
             'exportable' => $exportable,
+            'starters'   => $this->starters->all(),
+            'installedStarters' => $this->starters->installedOnes(storefront: $this->selection->current(request: $request)),
             'editable'   => $this->permissions->canEdit(),
         ]);
     }
@@ -152,7 +159,7 @@ class AppBuilderController extends BaseController
     public function health(Request $request): View
     {
         $experienceHealth = app(\App\Services\Commerce\ExperienceHealth::class);
-        $campaigns = app(\App\Services\Commerce\CampaignResolver::class);
+        $campaigns = app(CampaignResolver::class);
 
         // Time-travel (§61): evaluate campaign windows as of a chosen moment. Parse failures
         // simply mean "now" — a bad date must not take the health page down.
@@ -181,18 +188,21 @@ class AppBuilderController extends BaseController
             $visibility = app(\App\Services\Theme\SectionVisibility::class);
             $segmentPreview = collect($this->publishedHomeSections())
                 ->map(fn (array $section) => [
-                    'label'  => $section['type'] . ' · #' . $section['sort_order'],
+                    'label'  => $section['type'] . ' #' . $section['sort_order'],
                     'shown'  => $visibility->passes($section, $viewer),
                     'reason' => $visibility->reasonFor($section, $viewer),
                 ])
                 ->all();
         }
 
+        $overrides = $campaigns->overridesFor('home', $at);
+
         return view('admin-views.app-builder.health', [
+            'homePage'       => $this->homePageDressedBy(campaigns: $campaigns, overrides: $overrides, segmentPreview: $segmentPreview),
             'channel'        => $this->channel($request),
             'findings'       => $experienceHealth->findings(),
             'infra'          => $this->readiness->checks(),
-            'overrides'      => $campaigns->overridesFor('home', $at),
+            'overrides'      => $overrides,
             'campaignNames'  => $campaignNames,
             'at'             => $at,
             'experiments'    => \Illuminate\Support\Facades\Schema::hasTable('experience_experiments')
@@ -207,21 +217,62 @@ class AppBuilderController extends BaseController
         ]);
     }
 
+    /**
+     * The home page of the app as it stands at the chosen moment, for a picture of it: its own sections, what the chosen kind of shopper is not shown,
+     * and the campaigns where the serving path puts them.
+     *
+     * @param  array<int, array{slot: string, section: array<string, mixed>, campaign_id: int}>  $overrides
+     * @param  array<int, array{label: string, shown: bool, reason: ?string}>|null  $segmentPreview
+     * @return array<int, array{type: string, shown: bool, campaign: ?int}>
+     */
+    private function homePageDressedBy(CampaignResolver $campaigns, array $overrides, ?array $segmentPreview): array
+    {
+        $sections = array_map(
+            static fn (array $section, int $position): array => [
+                'type' => $section['type'], 'shown' => $segmentPreview[$position]['shown'] ?? $section['is_visible'], 'campaign' => null,
+            ],
+            $stands = $this->publishedHomeSections(),
+            array_keys($stands),
+        );
+
+        return $campaigns->splice(
+            sections: $sections,
+            overrides: $overrides,
+            make: static fn (array $section, int $campaignId): array => ['type' => (string) ($section['type'] ?? ''), 'shown' => true, 'campaign' => $campaignId],
+            typeOf: static fn (array $section): string => $section['type'],
+        );
+    }
+
+    /**
+     * The names of the visible sections of each page of a theme, in their order, for a drawing of it: of the draft that is worked on, or of what is live where there is none.
+     *
+     * @return array<string, list<string>>
+     */
+    private function sectionsOnThePagesOf(Theme $theme): array
+    {
+        $version = $this->latestDraft($theme) ?? $this->themes->versionLiveFor(ThemeVersion::CHANNEL_APP, $theme);
+        if ($version === null) {
+            return [];
+        }
+
+        return ThemeSection::query()->where(['theme_version_id' => $version->id, 'is_visible' => true])->orderBy('sort_order')->get(['page', 'type'])
+            ->groupBy('page')
+            ->map(static fn (Collection $sections): array => $sections->pluck('type')->all())
+            ->all();
+    }
+
     /** @return array<int, array<string, mixed>> the published home, as visibility sees it */
     private function publishedHomeSections(): array
     {
         try {
             $theme = $this->activeTheme();
-            $versionId = $theme === null ? null : ThemeVersion::query()
-                ->where('theme_id', $theme->id)
-                ->where('status', ThemeVersion::STATUS_PUBLISHED)
-                ->value('id');
+            $versionId = $this->themes->versionLiveFor(ThemeVersion::CHANNEL_APP, $theme)?->id;
 
             if ($versionId === null) {
                 return [];
             }
 
-            return \App\Models\ThemeSection::query()
+            return ThemeSection::query()
                 ->where('theme_version_id', $versionId)
                 ->where('page', 'home')
                 ->orderBy('sort_order')
@@ -248,10 +299,15 @@ class AppBuilderController extends BaseController
             return back();
         }
 
-        $theme = $this->activeTheme();
+        // Asked for from inside the editor, the page belongs to the theme being edited. That is often a draft beside the live one.
+        $edited = $request->filled('version_id') ? ThemeVersion::query()->with('theme')->find($request->integer('version_id')) : null;
+        if ($edited !== null && ($refusal = $this->refuseAnotherMarket($edited))) {
+            return $refusal;
+        }
+        $theme = $edited?->theme ?? $this->activeTheme();
 
         if ($theme === null) {
-            ToastMagic::error(translate('activate_a_theme_first') . '!');
+            ToastMagic::error(translate('start_the_design_of_this_storefront_first') . '!');
             return back();
         }
 
@@ -273,7 +329,9 @@ class AppBuilderController extends BaseController
 
         ToastMagic::success(translate('page_created_successfully'));
 
-        return back();
+        return $edited === null ? back() : redirect()->route('admin.theme.builder.index', [
+            'page' => $page->slug, 'version' => $edited->id, 'channel' => $this->channel($request),
+        ]);
     }
 
     public function updatePage(Request $request): RedirectResponse
@@ -285,8 +343,12 @@ class AppBuilderController extends BaseController
         $page = ExperiencePage::find($request['page_id']);
 
         if ($page === null) {
-            ToastMagic::error(translate('page_not_found') . '!');
+            ToastMagic::error(translate('page_Not_found') . '!');
             return back();
+        }
+
+        if ($refusal = $this->refuseAnotherMarket($page)) {
+            return $refusal;
         }
 
         $updated = $this->pages->update(
@@ -311,8 +373,12 @@ class AppBuilderController extends BaseController
         $page = ExperiencePage::find($request['page_id']);
 
         if ($page === null) {
-            ToastMagic::error(translate('page_not_found') . '!');
+            ToastMagic::error(translate('page_Not_found') . '!');
             return back();
+        }
+
+        if ($refusal = $this->refuseAnotherMarket($page)) {
+            return $refusal;
         }
 
         $this->pages->delete($page)
@@ -337,7 +403,7 @@ class AppBuilderController extends BaseController
 
     private function activeTheme(): ?Theme
     {
-        return Theme::query()->where('is_active', true)->first()
+        return $this->themes->activeTheme()
             ?? Theme::query()->orderByDesc('id')->first();
     }
 
@@ -353,6 +419,25 @@ class AppBuilderController extends BaseController
             // An unmigrated install has no drafts; the screens reporting that must still open.
             return null;
         }
+    }
+
+    /**
+     * Refuses a page of a theme of a market this employee does not hold (F-15, criterion 3).
+     *
+     * {@see guard()} above says whether this employee may edit an experience AT ALL; this says whether they may edit THIS one. A page is
+     * reached by the id the form posts, so without this an employee scoped to one market could rename, turn off or delete a page of
+     * another market's shop front. Creating one needs no such check: it is made in the theme the resolver answers for the storefront
+     * being composed, which is already one of theirs. Returns null when the action may proceed.
+     */
+    private function refuseAnotherMarket(ExperiencePage|ThemeVersion $page): ?RedirectResponse
+    {
+        if ($this->permissions->mayWorkOnTheThemeOf($page)) {
+            return null;
+        }
+
+        ToastMagic::error(translate('this_theme_belongs_to_another_market') . '!');
+
+        return back();
     }
 
     /** Editing pages is editing the experience, and is gated on the same permission. */

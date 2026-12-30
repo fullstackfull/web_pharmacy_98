@@ -1,50 +1,27 @@
-<div class="card-header gap-3 {{ ($topSell && count($topSell) > 0) ? '' : 'bg-section' }}">
-    <h4 class="fs-14 d-flex align-items-center text-capitalize gap-2 mb-0">
-         <img width="18" src="{{dynamicAsset(path: 'public/assets/back-end/img/top-selling.png')}}" alt="">
-        {{ translate('Top_Selling_Products') }}
-    </h4>
-    @if($topSell && count($topSell) > 0)
-    <a href="{{ route('vendor.products.list', ['type' => 'all', 'filter_sort_by' => 'best-selling']) }}"
-       class="text--primary fw-semibold fs-12">{{ translate('View_All') }}</a>
-    @endif
-</div>
-
-<div class="card-body min-h-260 max-h-460 overflow-y-auto {{ ($topSell && count($topSell) > 0) ? '' : 'bg-section' }}">
-    @if($topSell && count($topSell) > 0)
-        <div class="row g-2">
-            @foreach($topSell as $key=> $product)
-                <div class="col-xl-4 col-sm-6">
-                    <div class="p-2 bg-light rounded cursor-pointer basic-box-shadow"  onclick="location.href='{{route('vendor.products.view',[$product['id']])}}'">
-                        <div class="d-flex flex-column align-items-center justify-items-center gap-1">
-                            <img class="avatar border avatar-60 rounded flex-shrink-0"
-                                 src="{{ getStorageImages(path:$product->thumbnail_full_url, type: 'backend-product') }}"
-                                 alt="{{$product->name}} image">
-                            <div class="fs-12 title-color fw-medium line--limit-1 mt-2 hover-c1">{{ $product['name'] }}</div>
-                            <div class="fs-12 text-center">
-                                <div class="mb-1">{{ translate('Total_Sold_Price') }}</div>
-                                <div class="text-dark fw-medium overflow-wrap-anywhere">{{ webCurrencyConverter($product->totalSoldAmount ?? 0)}}</div>
-                            </div>
-                            <div class="btn btn--primary py-1 px-2">
-                                <div class="d-flex gap-3 align-items-center">
-                                    <div class="fs-12 fw-medium d-flex gap-1 align-items-center">
-                                        <div class="flex-shrink-0">{{translate('sold')}} :</div>
-                                        <div class="sold-count overflow-wrap-anywhere">{{ $product->total_qty_sold ?? 0 }}</div>
-                                    </div>
-                                    <i class="fi fi-sr-shopping-cart fs-14 flex-shrink-0"></i>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            @endforeach
-        </div>
+{{-- The best sellers stand in their niches, the tallest where most was sold. --}}
+@php
+    $sold = collect($topSell ?? [])->filter(static fn (mixed $product): bool => isset($product['id']))->values();
+    $most = max(1, (int) $sold->max('total_qty_sold'));
+@endphp
+<section class="k-pane k-bestsellers">
+    <header class="k-pane__head">
+        <h2 class="k-title">{{ translate('Top_Selling_Products') }}</h2>
+        @if ($sold->isNotEmpty())<a class="k-round k-pane__more" href="{{ route('vendor.products.list', ['type' => 'all', 'filter_sort_by' => 'best-selling']) }}" aria-label="{{ translate('View_All') }}" data-k-tip="{{ translate('View_All') }}"><x-k.icon name="arrow-out" :size="17" :directional="true" /></a>@endif
+    </header>
+    @if ($sold->isEmpty())
+        <x-k.empty scene="shelf" :title="translate('No_Product_Available')" :text="translate('what_sells_best_will_stand_here')" />
     @else
-    <div class="d-flex justify-content-center align-items-center h-100">
-        @include('layouts.vendor.partials._empty-state', [
-            'text' => 'No_Product_Available',
-            'image' => 'product',
-            'width' => 45
-        ])
-    </div>
+        <ol class="k-niches" style="--k-niches: {{ $sold->count() }}">
+            @foreach ($sold as $product)
+                <li>
+                    <a class="k-niche" href="{{ route('vendor.products.view', [$product['id']]) }}" style="--k-share: {{ round(($product->total_qty_sold ?? 0) / $most, 3) }}">
+                        <span class="k-niche__value">{{ translate('sold') }}: <span class="sold-count k-num">{{ $product->total_qty_sold ?? 0 }}</span></span>
+                        <span class="k-niche__arch"><img src="{{ getStorageImages(path: $product->thumbnail_full_url, type: 'backend-product') }}" alt="" loading="lazy"></span>
+                        <span class="k-niche__name"><bdi>{{ $product->nameForItsReader() }}</bdi></span>
+                        @if (app(\App\Services\Marketplace\OpenDoors::class)->may('finance.view'))<span class="k-niche__money k-num" data-k-tip="{{ translate('Total_Sold_Price') }}">{{ productMoney(product: $product, amount: $product->totalSoldAmount) }}</span>@endif
+                    </a>
+                </li>
+            @endforeach
+        </ol>
     @endif
-</div>
+</section>

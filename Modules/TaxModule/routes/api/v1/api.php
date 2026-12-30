@@ -14,9 +14,7 @@ use Modules\TaxModule\app\Http\Controllers\Api\V1\TaxController;
 |
 */
 
-// Localised like every other API route the apps call. Without this the `lang`
-// header the clients send is ignored here alone, and tax names come back in the
-// panel's default language while the rest of the screen is in the seller's.
+// The `lang` header the apps send is read here as on every other API route: without it tax names come back in the panel's default language.
 Route::group(['prefix' => 'v1', 'as' => 'v1.', 'middleware' => ['api_lang']], function () {
     Route::group(['prefix' => 'vat-tax', 'as' => 'vat-tax.'], function () {
         Route::get('get-taxVat-list', [TaxController::class, 'getTaxVatList']);

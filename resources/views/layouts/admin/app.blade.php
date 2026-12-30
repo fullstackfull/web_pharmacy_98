@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ session('direction') ?? "ltr" }}">
+<html lang="{{ \App\Services\Localization\LanguageOfAFolder::of(str_replace('_', '-', app()->getLocale())) }}" dir="{{ session('direction') ?? "ltr" }}"{{ \App\Services\Localization\NamesOfTheMonths::onAPage() }}>
 
 <head>
     <meta charset="utf-8">
@@ -11,7 +11,7 @@
 
     <title>@yield('title')</title>
     <link rel="shortcut icon"
-          href="{{ getStorageImages(path: getWebConfig(name: 'company_fav_icon'), type: 'backend-logo') }}">
+          href="{{ getStorageImages(path: getWebConfig(name: 'company_fav_icon'), type: 'own-icon') }}">
 
     @include("layouts.admin.partials._style-partials")
 
@@ -23,8 +23,12 @@
          surface. It styles nothing that does not opt in with a .k- class, so adding it
          cannot change an existing page. Built by `npm run prod` from resources/css/kohl. --}}
     <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/kohl/css/console.css') }}">
+    {{-- The first picture of a page is the whole page: until it stands, the page before stays on the screen. --}}
+    <link rel="expect" href="#k-page-stands" blocking="render">
+    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/aura-panels/css/panels.css') }}">
 
     @stack('css_or_js')
+    @include('layouts.partials._script-words')
 </head>
 
 {{-- Resolve the stored colour-scheme choice before first paint, so a dark-mode admin
@@ -36,18 +40,19 @@
      light, and the header toggle is the only way into dark — which then stamps all three layers
      at once: Kohl tokens, Bootstrap 5.3's own dark theme, and the v2 shell palette. --}}
 <script>(function(){try{var t=localStorage.getItem('k-theme');t=(t==='dark')?'dark':'light';var r=document.documentElement;r.setAttribute('data-k-theme',t);r.setAttribute('data-bs-theme',t);}catch(e){}})();</script>
+@include('layouts.partials._panel-words')
+<script src="{{ dynamicAsset(path: 'public/assets/aura/js/change-by-post.js') }}"></script>
+<script src="{{ dynamicAsset(path: 'public/assets/aura-panels/js/panels.js') }}"></script>
+<script src="{{ dynamicAsset(path: 'public/assets/aura-panels/js/motion.js') }}"></script>
+<script src="{{ dynamicAsset(path: 'public/assets/aura-panels/js/charts.js') }}"></script>
+<script src="{{ dynamicAsset(path: 'public/assets/aura-panels/js/forms.js') }}"></script>
+<script src="{{ dynamicAsset(path: 'public/assets/aura-panels/js/side.js') }}"></script>
 <body class="k k-console {{ config('app.mode') == 'demo' ? 'demo' : '' }} v2-active">
 <script type="text/javascript">
     localStorage.getItem('aside-mini') === 'true' ? document.body.classList.add('aside-mini') : document.body.classList.remove('aside-mini');
 </script>
 
-<div class="row">
-    <div class="col-12 position-fixed loader-container mt-10rem">
-        <div id="loading" class="d--none">
-            <div id="loader"></div>
-        </div>
-    </div>
-</div>
+<div id="loading" class="k-page-waits d--none"><x-k.waiting /></div>
 
 @include('layouts.admin.partials.v2._body')
 
@@ -59,9 +64,20 @@
         data-required="{{ translate('this_field_is_required') }}"
         data-file-size-larger="{{ translate('file_size_is_larger') }}"
         data-max-limit-crossed="{{ translate('max_limit_crossed') }}"
-        data-something-went-wrong="{{ translate('something_went_wrong!') }}"
+        data-something-went-wrong="{{ translate('something_went_wrong') }}"
+        data-server-error="{{ translate('the_server_could_not_finish_this_please_try_again') }}"
+        data-network-error="{{ translate('no_connection_check_your_internet') }}"
         data-passwords-do-not-match="{{ translate('passwords_do_not_match') }}"
         data-valid-email="{{ translate('please_enter_a_valid_email') }}"
+        data-valid-number="{{ translate('please_enter_a_valid_number') }}"
+        data-valid-url="{{ translate('please_enter_a_valid_url') }}"
+        data-min-length="{{ translate('minimum_:value_characters') }}"
+        data-max-length="{{ translate('maximum_:value_characters') }}"
+        data-min-value="{{ translate('the_smallest_value_is_:value') }}"
+        data-max-value="{{ translate('the_largest_value_is_:value') }}"
+        data-min-files="{{ translate('choose_at_least_:value_files') }}"
+        data-max-files="{{ translate('choose_at_most_:value_files') }}"
+        data-invalid-format="{{ translate('this_field_is_not_written_correctly') }}"
         data-password-validation="{{ translate('password_must_be_8+_chars_with_upper,_lower,_number_&_symbol') }}"
         data-file-type-not-allowed="{{ translate('Invalid_file_type_selected') }}"
     ></span>

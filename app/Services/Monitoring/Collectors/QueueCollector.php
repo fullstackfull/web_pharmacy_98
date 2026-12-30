@@ -2,6 +2,7 @@
 
 namespace App\Services\Monitoring\Collectors;
 
+use App\Services\Monitoring\FailedJobs;
 use App\Services\Monitoring\Metric;
 use App\Services\Monitoring\Support\Clock;
 use App\Services\Monitoring\Support\Environment;
@@ -940,7 +941,7 @@ class QueueCollector implements Collector
                     // The identifier Laravel's own failed-job store addresses a row by. Without it
                     // this table can only be read: an operator can see that an order confirmation
                     // failed and has no way to send it again except from a shell.
-                    'uuid' => (string) ($row->uuid ?? ''),
+                    'uuid' => FailedJobs::keyOf(row: $row),
                     'job' => $this->jobName((string) ($row->payload ?? '')),
                     'queue' => (string) ($row->queue ?? ''),
                     'failed_at' => (string) ($row->failed_at ?? ''),
@@ -982,9 +983,9 @@ class QueueCollector implements Collector
     /**
      * The left edge of the 24-hour window, in the timezone failed_at was written in.
      *
-     * Laravel writes failed_at with the application timezone (Asia/Dhaka here), not UTC, so the
-     * window has to be built the same way. Monitoring's own Clock is deliberately not used: it
-     * returns UTC, and against this column that would silently move the window by six hours and
+     * Laravel writes failed_at with the application timezone, not UTC, so the window has to be
+     * built the same way. Monitoring's own Clock is deliberately not used: it returns UTC, and
+     * against this column that would silently move the window by the hours between the two and
      * quietly drop or invent a day's failures.
      */
     private function failureWindow(): string

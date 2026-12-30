@@ -2,6 +2,8 @@
 
 namespace App\Services\SellerCenter;
 
+use App\Services\Localization\LanguageOfAFolder;
+use App\Services\Marketplace\OpenDoors;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Session;
 
@@ -30,7 +32,7 @@ class Shell
             return $stored;
         }
 
-        return in_array(self::language(), ['sy', 'sa', 'ar'], true) ? 'rtl' : 'ltr';
+        return LanguageOfAFolder::isWrittenFromRightToLeft(self::language()) ? 'rtl' : 'ltr';
     }
 
     public static function isRtl(): bool
@@ -46,12 +48,7 @@ class Shell
     /** The BCP-47 tag for `lang`, which is not the same thing as this install's language folder. */
     public static function locale(): string
     {
-        return match (self::language()) {
-            'sy', 'sa' => 'ar',
-            'bd' => 'bn',
-            'in' => 'hi',
-            default => self::language(),
-        };
+        return LanguageOfAFolder::of(self::language());
     }
 
     public static function density(): string
@@ -67,7 +64,7 @@ class Shell
     }
 
     /**
-     * A URL for a named route, or null while that screen has not shipped.
+     * A URL for a named route, or null while that screen has not shipped or while it is closed to the person signed in.
      *
      * The shell is built once and filled in over eight waves, so it must render correctly with
      * half its destinations missing. Returning null lets a partial omit the control entirely
@@ -75,7 +72,13 @@ class Shell
      */
     public static function route(string $name, array|int|string $parameters = []): ?string
     {
-        return Route::has($name) ? route($name, $parameters) : null;
+        return Route::has($name) && app(OpenDoors::class)->named($name) ? route($name, $parameters) : null;
+    }
+
+    /** The same for a page of the older house, which is known by its address. */
+    public static function page(string $path): ?string
+    {
+        return app(OpenDoors::class)->open(url($path)) ? url($path) : null;
     }
 
     /** The glyph for "back", which is the one arrow that must flip with the reading direction. */

@@ -1,0 +1,1632 @@
+{
+    "allow": [
+        {
+            "rule": "credential-literal",
+            "path": "app/Http/Controllers/RestAPI/v3/seller/DeliveryManController.php",
+            "line": 141,
+            "reason": "A rule of the form (the two passwords must be the same), not a password."
+        },
+        {
+            "rule": "email-address",
+            "path": "app/Models/User.php",
+            "line": 70,
+            "reason": "The invented address of the account the till sells to, a constant of the platform since before. Nobody's mailbox."
+        },
+        {
+            "rule": "email-address",
+            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
+            "line": 6714,
+            "reason": "An example address that a field of a form shows while it is empty. The reader's list quotes it so that a person reads the Arabic beside it. Nobody's mailbox."
+        },
+        {
+            "rule": "email-address",
+            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
+            "line": 7052,
+            "reason": "The word shown in an empty e-mail field, an example written long ago; the reader's list quotes it so that a person reads its Arabic."
+        },
+        {
+            "rule": "email-address",
+            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
+            "line": 7053,
+            "reason": "The word shown in an empty e-mail field, an example written long ago; the reader's list quotes it so that a person reads its Arabic."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
+            "line": 28734,
+            "reason": "The example number a text shows to somebody who left out the country code, quoted in the list of Arabic texts as it stood in the commit that brought it. It was made up, and is nobody's."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
+            "line": 30022,
+            "reason": "The example number a text shows to somebody who left out the country code, quoted in the list of Arabic texts as it stood in the commit that brought it. It was made up, and is nobody's."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "docs/gcc/ARABIC_TEXT_FOR_REVIEW.md",
+            "line": 31559,
+            "reason": "The example number a text shows to somebody who left out the country code, quoted in the list of Arabic texts as it stood in the commit that brought it. It was made up, and is nobody's."
+        },
+        {
+            "rule": "gcc-mobile-number",
+            "path": "docs/gcc/C-15-THREE-DECIMAL-MONEY.md",
+            "line": 131,
+            "reason": "The number a test sends to a courier that is played by the test, quoted in the note about that test. It was made up for it."
+        },
+        {
+            "rule": "gcc-mobile-number",
+            "path": "docs/gcc/tracker/axis-h-shipping-and-integrations.md",
+            "line": 230,
+            "reason": "The number a test sends to a courier that is played by the test, quoted in the note about that test. It was made up for it."
+        },
+        {
+            "rule": "binary-not-scanned",
+            "path": "public/assets/product_bulk_format.xlsx",
+            "reason": "The sheet a seller fills in to add many products, opened and read: the names of its columns and two made-up products, a serum and a cream. Nothing of any shop or person."
+        },
+        {
+            "rule": "binary-not-scanned",
+            "path": "public/assets/product_bulk_format_without_data.xlsx",
+            "reason": "The sheet a seller fills in to add many products, opened and read: the names of its columns and no row. Nothing of any shop or person."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 1703,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 1704,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 1705,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 1745,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 1746,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 1767,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 1768,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 1905,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 1906,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 1916,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 1917,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 1918,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3231,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3232,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3233,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3234,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3235,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3236,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3237,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3238,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3387,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3390,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3391,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3392,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3393,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3394,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3395,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3396,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3397,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3402,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3405,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3758,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 3763,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 4105,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 4112,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5017,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5024,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5065,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5069,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5070,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5072,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5076,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5077,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5836,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5841,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5866,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5870,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5871,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5872,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5873,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5875,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5876,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5877,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5878,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5879,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 5884,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6401,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6403,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6406,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6408,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6466,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6471,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6740,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6745,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6747,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6752,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6792,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6793,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6794,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6795,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6800,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6801,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6802,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6805,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6806,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6807,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6808,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6813,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6815,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6852,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6853,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6854,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6855,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6856,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6861,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6862,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6863,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6864,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6885,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6886,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6887,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6888,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6894,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 6896,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7070,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7071,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7079,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7082,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7083,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7091,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7152,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7153,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7161,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7259,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7260,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7268,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7296,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7297,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7305,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7306,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7307,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7308,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7311,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7312,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7315,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7316,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7320,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7392,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7393,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7395,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7396,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7397,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7398,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7399,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7401,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7404,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7406,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7407,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7496,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7497,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7498,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7505,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7506,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7508,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7509,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7511,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7512,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7517,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7520,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7639,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7640,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7641,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7642,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7647,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7648,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7649,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7656,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7686,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7687,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7688,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7689,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7690,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7691,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7692,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7693,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7694,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7695,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7696,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7697,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7698,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7699,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7701,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7702,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7703,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7709,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7710,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 7718,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 8110,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 8111,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 8112,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 8114,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 8115,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 8118,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 8119,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 8125,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 8126,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 8129,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 8133,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 8914,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 8915,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 8927,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 9441,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 9442,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 9454,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 10731,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 10732,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 10745,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 10747,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 10748,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 10761,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 10942,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 10943,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 10944,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 10945,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 10956,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 10958,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11397,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11398,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11399,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11429,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11430,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11578,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11579,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11583,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11584,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11585,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11612,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11617,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 11618,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 12513,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 12514,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 12536,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 12537,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 12538,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 12548,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 12571,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 12572,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 12702,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 12703,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "public/json/admin/lang/en.json",
+            "line": 12737,
+            "reason": "A label of the panel in the index its search reads: the words of a field or a page, written out of their own key. No value of any setting is in this file."
+        },
+        {
+            "rule": "binary-not-scanned",
+            "path": "resources/assets/product_bulk_format.xlsx",
+            "reason": "The sheet a seller fills in to add many products, opened and read: the names of its columns and nothing of any shop. The same file is served from public/assets."
+        },
+        {
+            "rule": "binary-not-scanned",
+            "path": "resources/assets/product_bulk_format_without_data.xlsx",
+            "reason": "The sheet a seller fills in to add many products, opened and read: the names of its columns and nothing of any shop. The same file is served from public/assets."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "resources/views/admin-views/delivery-man/partials/_sheet.blade.php",
+            "line": 75,
+            "reason": "The settings of the eye beside a password field; no password stands in the line."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "resources/views/admin-views/delivery-man/partials/_sheet.blade.php",
+            "line": 81,
+            "reason": "The settings of the eye beside a password field; no password stands in the line."
+        },
+        {
+            "rule": "email-address",
+            "path": "resources/views/admin-views/third-party/mail/_envelope.blade.php",
+            "line": 8,
+            "reason": "An invented address shown while the field is empty. Nobody's mailbox."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "resources/views/vendor-views/profile/update-view.blade.php",
+            "line": 76,
+            "reason": "The settings of the eye beside a password field; no password stands in the line."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "resources/views/vendor-views/profile/update-view.blade.php",
+            "line": 83,
+            "reason": "The settings of the eye beside a password field; no password stands in the line."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "scripts/validation/two-values.json",
+            "line": 21,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/a8-the-rest-of-the-customers-app.js",
+            "line": 129,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "tests/Browser/validation/e3-platform-phone.js",
+            "line": 150,
+            "reason": "The password that is refused on purpose, in the test world that lives on one machine: 'not the password'."
+        },
+        {
+            "rule": "gcc-mobile-number",
+            "path": "tests/Browser/validation/e5-shop.js",
+            "line": 295,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/e7-the-rest-of-the-shop.js",
+            "line": 624,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/e7-the-rest-of-the-shop.js",
+            "line": 626,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "tests/Browser/validation/f1-the-buttons-of-the-panel.js",
+            "line": 603,
+            "reason": "The password of a rider the check makes up in the test world and removes; it opens nothing anywhere else."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/f1-the-buttons-of-the-panel.js",
+            "line": 1479,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "credential-literal",
+            "path": "tests/Browser/validation/g1-the-buttons-of-the-shops-panel.js",
+            "line": 831,
+            "reason": "The password of a rider the check makes up in the test world and removes; it opens nothing anywhere else."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/h1-the-addresses-of-the-panel.js",
+            "line": 196,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/h1-the-addresses-of-the-panel.js",
+            "line": 201,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/h1-the-addresses-of-the-panel.js",
+            "line": 430,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/h2-the-addresses-of-the-shop.js",
+            "line": 67,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/h3-the-addresses-of-the-shopfront.js",
+            "line": 161,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/h3-the-addresses-of-the-shopfront.js",
+            "line": 162,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/h3-the-addresses-of-the-shopfront.js",
+            "line": 163,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/h3-the-addresses-of-the-shopfront.js",
+            "line": 168,
+            "reason": "A telephone made up for the test world, or the example a form shows; it belongs to nobody the platform knows."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/j1-admin-b.js",
+            "line": 662,
+            "reason": "An invented number (0500000… or 0550000…) typed by the walk in the test world, where no message leaves the machine."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/j1-admin-b.js",
+            "line": 709,
+            "reason": "An invented number (0500000… or 0550000…) typed by the walk in the test world, where no message leaves the machine."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/j1-admin-b.js",
+            "line": 749,
+            "reason": "An invented number (0500000… or 0550000…) typed by the walk in the test world, where no message leaves the machine."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/j1-admin-b.js",
+            "line": 1549,
+            "reason": "An invented number (0500000… or 0550000…) typed by the walk in the test world, where no message leaves the machine."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/j1-admin-b.js",
+            "line": 1551,
+            "reason": "An invented number (0500000… or 0550000…) typed by the walk in the test world, where no message leaves the machine."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/j1-admin-b.js",
+            "line": 1560,
+            "reason": "An invented number (0500000… or 0550000…) typed by the walk in the test world, where no message leaves the machine."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/j1-vendor.js",
+            "line": 383,
+            "reason": "An invented number (0500000… or 0550000…) typed by the walk in the test world, where no message leaves the machine."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/j1-vendor.js",
+            "line": 384,
+            "reason": "An invented number (0500000… or 0550000…) typed by the walk in the test world, where no message leaves the machine."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/j1-vendor.js",
+            "line": 463,
+            "reason": "An invented number (0500000… or 0550000…) typed by the walk in the test world, where no message leaves the machine."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/j1-vendor.js",
+            "line": 653,
+            "reason": "An invented number (0500000… or 0550000…) typed by the walk in the test world, where no message leaves the machine."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/j1-vendor.js",
+            "line": 672,
+            "reason": "An invented number (0500000… or 0550000…) typed by the walk in the test world, where no message leaves the machine."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/j1-vendor.js",
+            "line": 680,
+            "reason": "An invented number (0500000… or 0550000…) typed by the walk in the test world, where no message leaves the machine."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/j1-vendor.js",
+            "line": 691,
+            "reason": "An invented number (0500000… or 0550000…) typed by the walk in the test world, where no message leaves the machine."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/j1-vendor.js",
+            "line": 857,
+            "reason": "An invented number (0500000… or 0550000…) typed by the walk in the test world, where no message leaves the machine."
+        },
+        {
+            "rule": "saudi-mobile-number",
+            "path": "tests/Browser/validation/j1-website-studio.js",
+            "line": 1399,
+            "reason": "An invented number (0500000… or 0550000…) typed by the walk in the test world, where no message leaves the machine."
+        },
+        {
+            "rule": "private-key",
+            "path": "tests/Feature/SalesChannels/AdminNoonAccountTest.php",
+            "line": 42,
+            "reason": "The noon form fixture's private_key value is a PEM header and footer with nothing whatever between them: the rule matches the delimiter lines, which is what the form's validation needs to see, and there is no key material on the line to match. Allowed by the owner on 2026-11-26 after the finding was reproduced and read. Rewriting the line would not clear it, because the guard scans what the branch ADDS against origin/main, so a rewrite only turns a current-tree finding into a history one. Re-addressed from line 41 to 42 when track H+A+C added seven lines above it in the same file (merge 1b23e084): an entry is matched on rule, path AND line, so the line is the address of the finding and not part of the decision. Line 41 is deliberately NOT left allowed as well -- it no longer holds a PEM literal, and a stale entry would allow a real secret that landed there later."
+        }
+    ]
+}

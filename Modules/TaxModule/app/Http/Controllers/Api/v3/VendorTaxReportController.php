@@ -2,15 +2,20 @@
 
 namespace Modules\TaxModule\app\Http\Controllers\Api\v3;
 
+use App\Enums\PagedList;
 use App\Contracts\Repositories\ShopRepositoryInterface;
 use App\Models\Order;
 use App\Models\OrderTransaction;
 use App\Models\Shop;
+use App\Services\Marketplace\SellerMarketScope;
+use App\Services\Marketplace\SellerMarketTotals;
+use App\Utils\RequestText;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Facades\Excel;
 use Modules\TaxModule\app\Http\Controllers\Vendor\Reports\VendorTaxExport;
@@ -18,9 +23,11 @@ use Modules\TaxModule\app\Models\SystemTaxSetup;
 use Modules\TaxModule\app\Models\Tax;
 use Modules\TaxModule\app\Models\TaxAdditionalSetup;
 use Modules\TaxModule\app\Services\SystemTaxSetupService;
+use Modules\TaxModule\app\Services\TaxReportMoney;
 use Modules\TaxModule\app\Services\TaxService;
 use Modules\TaxModule\app\Traits\AdminTaxReportManagement;
 use Modules\TaxModule\app\Traits\VatTaxConfiguration;
+use Modules\TaxModule\app\Models\OrderTax;
 
 class VendorTaxReportController extends Controller
 {
@@ -33,23 +40,17 @@ class VendorTaxReportController extends Controller
         private readonly TaxService              $taxService,
         private readonly SystemTaxSetupService   $systemTaxSetupService,
         private readonly TaxAdditionalSetup      $taxAdditionalSetup,
-        private readonly ShopRepositoryInterface $shopRepo
+        private readonly ShopRepositoryInterface $shopRepo,
+        private readonly SellerMarketScope       $sellerMarkets,
+        private readonly TaxReportMoney          $reportMoney
     )
     {
-        DB::statement("SET sql_mode=(SELECT REPLACE(@@sql_mode,'ONLY_FULL_GROUP_BY',''));");
     }
 
 
     public static function apiTaxReportDateRange($request): string
     {
-        if (isset($request['start_date']) && !is_null($request['start_date']) && isset($request['end_date']) && !is_null($request['end_date'])) {
-            $startFormatted = \Carbon\Carbon::parse($request['start_date'])->format('m/d/Y');
-            $endFormatted = \Carbon\Carbon::parse($request['end_date'])->format('m/d/Y');
-            $dateRange = $startFormatted . ' - ' . $endFormatted;
-        } else {
-            $dateRange = now()->subDays(6)->format('m/d/Y') . ' - ' . now()->format('m/d/Y');
-        }
-        return $dateRange;
+        return self::getTaxReportDateRange(dates: RequestText::of($request['start_date']) . ' - ' . RequestText::of($request['end_date']));
     }
 
     public function vendorWiseTaxes(Request $request)
@@ -63,14 +64,19 @@ class VendorTaxReportController extends Controller
         $endDate = $endDate->endOfDay();
 
         $shop = $this->shopRepo->getFirstWhere(params: ['author_type' => 'vendor', 'seller_id' => $vendor['id']]);
-        $orderTransactions = OrderTransaction::with(['seller', 'shop.seller', 'orderTaxes.tax', 'order'])
-            ->where(['status' => 'disburse'])
+        // The markets this token holds, not the shop alone (K-09.2). `shop_id` says WHOSE orders these are and nothing about WHERE they
+        // were sold, so a token granted Saudi Arabia was answered the tax of the shop's Emirati orders too -- a figure the orders list
+        // refuses with 404 and the refund family refuses with 404, reported here as the shop's own. An `order_transactions` row carries no
+        // market of its own, so the bound is the ORDER's, through the helper the order list already uses. A request that is not narrowed
+        // -- every request while the market switch is off -- gets the query it always got, because `narrowByOrder()` returns the builder
+        // untouched when there is no grant.
+        $orderTransactions = $this->sellerMarkets->narrowByOrder(OrderTransaction::with(['seller', 'shop.seller', 'orderTaxes.tax', 'order'])
+            ->where(['status' => 'disburse']))
             ->whereHas('order', function ($query) {
                 return $query->where(['order_status' => 'delivered', 'order_type' => 'default_type']);
             })
-            ->when(isset($shop['id']), function ($query) use ($request, $shop) {
-                return $query->where('shop_id', $shop['id']);
-            })
+            // A seller who has no shop has sold nothing, and is shown nothing.
+            ->when(isset($shop['id']), fn ($query) => $query->where('shop_id', $shop['id']), fn ($query) => $query->whereRaw('1 = 0'))
             ->when(isset($request['search']) & !empty($request['search']), function ($query) use ($request) {
                 return $query->whereHas('shop', function ($query) use ($request) {
                     return $query->where('name', 'like', "%{$request['search']}%");
@@ -82,6 +88,11 @@ class VendorTaxReportController extends Controller
             ->orderBy('created_at', 'desc')
             ->get();
 
+        $totalOrders = count($orderTransactions);
+        $totalOrderAmount = $this->reportMoney->totalOf(transactions: $orderTransactions, column: 'order_amount');
+        $totalTax = $this->reportMoney->totalOf(transactions: $orderTransactions, column: 'tax');
+        $currenciesDiffer = count($totalTax) > 1;
+
         $typeWiseTaxesList = [];
         foreach ($orderTransactions->pluck('orderTaxes')->flatten()->groupBy('tax_on')->sortKeys() as $type => $orderTaxItem) {
             $typeName = $type == 'basic' ? 'Order Tax' : ucwords(str_replace('_', ' ', $type));
@@ -89,19 +100,17 @@ class VendorTaxReportController extends Controller
             $taxItemArr = [
                 'name' => $typeName
             ];
-            foreach($orderTaxItem->groupBy('tax_name') as $taxItemKey => $orderTax) {
+            foreach ($orderTaxItem->groupBy(fn (OrderTax $tax): string => $tax->tax_name . '|' . (float) $tax->tax_rate) as $orderTax) {
+                $totalAmount = $this->reportMoney->totalOfTaxes(orderTaxes: $orderTax, transactions: $orderTransactions);
                 $taxItemArr['data'][] = [
-                    'name' => ucwords($taxItemKey),
+                    'name' => ucwords($orderTax->first()->tax_name),
                     'tax_rate' => $orderTax->first()->tax_rate,
-                    'total_amount' => $orderTax->sum('tax_amount'),
+                    'total_amount' => $this->oneNumberOf(figures: $totalAmount, currenciesDiffer: $currenciesDiffer),
+                    ...$this->totalAmountKeptApart(totalAmount: $totalAmount),
                 ];
             }
             $typeWiseTaxesList[] = $taxItemArr;
         }
-
-        $totalOrders = count($orderTransactions);
-        $totalOrderAmount = $orderTransactions->sum('order_amount');
-        $totalTax = $orderTransactions->sum('tax');
 
         $orderTransactions = $orderTransactions->map(function ($orderTransaction) {
             $orderTaxItemData = [];
@@ -117,16 +126,18 @@ class VendorTaxReportController extends Controller
                 }
                 $orderTaxItemData[] = $taxItemData;
             }
+            $currencyCode = $this->reportMoney->currencyNamedBy(transaction: $orderTransaction);
             $data = [
-                'total_vat_amount' => $orderTransaction?->sum('tax') ?? 0,
-                'all_vat_groups' => $orderTaxItemData
+                'total_vat_amount' => $this->totalVatAmountOf(orderTransaction: $orderTransaction),
+                'all_vat_groups' => $orderTaxItemData,
+                ...($currencyCode === null ? [] : ['currency_code' => $currencyCode]),
             ];
             $orderTransaction['vat_amount_formats'] = $data;
             return $orderTransaction;
         });
 
         $page = $request['offset'] ?? 1;
-        $perPage = $request['limit'] ?? 10;
+        $perPage = PagedList::sizeOrTheShopsDefault(asked: $request['limit'] ?? 10);
         $orderTransactionsList = new LengthAwarePaginator(
             $orderTransactions->forPage($page, $perPage)->values(),
             $orderTransactions->count(),
@@ -139,15 +150,74 @@ class VendorTaxReportController extends Controller
         );
 
         return response()->json([
-            'total_tax' => $totalTax,
+            'total_tax' => $this->oneNumberOf(figures: $totalTax, currenciesDiffer: $currenciesDiffer),
             'total_orders' => $totalOrders,
-            'total_order_amount' => $totalOrderAmount,
+            'total_order_amount' => $this->oneNumberOf(figures: $totalOrderAmount, currenciesDiffer: $currenciesDiffer),
             'total_size' => $orderTransactionsList->total(),
             'limit' => $request['limit'],
             'offset' => $request['offset'],
             'type_wise_taxes_list' => $typeWiseTaxesList,
             'order_transactions' => $orderTransactionsList->values(),
+            ...$this->totalsKeptApart(orderTransactions: $orderTransactions, totalOrderAmount: $totalOrderAmount, totalTax: $totalTax),
         ]);
+    }
+
+    /**
+     * The number of a key the released app reads, which has room for one number and no word for its currency: the whole of it while every order of
+     * the window is in one money, and the platform's own money alone while they are not. A sum of riyals and dinars is money in neither, and
+     * null is not an answer here: that app formats `total_amount` without asking whether there is one.
+     */
+    private function oneNumberOf(array $figures, bool $currenciesDiffer): float|int
+    {
+        return $currenciesDiffer ? $this->reportMoney->platformsOwnPartOf(figures: $figures) : $figures[0]['amount'] ?? 0;
+    }
+
+    /**
+     * The totals of the window beside the keys above, a row for each currency its orders were sold in, while totals are kept apart.
+     *
+     * An amount here is in the money its row names, cut as the panels print it: the app prints a figure that comes with its currency as it is
+     * handed over and converts none, where the keys above stay in the unit the platform stores.
+     */
+    private function totalsKeptApart(Collection $orderTransactions, array $totalOrderAmount, array $totalTax): array
+    {
+        if (!$this->reportMoney->aFigurePerCurrency()) {
+            return [];
+        }
+
+        return [
+            'totals_by_currency' => array_map(static fn (array $orders, array $orderAmount, array $tax): array => [
+                'currency_code' => orderCurrencyCode(order: $orders),
+                'total_orders' => $orders['amount'],
+                'total_order_amount' => orderAmount(order: $orderAmount, amount: $orderAmount['amount']),
+                'total_tax' => orderAmount(order: $tax, amount: $tax['amount']),
+            ], $this->reportMoney->totalOf(transactions: $orderTransactions, column: static fn (): int => 1), $totalOrderAmount, $totalTax),
+            'totals_refused_because' => count($totalTax) > 1 ? SellerMarketTotals::CURRENCIES_DIFFER : null,
+        ];
+    }
+
+    /** The same for one tax of the list: what it came to in each currency, beside the one number the released app reads. */
+    private function totalAmountKeptApart(array $totalAmount): array
+    {
+        if (!$this->reportMoney->aFigurePerCurrency()) {
+            return [];
+        }
+
+        return ['total_amount_by_currency' => array_map(static fn (array $figure): array => [
+            'currency_code' => orderCurrencyCode(order: $figure),
+            'total_amount' => orderAmount(order: $figure, amount: $figure['amount']),
+        ], $totalAmount)];
+    }
+
+    /**
+     * What the tax of one order comes to, as text, which is what the released app reads this key into.
+     *
+     * The tax rows of the order itself, or its own total where it filed none, in the unit the rest of its row is in.
+     */
+    private function totalVatAmountOf(OrderTransaction $orderTransaction): string
+    {
+        return (string) ($orderTransaction->orderTaxes->isEmpty()
+            ? (float) $orderTransaction->order?->total_tax_amount
+            : $orderTransaction->orderTaxes->sum('tax_amount'));
     }
 
     public function vendorTax(Request $request)
@@ -181,8 +251,8 @@ class VendorTaxReportController extends Controller
             ->latest('updated_at')->get();
 
         $totalOrders = count($orderTransactions);
-        $totalOrderAmount = $orderTransactions->sum('order_amount');
-        $totalTax = $orderTransactions->sum('tax');
+        $totalOrderAmount = $this->reportMoney->totalOf(transactions: $orderTransactions, column: 'order_amount');
+        $totalTax = $this->reportMoney->totalOf(transactions: $orderTransactions, column: 'tax');
 
         $page = request('page', 1);
         $perPage = 10;
@@ -206,12 +276,14 @@ class VendorTaxReportController extends Controller
             'totalOrderAmount' => $totalOrderAmount,
             'orderTransactions' => $orderTransactions,
             'search' => $request->search ?? null,
+            'taxLines' => $this->reportMoney->taxLinesOf(transactions: $orderTransactions),
+            'reportMoney' => $this->reportMoney,
         ]);
     }
 
     public function vendorTaxExport(Request $request)
     {
-        $dateRange = $request->dates ?? now()->subDays(6)->format('m/d/Y') . ' - ' . now()->format('m/d/Y');
+        $dateRange = $this->getTaxReportDateRange(dates: $request->dates);
         list($startDate, $endDate) = explode(' - ', $dateRange);
         $startDate = Carbon::createFromFormat('m/d/Y', trim($startDate));
         $endDate = Carbon::createFromFormat('m/d/Y', trim($endDate));

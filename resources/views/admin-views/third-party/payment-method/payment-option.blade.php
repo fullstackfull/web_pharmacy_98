@@ -7,10 +7,9 @@
     @php($direction = Session::get('direction') === 'rtl' ? 'right' : 'left')
     <div class="content container-fluid">
         <div class="mb-4 pb-2">
-            <h2 class="h1 mb-0 text-capitalize d-flex align-items-center gap-2">
-                <img src="{{ dynamicAsset(path: 'public/assets/back-end/img/business-setup.png') }}" alt="">
+            <h1 class="h1 mb-0 text-capitalize d-flex align-items-center gap-2">
                 {{ translate('business_Setup') }}
-            </h2>
+            </h1>
         </div>
 
         @include('admin-views.third-party._third-party-payment-method-menu')
@@ -42,10 +41,8 @@
                                                 id="cash-on-delivery"
                                                 {{ $cashOnDelivery['status'] == 1 ? 'checked' : '' }}
                                                 data-modal-type="input-change"
-                                                data-on-image="{{ dynamicAsset(path: 'public/assets/new/back-end/img/modal/cod-on.png') }}"
-                                                data-off-image="{{ dynamicAsset(path: 'public/assets/new/back-end/img/modal/warning.png') }}"
-                                                data-on-title="{{ translate('want_to_Turn_ON_the_Cash_On_Delivery_option') }}"
-                                                data-off-title="{{ translate('want_to_Turn_OFF_the_Cash_On_Delivery_option') }}"
+                                                data-on-title="{{ asked(translate('want_to_Turn_ON_the_Cash_On_Delivery_option')) }}"
+                                                data-off-title="{{ asked(translate('want_to_Turn_OFF_the_Cash_On_Delivery_option')) }}"
                                                 data-on-message="<p>{{ translate('if_enabled_customers_can_select_Cash_on_Delivery_as_a_payment_method_during_checkout') }}</p>"
                                                 data-off-message="<p>{{ translate('if_disabled_the_Cash_on_Delivery_payment_method_will_be_hidden_from_the_checkout_page') }}</p>"
                                                 data-on-button-text="{{ translate('turn_on') }}"
@@ -77,10 +74,8 @@
                                                 id="digital-payment"
                                                 {{ $digitalPayment['status'] == 1 ? 'checked' : '' }}
                                                 data-modal-type="input-change"
-                                                data-on-image="{{ dynamicAsset(path: 'public/assets/new/back-end/img/modal/digital-payment-on.png') }}"
-                                                data-off-image="{{ dynamicAsset(path: 'public/assets/new/back-end/img/modal/digital-payment-off.png') }}"
-                                                data-on-title="{{ translate('want_to_Turn_ON_the_Digital_Payment_option') }}"
-                                                data-off-title="{{ translate('want_to_Turn_OFF_the_Digital_Payment_option') }}"
+                                                data-on-title="{{ asked(translate('want_to_Turn_ON_the_Digital_Payment_option')) }}"
+                                                data-off-title="{{ asked(translate('want_to_Turn_OFF_the_Digital_Payment_option')) }}"
                                                 data-on-message="<p>{{ translate('if_enabled_customers_can_select_Digital_Payment_during_checkout') }}</p>"
                                                 data-off-message="<p>{{ translate('if_disabled_Digital_Payment_options_will_be_hidden_from_the_checkout_page') }}</p>"
                                                 data-on-button-text="{{ translate('turn_on') }}"
@@ -114,10 +109,8 @@
                                                 id="offline-payment"
                                                 {{ $offlinePayment['status'] == 1 ? 'checked' : '' }}
                                                 data-modal-type="input-change"
-                                                data-on-image="{{ dynamicAsset(path: 'public/assets/new/back-end/img/modal/digital-payment-on.png') }}"
-                                                data-off-image="{{ dynamicAsset(path: 'public/assets/new/back-end/img/modal/digital-payment-off.png') }}"
-                                                data-on-title="{{ translate('want_to_Turn_ON_the_Offline_Payment_option') }}"
-                                                data-off-title="{{ translate('want_to_Turn_OFF_the_Offline_Payment_option') }}"
+                                                data-on-title="{{ asked(translate('want_to_Turn_ON_the_Offline_Payment_option')) }}"
+                                                data-off-title="{{ asked(translate('want_to_Turn_OFF_the_Offline_Payment_option')) }}"
                                                 data-on-message="<p>{{ translate('if_enabled_customers_can_pay_through_external_payment_methods') }}</p>"
                                                 data-off-message="<p>{{ translate('if_disabled_customers_have_to_use_the_system_added_payment_gateways') }}</p>"
                                                 data-on-button-text="{{ translate('turn_on') }}"
@@ -146,7 +139,7 @@
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content shadow-lg">
                 <div class="modal-header border-0 pb-0 d-flex justify-content-end">
-                    <button type="button" class="btn-close btn-close-danger" data-bs-dismiss="modal" aria-label="Close"><i
+                    <button type="button" class="btn-close btn-close-danger" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}"><i
                             class="tio-clear"></i></button>
                 </div>
                 <div class="modal-body px-4 px-sm-5 pt-0">
@@ -165,7 +158,7 @@
                     </div>
                     <div class="d-flex justify-content-center gap-2 mb-3">
                         <button type="button" class="btn btn--primary min-w-120 font-weight-bold" data-bs-dismiss="modal">
-                            {{ translate('okay') }}, {{ translate('got_it') }}
+                            {{ translate('Okay') }}, {{ translate('got_it') }}
                         </button>
                     </div>
                 </div>
@@ -178,7 +171,7 @@
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content shadow-lg">
                 <div class="modal-header border-0 pb-0 d-flex justify-content-end">
-                    <button type="button" class="btn-close btn-close-danger" data-bs-dismiss="modal" aria-label="Close"><i
+                    <button type="button" class="btn-close btn-close-danger" data-bs-dismiss="modal" aria-label="{{ translate('Close') }}"><i
                             class="tio-clear"></i></button>
                 </div>
                 <div class="modal-body px-4 px-sm-5 pt-0">

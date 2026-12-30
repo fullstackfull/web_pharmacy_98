@@ -6,6 +6,8 @@ use App\Services\Theme\ContentSource;
 use App\Services\Theme\ThemeSourceMap;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Route;
+use Tests\Concerns\CreatesCatalogueSchema;
+use Tests\Support\BuildsTheSettingsTable;
 use Tests\TestCase;
 
 /**
@@ -22,6 +24,15 @@ use Tests\TestCase;
  */
 class AdminPanelWiringTest extends TestCase
 {
+    use BuildsTheSettingsTable;
+    use CreatesCatalogueSchema;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->buildTheSettingsTable();
+    }
+
     /** The blade surfaces this branch owns end to end, sidebar included. */
     private const SURFACES = [
         'views/layouts/admin/partials/v2/_side-bar.blade.php',
@@ -107,6 +118,7 @@ class AdminPanelWiringTest extends TestCase
 
     public function test_every_endpoint_the_theme_can_hint_an_app_at_exists(): void
     {
+        $this->createCatalogueSchema();
         $map = app(ThemeSourceMap::class);
         $hints = [];
 
@@ -150,6 +162,7 @@ class AdminPanelWiringTest extends TestCase
         // customer nor a named guest. A hint is a promise the client can call it AS GIVEN — one
         // that omits the guest credential left every product rail in the app empty, with nothing
         // but 401 lines in a device log to say why.
+        $this->createCatalogueSchema();
         $map = app(ThemeSourceMap::class);
         $router = app('router');
         $naked = [];

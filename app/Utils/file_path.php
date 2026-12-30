@@ -2,6 +2,8 @@
 
 use App\Enums\GlobalConstant;
 use App\Rules\DisallowedExtension;
+use App\Services\Media\MediaSpecification;
+use App\Services\Media\MediaSpecifications;
 use App\Utils\FileManagerLogic;
 use Illuminate\Support\Str;
 
@@ -46,6 +48,11 @@ if (!function_exists('getStorageImages')) {
             'shop' => 'public/assets/front-end/img/placeholder/shop.png',
             'shop-banner' => 'public/assets/front-end/img/placeholder/seller-banner.png',
             'business-page' => 'public/assets/front-end/img/placeholder/business-page.png',
+            // The marks of the shop itself: while the panel holds none, the ones its look is drawn with, never an empty picture.
+            'own-icon' => 'aura/brand/favicon-32.png',
+            'own-app-icon' => 'aura/brand/app-icon.png',
+            'own-logo' => 'aura/brand/aura-logo-on-light.svg',
+            'own-logo-on-dark' => 'aura/brand/aura-logo-on-dark.svg',
         ];
         if (isset($placeholderMap[$type])) {
             $placeholderPath = str_starts_with($placeholderMap[$type], 'public/')
@@ -459,4 +466,10 @@ if (!function_exists('getDisallowedExtensionsListArray')) {
     }
 }
 
-
+if (!function_exists('pictureGuide')) {
+    /** What fits the field of a purpose of config/media-specifications.php. */
+    function pictureGuide(string $purpose): MediaSpecification
+    {
+        return app(MediaSpecifications::class)->for(purpose: $purpose);
+    }
+}

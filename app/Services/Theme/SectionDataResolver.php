@@ -3,10 +3,21 @@
 namespace App\Services\Theme;
 
 use App\Models\Banner;
+use App\Services\BannerPlacementService;
 use App\Services\BannerService;
+use App\Services\Checkout\BundleOffers;
+use App\Services\Checkout\WholeCoins;
 use App\Models\Brand;
 use App\Models\Category;
+use App\Models\Order;
 use App\Models\Product;
+use App\Models\Review;
+use App\Models\SocialMedia;
+use App\Services\Storefront\OrderStorefront;
+use App\Services\Storefront\StorefrontCatalog;
+use App\Services\Storefront\StorefrontPathPrefix;
+use App\Services\Storefront\StorefrontResolver;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
@@ -23,8 +34,14 @@ use Illuminate\Support\Collection;
  */
 class SectionDataResolver
 {
+    /** The sections whose products a promotion of the shop names. */
+    public const PROMOTIONS = ['flash_deal', 'featured_deal', 'clearance_sale'];
+
     /** How many products a bundle draws — shared with the app's hint so both show one set. */
     public const BUNDLE_LIMIT = 12;
+
+    /** Settings of a card that travel with it only where its merchant chose them, so that every other card is sent as it always was. */
+    private const ONLY_WHERE_ASKED_FOR = ['first_on_phone', 'second_link', 'second_button_text'];
 
     /**
      * One brand with its products — the brand half of category_showcase.
@@ -36,7 +53,7 @@ class SectionDataResolver
     {
         $brandId = (int) ($settings['brand_id'] ?? 0);
 
-        if ($brandId < 1) {
+        if ($brandId < 1 || !$this->showsBrands()) {
             return null;
         }
 
@@ -81,9 +98,29 @@ class SectionDataResolver
                 ->groupBy('dimension_key')
                 ->selectRaw('dimension_key AS term, SUM(events) AS searches')
                 ->orderByDesc('searches')
+                ->orderBy('term')
                 ->limit($limit)
                 ->get());
         });
+    }
+
+    /**
+     * The terms of a section that shows searches: the phrases its merchant wrote, what customers searched for, or the first and then the second. A phrase that was
+     * written carries no number of searches, for nobody counted it.
+     *
+     * @param  array<int, array{settings: array<string, mixed>}>  $blocks
+     * @return Collection<int, object{term: string, searches: ?int, link: ?string}>
+     */
+    public function searchTerms(array $settings, array $blocks): Collection
+    {
+        $from = $settings['terms_from'] ?? 'customers';
+        $limit = $this->bounded((int) ($settings['limit'] ?? 10), 24);
+        $written = $from === 'customers' ? collect() : collect($this->blocksWithContent($blocks, required: ['text']))
+            ->map(static fn (array $block): object => (object) ['term' => trim($block['settings']['text']), 'searches' => null, 'link' => ($block['settings']['link'] ?? '') ?: null]);
+        $searched = $from === 'written' ? collect() : $this->trendingSearches(days: (int) ($settings['days'] ?? 30), limit: $limit)
+            ->map(static fn (object $term): object => (object) ['term' => $term->term, 'searches' => (int) $term->searches, 'link' => null]);
+
+        return $written->concat($searched)->unique(static fn (object $term): string => mb_strtolower($term->term))->take($limit)->values();
     }
 
     /**
@@ -168,6 +205,8 @@ class SectionDataResolver
      */
     public function productsFrom(ContentSource $source): Collection
     {
+        $source = app(TrendingProducts::class)->namedIn(source: $source);
+
         // Bounded once, where the source is read. Clamping again here is how the web and the app
         // ended up with two different ceilings for the same rail.
         $limit = $source->limit;
@@ -189,12 +228,12 @@ class SectionDataResolver
         return $this->safely(function () use ($limit, $source) {
             // The card shows the brand under the image; loading it here keeps a rail of ten
             // products at one query instead of eleven.
-            $query = Product::active()->with('brand:id,name,slug');
+            $query = Product::active()->with(self::whatACardTells());
 
             $query = match ($source->kind) {
-                'best_selling' => $query->withCount('orderDetails')->orderByDesc('order_details_count'),
+                'best_selling' => $query->withCount('orderDetails')->orderByDesc('order_details_count')->orderBy('id'),
                 'new_arrival'  => $query->latest('id'),
-                'top_rated'    => $query->withAvg('reviews', 'rating')->orderByDesc('reviews_avg_rating'),
+                'top_rated'    => $query->withAvg('reviews', 'rating')->orderByDesc('reviews_avg_rating')->orderBy('id'),
                 'category'     => $this->scopedToCategory($query, (int) $source->id)->latest('id'),
                 'brand'        => $query->where('brand_id', (int) $source->id)->latest('id'),
                 default        => $query->where('featured', 1)->latest('id'),
@@ -202,6 +241,23 @@ class SectionDataResolver
 
             return $query->take($limit)->get();
         });
+    }
+
+    /** What the card of a product is asked for. A price of the clearance sale is read only while the sale runs, as the basket reads it, and with one question for the whole shelf. */
+    public static function whatACardTells(): array
+    {
+        return ['brand:id,name,slug', 'clearanceSale' => fn ($sale) => $sale->active()];
+    }
+
+    /** The products of a promotion of the shop: a flash deal by its id, the running featured deal, or what is on clearance. */
+    public function productsOfPromotion(string $promotion, int $dealId, int $limit): Collection
+    {
+        return match ($promotion) {
+            'flash_deal' => $this->flashDealProducts(dealId: $dealId, limit: $limit),
+            'featured_deal' => $this->featuredDealProducts(limit: $limit),
+            'clearance_sale' => $this->clearanceProducts(limit: $limit),
+            default => collect(),
+        };
     }
 
     /**
@@ -220,6 +276,17 @@ class SectionDataResolver
             ->all();
     }
 
+    /** The same ids for the cards of a plain list, asked for once in a visit to a page. */
+    public static function wishlistOfThisVisit(): array
+    {
+        $visit = request()->attributes;
+        if (!$visit->has('wishlisted_product_ids')) {
+            $visit->set('wishlisted_product_ids', app(self::class)->wishlistedProductIds());
+        }
+
+        return $visit->get('wishlisted_product_ids');
+    }
+
     /** Exactly these products, in the order the merchant picked them. */
     public function pickedProducts(string|array|null $picked, int $limit): Collection
     {
@@ -229,7 +296,7 @@ class SectionDataResolver
         }
 
         return $this->safely(fn () => Product::active()
-            ->with('brand:id,name,slug')
+            ->with(self::whatACardTells())
             ->whereIn('id', array_slice($ids, 0, $this->bounded($limit, 24)))
             ->get()
             ->sortBy(fn ($product) => array_search($product->id, $ids, true))
@@ -285,8 +352,8 @@ class SectionDataResolver
             $shops = \App\Models\Shop::query()
                 ->where(fn ($query) => $query
                     ->where('author_type', 'admin')
-                    ->orWhereHas('seller', fn ($seller) => $seller->where('status', 'approved')))
-                ->when($ids !== [], fn ($query) => $query->whereIn('id', $ids))
+                    ->orWhereHas('seller', fn ($seller) => $seller->where('status', 'approved')->sellsInCurrentStorefront()))
+                ->when($ids !== [], fn ($query) => $query->whereIn('id', $ids), fn ($query) => $query->orderByDesc($this->averageRatingOfAShop())->orderBy('id'))
                 ->with(['seller' => fn ($query) => $query->withCount('orders')
                     ->with(['product.reviews' => fn ($reviews) => $reviews->active()])])
                 ->take($ids !== [] ? count($ids) : $this->bounded($limit, 24))
@@ -297,6 +364,14 @@ class SectionDataResolver
                 ? $shops->sortBy(fn ($shop) => array_search($shop->id, $ids, true))->values()
                 : $shops->sortByDesc('average_rating')->values();
         });
+    }
+
+    /** What the reviews of a shop's own products give it, for a query over shops: the best are found before the section's few places are given away. */
+    private function averageRatingOfAShop(): Builder
+    {
+        return Review::active()->selectRaw('avg(rating)')->whereHas('product', fn ($product) => $product->where(fn ($own) => $own
+            ->where(fn ($inHouse) => $inHouse->where('added_by', 'admin')->where('shops.author_type', 'admin'))
+            ->orWhere(fn ($sold) => $sold->where('added_by', 'seller')->where('shops.author_type', '!=', 'admin')->whereColumn('user_id', 'shops.seller_id'))));
     }
 
     /**
@@ -327,7 +402,7 @@ class SectionDataResolver
     public function shopProducts($shop, int $limit): Collection
     {
         return $this->safely(fn () => Product::active()
-            ->with('brand:id,name,slug')
+            ->with(self::whatACardTells())
             ->where('added_by', $shop->author_type === 'admin' ? 'admin' : 'seller')
             ->when($shop->author_type !== 'admin', fn ($query) => $query->where('user_id', $shop->seller_id))
             ->latest('id')
@@ -341,7 +416,7 @@ class SectionDataResolver
         $shop->products_count = $this->shopProducts($shop, 24)->count();
 
         if ($shop->author_type === 'admin' || !$shop->seller) {
-            $reviews = \App\Models\Review::active()
+            $reviews = Review::active()
                 ->whereIn('product_id', Product::active()->where('added_by', 'admin')->pluck('id'));
             $shop->average_rating = $reviews->avg('rating') ?? 0;
             $shop->review_count = $reviews->count();
@@ -353,12 +428,52 @@ class SectionDataResolver
         return \App\Services\ShopService::calculateReviews($shop);
     }
 
+    /** The switch of the product settings: a shop that turned its brands off shows them in no section either, as its menu and its footer already leave them out. */
+    private function showsBrands(): bool
+    {
+        return (string) getWebConfig(name: 'product_brand') !== '0';
+    }
+
+    public function brand(int $id): ?Brand
+    {
+        return $id > 0 && $this->showsBrands() ? $this->safely(fn () => Brand::where('status', 1)->whereKey($id)->get(['id', 'name', 'slug', 'image', 'image_storage_type']))->first() : null;
+    }
+
+    /** The shop's own accounts, as its settings list them. */
+    public function socialAccounts(): Collection
+    {
+        return $this->safely(fn () => SocialMedia::where('active_status', 1)->get(['name', 'link', 'icon'])->filter(fn (SocialMedia $account): bool => filled($account->link))->values());
+    }
+
     public function brands(int $limit): Collection
     {
-        return $this->safely(fn () => Brand::where('status', 1)
-            ->orderBy('name')
-            ->take($this->bounded($limit, 24))
-            ->get(['id', 'name', 'slug', 'image']));
+        return $this->showsBrands()
+            ? $this->safely(fn () => Brand::where('status', 1)->orderBy('name')->take($this->bounded($limit, 24))->get(['id', 'name', 'slug', 'image']))
+            : collect();
+    }
+
+    /**
+     * The brands of the shop under their first letter. The Arabic article and the forms of alef do not decide where a name stands, and a name that begins with a
+     * number or a sign stands under "#".
+     *
+     * @return Collection<string, Collection<int, Brand>>
+     */
+    public function brandsByLetter(int $limit): Collection
+    {
+        if (!$this->showsBrands()) {
+            return collect();
+        }
+
+        $written = static fn (string $name): string => mb_strtoupper(strtr(preg_replace('/^ال(?=\p{Arabic}{2})/u', '', trim($name)) ?? '', ['أ' => 'ا', 'إ' => 'ا', 'آ' => 'ا']));
+
+        return $this->safely(fn () => Brand::where('status', 1)->orderBy('name')->take($this->bounded($limit, 400))->get(['id', 'name', 'slug', 'image']))
+            ->sortBy(fn (Brand $brand): string => $written($brand->name), SORT_STRING)
+            ->groupBy(static function (Brand $brand) use ($written): string {
+                $letter = mb_substr($written($brand->name), 0, 1);
+
+                return preg_match('/\p{L}/u', $letter) === 1 ? $letter : '#';
+            })
+            ->sortKeysUsing(static fn (int|string $one, int|string $other): int => [$one === '#', (string) $one] <=> [$other === '#', (string) $other]);
     }
 
     /**
@@ -368,11 +483,12 @@ class SectionDataResolver
      * so what the merchant sees listed there is what the theme shows. When nothing matches the
      * active theme (banners added before a theme switch) the theme filter is dropped rather than
      * rendering an empty section, since an orphaned banner is still a banner the merchant created.
+     * A banner that points at a product the storefront of the request may not sell is not offered to it.
      */
     public function dashboardBanners(string $bannerType, int $limit): array
     {
         $rows = $this->safely(function () use ($bannerType, $limit) {
-            $base = fn () => Banner::with(['storage'])
+            $ofTheType = fn () => Banner::query()
                 ->where('published', 1)
                 ->where('banner_type', $bannerType)
                 // Placement types find their page through their resource; one pointing
@@ -382,17 +498,33 @@ class SectionDataResolver
                     fn ($query, $resourceType) => $query->where('resource_type', $resourceType),
                 );
 
-            // Same ordering as BannerPlacementService — priority first, then creation
-            // order — so a section shows the banners in the arrangement the merchant
-            // sees in their built-in slot.
-            $ordered = fn ($query) => $query->orderBy('priority')->orderBy('id');
+            // The storefront narrows the read itself, so the limit counts the banners it may show and
+            // a read that cannot be answered takes the section with it rather than letting another
+            // country's banner through. Same ordering as BannerPlacementService — priority first, then
+            // creation order — so a section shows the banners in the arrangement the merchant sees in
+            // their built-in slot.
+            $placement = app(BannerPlacementService::class);
+            $cards = fn () => $placement->narrowToTheStorefront(banners: $ofTheType()->with(['storage']))
+                ->orderBy('priority')
+                ->orderBy('id')
+                ->take($this->bounded($limit, 24));
 
-            $scoped = $ordered((clone $base())->where('theme', theme_root_path()))
-                ->take($this->bounded($limit, 24))->get();
+            $activeFolder = theme_root_path();
+            $ofTheActiveFolder = $cards()->where('theme', $activeFolder)->get();
 
-            return $scoped->isNotEmpty()
-                ? $scoped
-                : $ordered($base())->take($this->bounded($limit, 24))->get();
+            if ($ofTheActiveFolder->isNotEmpty()) {
+                return $ofTheActiveFolder;
+            }
+
+            // Which folder the banners come from is decided over every banner of the type, before the
+            // storefront narrows them: a storefront is given the banners of a folder the theme left
+            // behind only when the active folder holds none at all, and never because the ones it holds
+            // happen to point at another country's products. Nothing narrows a request that is bound to
+            // no storefront, so for one of those the empty read above has already answered this.
+            $theActiveFolderHoldsBannersThisStorefrontMayNotSee = StorefrontCatalog::storefront() !== null
+                && $ofTheType()->where('theme', $activeFolder)->exists();
+
+            return $theActiveFolderHoldsBannersThisStorefrontMayNotSee ? $ofTheActiveFolder : $cards()->get();
         });
 
         return $rows->map(fn (Banner $banner) => [
@@ -412,7 +544,7 @@ class SectionDataResolver
                 : null,
             'title'       => $banner->title,
             'subtitle'    => $banner->sub_title,
-            'link'        => $banner->url,
+            'link'        => app(StorefrontPathPrefix::class)->linkOnThisPage(link: $banner->url),
             'button_text' => $banner->button_text,
             'background'  => $banner->background_color,
             'badge'       => null,
@@ -467,6 +599,11 @@ class SectionDataResolver
         }));
     }
 
+    /**
+     * What a visitor sees of the cards of a section, each with the banner it is tied to.
+     *
+     * @return array<int, array<string, mixed>>
+     */
     public function blockCards(array $blocks, bool $withTargets = false): array
     {
         $cards = [];
@@ -475,17 +612,17 @@ class SectionDataResolver
         // image/link/text win over the block's own copies, so an edit in Banner Setup shows on the
         // storefront without touching the theme. An unpublished linked banner hides its card, the
         // same way unpublishing hides a banner from its built-in slot.
-        $overrides = app(ThemeBannerLink::class)->cardOverrides(
-            array_map(fn ($block) => (int) (($block['settings']['banner_id'] ?? 0)), $blocks)
-        );
+        $linkedIds = array_map(fn ($block) => (int) (($block['settings']['banner_id'] ?? 0)), $blocks);
+        $overrides = app(ThemeBannerLink::class)->cardOverrides($linkedIds);
+        $notOffered = $this->bannersNotOfferedByTheStorefront(among: array_values(array_filter($linkedIds)));
 
         foreach ($blocks as $block) {
             $settings = $block['settings'] ?? [];
 
             $linkedId = (int) ($settings['banner_id'] ?? 0);
             $linked = $overrides[$linkedId] ?? null;
-            if ($linkedId > 0 && ($linked === null || !$linked['published'])) {
-                // Deleted or unpublished in Banner Setup -> gone from the theme too.
+            if ($linkedId > 0 && ($linked === null || !$linked['published'] || in_array($linkedId, $notOffered, true))) {
+                // Deleted or unpublished in Banner Setup -> gone from the theme too, and so is a banner of a product this storefront may not sell.
                 continue;
             }
             if ($linked !== null) {
@@ -503,6 +640,8 @@ class SectionDataResolver
                 'banner_id'    => $linkedId > 0 ? $linkedId : null,
                 'image'        => $settings['image'] ?? null,
                 'image_mobile' => $settings['image_mobile'] ?? null,
+                'image_dark'   => $settings['image_dark'] ?? null,
+                'image_alt'    => $settings['image_alt'] ?? null,
                 'eyebrow'      => $settings['eyebrow'] ?? null,
                 'title'        => $settings['title'] ?? null,
                 'subtitle'     => $settings['subtitle'] ?? ($settings['body'] ?? null),
@@ -515,6 +654,8 @@ class SectionDataResolver
                 'text_color'   => $settings['text_color'] ?? null,
                 'background'   => $settings['background'] ?? null,
                 'overlay'      => $settings['overlay'] ?? null,
+                'image_fit'    => $settings['image_fit'] ?? null,
+                'focal_point'  => $settings['focal_point'] ?? null,
                 'icon'         => $settings['icon'] ?? null,
                 // Every frame of the tile, lead image first. One entry means a still tile; more
                 // mean it crossfades through them in place. The linked banner's image, when there
@@ -529,6 +670,7 @@ class SectionDataResolver
                 '_resource'    => $linked !== null
                     ? ['type' => $linked['resource_type'] ?? null, 'id' => $linked['resource_id'] ?? null]
                     : null,
+                ...array_filter(array_intersect_key($settings, array_flip(self::ONLY_WHERE_ASKED_FOR))),
             ];
         }
 
@@ -676,7 +818,7 @@ class SectionDataResolver
                     ->whereDate('start_date', '<=', date('Y-m-d'))
                     ->whereNotIn('id', array_filter(array_map('intval', $exclude))))
                 ->whereDate('end_date', '>=', date('Y-m-d'))
-                ->withCount('products')
+                ->withCount('activeProducts as products_count')
                 ->orderByDesc('id')
                 ->first();
 
@@ -708,7 +850,7 @@ class SectionDataResolver
     public function flashDealProducts(int $dealId, int $limit): Collection
     {
         return $this->safely(fn () => Product::active()
-            ->with('brand:id,name,slug')
+            ->with(self::whatACardTells())
             ->whereIn('id', \App\Models\FlashDealProduct::where('flash_deal_id', $dealId)->pluck('product_id'))
             ->take($this->bounded($limit, 24))
             ->get());
@@ -720,6 +862,23 @@ class SectionDataResolver
      * Setup (or on the category form) updates both places.
      */
     public function categoryShowcase(array $settings): ?array
+    {
+        $entrance = $this->categoryEntrance($settings);
+        if ($entrance === null) {
+            return null;
+        }
+        $products = $this->productsFrom(ContentSource::scoped('category', $entrance['category']->id, $settings['limit'] ?? null));
+
+        return $products->isEmpty() && $entrance['banner'] === null ? null : [...$entrance, 'products' => $products];
+    }
+
+    /**
+     * What stands before the products of a category: its banner and the ways into its sub-categories.
+     *
+     * @param  array<string, mixed>  $settings
+     * @return array{category: Category, banner: array<string, mixed>|null, sub_categories: Collection<int, Category>}|null
+     */
+    public function categoryEntrance(array $settings): ?array
     {
         $categoryId = (int) ($settings['category_id'] ?? 0);
         if ($categoryId <= 0) {
@@ -745,7 +904,7 @@ class SectionDataResolver
                             : null,
                         'title'       => $row->title,
                         'subtitle'    => $row->sub_title,
-                        'link'        => $row->url,
+                        'link'        => app(StorefrontPathPrefix::class)->linkOnThisPage(link: $row->url),
                         'button_text' => $row->button_text,
                     ]
                     : null;
@@ -755,14 +914,7 @@ class SectionDataResolver
                 ? Category::where('parent_id', $categoryId)->orderBy('priority')->take(12)->get(['id', 'name', 'slug'])
                 : collect();
 
-            return [
-                'category'       => $category,
-                'banner'         => $banner,
-                'sub_categories' => $subCategories,
-                'products'       => $this->productsFrom(
-                    ContentSource::scoped('category', $categoryId, $settings['limit'] ?? null),
-                ),
-            ];
+            return ['category' => $category, 'banner' => $banner, 'sub_categories' => $subCategories];
         } catch (\Throwable $exception) {
             report($exception);
             return null;
@@ -771,16 +923,18 @@ class SectionDataResolver
 
     /**
      * Real customer voices: approved product reviews with a comment, best rated first.
-     * Nothing invented — every card on the storefront is a review a customer actually left.
+     * Nothing invented — every card on the storefront is a review a customer actually left, and of something the shop of this market sells.
      */
     public function testimonials(int $limit, int $minRating = 4): Collection
     {
         return $this->safely(fn () => \App\Models\Review::query()
             ->where('status', 1)
             ->whereNull('delivery_man_id')
+            ->whereHas('product', fn ($product) => $product->inCurrentStorefront())
             ->where('rating', '>=', max(1, min(5, $minRating)))
             ->whereNotNull('comment')
             ->where('comment', '!=', '')
+            ->when(StorefrontCatalog::storefront() !== null, static fn ($reviews) => $reviews->whereHas('product', static fn ($product) => $product->inCurrentStorefront()))
             ->with(['customer:id,f_name,l_name', 'product:id,name,slug'])
             ->orderByDesc('rating')
             ->orderByDesc('id')
@@ -796,8 +950,8 @@ class SectionDataResolver
     public function dealOfTheDay(): ?array
     {
         try {
-            $deal = \App\Models\DealOfTheDay::where('status', 1)->latest('id')->first();
-            $product = $deal ? Product::active()->with('brand:id,name,slug')->find($deal->product_id) : null;
+            $deal = \App\Models\DealOfTheDay::running()->latest('id')->first();
+            $product = $deal ? Product::active()->with(self::whatACardTells())->find($deal->product_id) : null;
 
             return $product ? ['deal' => $deal, 'product' => $product] : null;
         } catch (\Throwable $exception) {
@@ -821,7 +975,7 @@ class SectionDataResolver
             }
 
             return Product::active()
-                ->with('brand:id,name,slug')
+                ->with(self::whatACardTells())
                 ->whereIn('id', \App\Models\FlashDealProduct::where('flash_deal_id', $deal->id)->pluck('product_id'))
                 ->take($this->bounded($limit, 24))
                 ->get();
@@ -832,8 +986,8 @@ class SectionDataResolver
     public function clearanceProducts(int $limit): Collection
     {
         return $this->safely(fn () => Product::active()
-            ->with('brand:id,name,slug')
-            ->whereIn('id', \App\Models\StockClearanceProduct::where('is_active', 1)->pluck('product_id'))
+            ->with(self::whatACardTells())
+            ->whereIn('id', \App\Models\StockClearanceProduct::active()->pluck('product_id'))
             ->take($this->bounded($limit, 24))
             ->get());
     }
@@ -845,9 +999,12 @@ class SectionDataResolver
     public function coupons(int $limit): Collection
     {
         return $this->safely(fn () => \App\Models\Coupon::where('status', 1)
+            ->forStorefront()
             ->whereDate('start_date', '<=', date('Y-m-d'))
             ->whereDate('expire_date', '>=', date('Y-m-d'))
             ->whereIn('coupon_type', ['discount_on_purchase', 'free_delivery'])
+            // A coupon written for one customer is that customer's, as in the app's own list of coupons.
+            ->where(static fn ($coupons) => $coupons->whereNull('customer_id')->orWhereIn('customer_id', [0, (int) auth('customer')->id()]))
             ->orderBy('expire_date')
             ->take($this->bounded($limit, 12))
             ->get());
@@ -855,16 +1012,66 @@ class SectionDataResolver
 
     // --- Storytelling & trust -------------------------------------------------------------
 
-    /** Live counts for the store-stats bar; every number is a real row count. */
+    /**
+     * Live counts for the store-stats bar; every number is a real row count, and every one of them is THIS market's (F-10).
+     *
+     * The bar is marketing copy a visitor reads as a statement about the shop they are in, so a Kuwaiti visitor told the platform's total
+     * order count is being told a figure about six countries. Products already followed the market (`Product::active()` ends with
+     * `inCurrentStorefront()`); orders and customers did not.
+     *
+     * Brands and categories are deliberately left platform-wide: they are shared by design -- there is no country on either table and a
+     * category is the same category in every market -- so a count of them is not a figure of one market's that happens to be wrong, it is a
+     * figure that has no market.
+     *
+     * Nothing changes while storefronts are off: the resolver answers no market then, and both counts are the counts the platform has always
+     * shown.
+     */
     public function storeStats(): array
     {
+        $market = StorefrontCatalog::storefront();
+
         return $this->safely(fn () => collect([
             'products'   => Product::active()->count(),
             'brands'     => Brand::where('status', 1)->count(),
             'categories' => Category::where('position', 0)->count(),
-            'customers'  => \App\Models\User::count(),
-            'orders'     => \App\Models\Order::count(),
+            'customers'  => $this->customersOf(market: $market),
+            'orders'     => $this->ordersOf(market: $market),
         ]))->all();
+    }
+
+    /**
+     * The orders this market sold. `OrderStorefront::narrow()` is the one place that rule lives, so the bar counts the same orders the
+     * seller API and the panel narrow to -- including its rule that an order with no record is the default market's, which is every order
+     * placed before the snapshot existed.
+     */
+    private function ordersOf(?string $market): int
+    {
+        return $market === null
+            ? Order::query()->count()
+            : app(OrderStorefront::class)->narrow(Order::query(), $market)->count();
+    }
+
+    /**
+     * The customers this market has.
+     *
+     * One rule, and it is the platform's own rule about anything that records no market: what records none is the DEFAULT market's. A
+     * customer account records no market -- there is one identity across the six, by design -- so every account is the default market's, and
+     * `User::count()` is the right answer there and is byte for byte the answer the bar has always given. Another market has the accounts
+     * that have shopped in it, which is the only thing that makes a shared account that market's.
+     *
+     * A figure a market has not earned is worse than a smaller one: a market that has sold nothing says so.
+     *
+     * **An open question for the owner rather than a coding decision:** a guest checkout records a customer id that is not an account, so a
+     * market's figure counts a guest buyer as a customer, and a customer who shops in two markets is counted in both. Both are defensible
+     * for a marketing bar and neither is defensible silently, so they are written here and in the card.
+     */
+    private function customersOf(?string $market): int
+    {
+        if ($market === null || $market === StorefrontResolver::fromConfig()->defaultCountry()) {
+            return \App\Models\User::count();
+        }
+
+        return app(OrderStorefront::class)->narrow(Order::query(), $market)->distinct()->count('customer_id');
     }
 
     /** The newest published blog posts (Blog module), or an empty list when the module is off. */
@@ -885,30 +1092,43 @@ class SectionDataResolver
     }
 
     /**
-     * A bundle: the picked products plus what the set costs, before and after the section's
-     * bundle discount. The maths is done here so the button and the label can never disagree.
+     * A bundle: the picked products plus what the set costs, before and after its discount.
+     *
+     * The rules are those of the basket ({@see BundleOffers}), so the price written here is the price charged: the units the button adds, whole coins
+     * on every line, and
+     * the discount on a seller's product only where the set says who pays for it.
      *
      * @return array{products: Collection, total: float, discounted: float, saved: float, percent: int}|null
      */
     public function bundle(array $settings): ?array
     {
-        $products = $this->pickedProducts($settings['product_ids'] ?? null, self::BUNDLE_LIMIT);
+        $products = app(BundleOffers::class)->productsOf($settings);
         if ($products->count() < 2) {
             return null;
         }
 
-        $total = $products->sum(fn ($product) => (float) getProductPriceByType(
-            product: $product, type: 'discounted_unit_price', result: 'value',
+        $terms = BundleOffers::termsOfASection(['settings' => $settings]);
+        $percent = BundleOffers::percentOf($settings);
+        $chargedFor = static function (Product $product, float $percent): float {
+            $units = BundleOffers::unitsOf($product);
+            $discount = $units * (float) getProductPriceByType(product: $product, type: 'discounted_amount', result: 'value', price: $product->unit_price);
+            $price = $units * (float) $product->unit_price;
+            $taken = WholeCoins::of(amount: ($price - $discount) * $percent / 100);
+
+            return $price - WholeCoins::of(amount: $discount + $taken);
+        };
+        $total = (float) $products->sum(static fn (Product $product): float => $chargedFor($product, 0));
+        $discounted = (float) $products->sum(static fn (Product $product): float => $chargedFor(
+            $product, BundleOffers::isGivenOnProductsOf(seller: $product->added_by, terms: $terms) ? $percent : 0,
         ));
-        $percent = max(0, min(90, (int) ($settings['discount'] ?? 0)));
-        $discounted = round($total * (100 - $percent) / 100, 2);
+        $saved = $total - $discounted;
 
         return [
             'products'   => $products,
             'total'      => $total,
             'discounted' => $discounted,
-            'saved'      => round($total - $discounted, 2),
-            'percent'    => $percent,
+            'saved'      => $saved,
+            'percent'    => $total > 0 ? (int) floor(round($saved / $total * 100, 6)) : 0,
         ];
     }
 
@@ -931,6 +1151,29 @@ class SectionDataResolver
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    /**
+     * The banners, among the given ones, that point at a product the storefront of this request may not sell. A banner belongs to no country, but the product it points at does: another storefront's
+     * product is neither shown nor opened. Nothing is left out for a request that is not narrowed to a storefront, and nothing is read for it.
+     *
+     * Asked the other way round — which of them the storefront IS offered — so that the empty answer a failed read gives back leaves every one of them out instead of none: a card held back is a gap in
+     * a section, a card let through is another country's product on the page.
+     *
+     * @param list<int> $among
+     * @return list<int>
+     */
+    private function bannersNotOfferedByTheStorefront(array $among): array
+    {
+        if (StorefrontCatalog::storefront() === null || $among === []) {
+            return [];
+        }
+
+        $offered = $this->safely(fn () => app(BannerPlacementService::class)
+            ->narrowToTheStorefront(banners: Banner::query()->whereIn('id', $among))
+            ->pluck('id'));
+
+        return array_values(array_diff($among, $offered->all()));
     }
 
     /** Clamp a merchant-supplied count so a stray value cannot fetch the whole catalogue. */

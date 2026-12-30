@@ -3,20 +3,23 @@
 namespace App\Http\Controllers\Admin\Settings;
 
 use App\Http\Controllers\BaseController;
+use App\Http\Middleware\RememberThemeDraft;
+use App\Http\Middleware\ScopePromotionsToStaffCountries;
 use App\Models\ThemeAsset;
 use App\Models\ThemeVersion;
-use App\Services\Theme\ThemePermissionService;
-use App\Services\Theme\ThemeManager;
 use App\Services\Theme\StorefrontThemeRenderer;
+use App\Services\Theme\ThemeManager;
+use App\Services\Theme\ThemePermissionService;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Global theme settings — branding, colors, typography, layout (Phase 1.2).
+ * The logo and the icon of the store. Its colours, fonts, sizes and motion are the look, which Theme Studio edits.
  *
  * ThemeManager already defined the settings schema and merge semantics, but there was no way for a
  * merchant to actually edit them, which made the whole global-settings feature unusable. This is
@@ -30,18 +33,29 @@ class ThemeSettingsController extends BaseController
     public function __construct(
         private readonly ThemeManager            $themeManager,
         private readonly StorefrontThemeRenderer $storefront,
+        private readonly ThemePermissionService  $permissions,
     )
     {
+        // Slice 4 of the staff country scopes (GCC-14c), as on the theme library and the builder: a restricted employee reaches only the
+        // themes of their own markets. Inert while the switch is off, and it refuses an action this screen gains until somebody gives it a
+        // rule in `StaffPromotionRoutes`.
+        $this->middleware(ScopePromotionsToStaffCountries::class);
+        $this->middleware(RememberThemeDraft::class)->only('update');
     }
 
-    public function index(Request|null $request, ?string $type = null): View
+    public function index(Request|null $request, ?string $type = null): View|RedirectResponse
     {
         $version = $this->resolveDraft($request?->get('version'));
+
+        // A version NAMED in the query is a version this employee asked for by id; the fallbacks below name none, and what they resolve is
+        // this storefront's own. Reading another market's settings is reading its branding, its colours and its type.
+        if ($request?->get('version') && ($refusal = $this->refuseAnotherMarket($version))) {
+            return $refusal;
+        }
 
         return view('admin-views.theme.settings', [
             'version'  => $version,
             'settings' => $this->themeManager->resolveSettings($version),
-            'defaults' => $this->themeManager->defaultSettings(),
             'editable' => $version?->status === ThemeVersion::STATUS_DRAFT,
             // Uploaded images for this theme, so branding fields can be filled by clicking a
             // thumbnail instead of hand-copying a URL from the theme list.
@@ -58,7 +72,7 @@ class ThemeSettingsController extends BaseController
 
         // The colours and type of every page at once — separable from arranging one section, so a
         // shop can let staff compose without letting them repaint the storefront.
-        if (!app(ThemePermissionService::class)->canManageStyles()) {
+        if (!$this->permissions->canManageStyles()) {
             ToastMagic::error(translate('you_do_not_have_permission_to_manage_global_styles') . '!');
             return back();
         }
@@ -69,6 +83,13 @@ class ThemeSettingsController extends BaseController
             return back();
         }
 
+        // The capability above says whether this employee may repaint a storefront AT ALL; this says whether they may repaint THIS one.
+        // Asked before the draft check on purpose: an employee who holds no market here should be told that, not that the version they
+        // named happens to be published.
+        if ($refusal = $this->refuseAnotherMarket($version)) {
+            return $refusal;
+        }
+
         // Editing a published version directly would change the live storefront with no review
         // step, so it is refused here exactly as in the builder.
         if ($version->status !== ThemeVersion::STATUS_DRAFT) {
@@ -76,16 +97,34 @@ class ThemeSettingsController extends BaseController
             return back();
         }
 
-        $version->settings = $this->sanitize(
-            (array) $request->get('settings', []),
-            $this->themeManager->defaultSettings()
-        );
+        // This form holds the logo and the icon alone: everything else a version keeps, its look first of all, is Theme Studio's.
+        $branding = $this->sanitize((array) $request->get('settings', []), Arr::only($this->themeManager->defaultSettings(), ['branding']));
+        $version->settings = array_filter(['branding' => $branding['branding'] ?? []] + ($version->settings ?? []));
         $version->save();
 
         $this->storefront->flush();
         ToastMagic::success(translate('theme_settings_saved_successfully'));
 
         return back();
+    }
+
+    /**
+     * Refuses the global styles of a market this employee does not hold (F-15, criterion 3).
+     *
+     * `ThemeManagementController` refuses publishing, activating, deleting, scheduling and restoring another market's theme with the same
+     * question; the colours and type of every page were the one write of the theme system it did not cover, and they are the most visible
+     * thing a storefront has. Returns null when the action may proceed, so a caller reads as `if ($refusal = ...) { return $refusal; }`
+     * and cannot forget the early return.
+     */
+    private function refuseAnotherMarket(?ThemeVersion $version): ?RedirectResponse
+    {
+        if ($this->permissions->mayWorkOnTheThemeOf($version)) {
+            return null;
+        }
+
+        ToastMagic::error(translate('this_theme_belongs_to_another_market') . '!');
+
+        return redirect()->route('admin.theme.index');
     }
 
     /**

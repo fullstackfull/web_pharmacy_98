@@ -33,16 +33,21 @@ class ReconciliationTest extends TestCase
             $t->string('entry_type')->nullable(); $t->decimal('credit', 24, 2)->default(0); $t->decimal('debit', 24, 2)->default(0);
             $t->decimal('balance_after', 24, 2)->default(0); $t->string('status')->default('available');
             $t->timestamp('available_at')->nullable();
-            $t->unsignedBigInteger('settlement_id')->nullable(); $t->timestamps();
+            $t->unsignedBigInteger('settlement_id')->nullable(); $t->string('currency', 10)->nullable();
+            $t->timestamps();
         });
         Schema::create('order_item_commissions', function (Blueprint $t) {
-            $t->id(); $t->decimal('commission_amount', 24, 2)->default(0); $t->decimal('reversed_amount', 24, 2)->default(0); $t->timestamps();
+            $t->id(); $t->decimal('commission_amount', 24, 2)->default(0); $t->decimal('reversed_amount', 24, 2)->default(0); $t->unsignedBigInteger('seller_id')->nullable();
+            $t->string('seller_is', 20)->default('seller');
+            $t->string('currency', 10)->nullable();
+            $t->timestamps();
         });
         Schema::create('vendor_settlements', function (Blueprint $t) {
-            $t->id(); $t->string('reference'); $t->decimal('net_amount', 24, 2)->default(0); $t->unsignedInteger('entry_count')->nullable(); $t->timestamps();
+            $t->id(); $t->string('reference'); $t->decimal('net_amount', 24, 2)->default(0); $t->unsignedInteger('entry_count')->nullable(); $t->string('currency', 10)->nullable();
+            $t->timestamps();
         });
 
-        $this->svc = new ReconciliationService();
+        $this->svc = app(ReconciliationService::class);
     }
 
     private function entry(int $seller, float $credit, float $debit, float $balanceAfter, ?string $type = null, ?int $settlementId = null): void
@@ -58,7 +63,7 @@ class ReconciliationTest extends TestCase
     {
         $this->entry(7, 100.00, 0, 100.00, VendorLedgerEntry::TYPE_ORDER_EARNING);
         $this->entry(7, 0, 20.00, 80.00, VendorLedgerEntry::TYPE_COMMISSION_CHARGE);
-        DB::table('order_item_commissions')->insert(['commission_amount' => 20.00, 'reversed_amount' => 0]);
+        DB::table('order_item_commissions')->insert(['seller_id' => 7, 'seller_is' => 'seller', 'commission_amount' => 20.00, 'reversed_amount' => 0]);
 
         // Settlement claiming the two entries above (net 80), then stamp them with its id.
         $sid = DB::table('vendor_settlements')->insertGetId(['reference' => 'ST-1', 'net_amount' => 80.00, 'entry_count' => 2]);

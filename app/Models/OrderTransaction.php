@@ -2,6 +2,10 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\StaffCountryOrderScope;
+use App\Services\Staff\StaffCountryScope;
+use App\Traits\HidesCustomerBalances;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -33,6 +37,7 @@ use Modules\TaxModule\app\Models\OrderTax;
  */
 class OrderTransaction extends Model
 {
+    use HidesCustomerBalances;
     /**
      * The attributes that are mass assignable.
      *
@@ -78,6 +83,11 @@ class OrderTransaction extends Model
         'updated_at' => 'datetime',
     ];
 
+    protected static function booted(): void
+    {
+        static::addGlobalScope(new StaffCountryOrderScope(subject: StaffCountryScope::SUBJECT_ORDER_TRANSACTIONS, orderIdColumn: 'order_id'));
+    }
+
     public function seller(): BelongsTo
     {
         return $this->belongsTo(Seller::class, 'seller_id');
@@ -109,4 +119,17 @@ class OrderTransaction extends Model
             ->where('tax_for', 'tax_for_orders');
     }
 
+    /**
+     * The transactions of one registered customer's own orders (A2-10).
+     *
+     * `order_transactions.customer_id` carries a GUEST's id as readily as a customer's -- a guest checkout takes its id from
+     * `guest_users`' own counter, whose floor is 1 exactly as the customers' is -- and this table has no `is_guest` column to tell the
+     * two apart. The order it belongs to does, so the question is asked there: `Order::ownedByCustomer()`, through the relation this
+     * table already has. The transaction's own column is kept beside it, so this only ever narrows what the filter answered.
+     */
+    public function scopeOfTheCustomersOwnOrders(Builder $query, int|string|null $customerId): Builder
+    {
+        return $query->where('customer_id', $customerId)
+            ->whereHas('order', static fn (Builder $order): Builder => $order->ownedByCustomer(customerId: $customerId));
+    }
 }

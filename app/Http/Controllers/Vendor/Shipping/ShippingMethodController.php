@@ -7,6 +7,7 @@ use App\Contracts\Repositories\CategoryRepositoryInterface;
 use App\Contracts\Repositories\CategoryShippingCostRepositoryInterface;
 use App\Contracts\Repositories\ShippingMethodRepositoryInterface;
 use App\Contracts\Repositories\ShippingTypeRepositoryInterface;
+use App\Enums\PagedList;
 use App\Enums\ViewPaths\Vendor\Dashboard;
 use App\Enums\ViewPaths\Vendor\ShippingMethod;
 use App\Http\Controllers\BaseController;
@@ -14,7 +15,9 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use App\Http\Requests\Vendor\ShippingMethodRequest;
 use App\Services\CategoryShippingCostService;
+use App\Services\Marketplace\SellerMarketScope;
 use App\Services\ShippingMethodService;
+use App\Services\Storefront\StorefrontShippingMethods;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
@@ -40,6 +43,8 @@ class ShippingMethodController extends BaseController
         private readonly CartShippingRepositoryInterface         $categoryShippingRepo,
         private readonly CategoryShippingCostService             $categoryShippingCostService,
         private readonly ShippingTypeRepositoryInterface         $shippingTypeRepo,
+        private readonly SellerMarketScope                       $sellerMarketScope,
+        private readonly StorefrontShippingMethods               $storefrontShippingMethods,
     )
     {
     }
@@ -81,7 +86,7 @@ class ShippingMethodController extends BaseController
         $shippingMethods = $this->shippingMethodRepo->getListWhere(
             orderBy: ['id' => 'desc'],
             filters: ['creator_id' => $vendorId, 'creator_type' => 'seller'],
-            dataLimit: getWebConfig(name: 'pagination_limit')
+            dataLimit: PagedList::sizeOrTheShopsDefault()
         );
         return view(ShippingMethod::INDEX[VIEW], compact('shippingMethods', 'allCategoryShippingCost', 'shippingType'));
     }
@@ -91,7 +96,17 @@ class ShippingMethodController extends BaseController
      */
     public function add(ShippingMethodRequest $request): RedirectResponse
     {
-        $this->shippingMethodRepo->add($this->shippingMethodService->addShippingMethodData(request: $request, addedBy: 'seller'));
+        $recordsItsMarket = $this->storefrontShippingMethods->tableCarriesAMarket();
+        $noMarket = $this->sellerMarketScope->whyItMayNotCreateInAMarket(
+            whenSeveralAndNoneNamed: 'name_the_market_this_belongs_to_your_account_works_in_more_than_one',
+            theRowRecordsItsMarket: $recordsItsMarket,
+        );
+        if ($noMarket !== null) {
+            ToastMagic::error(SellerMarketScope::refusalInWords($noMarket));
+            return redirect()->back()->withInput();
+        }
+        $market = $recordsItsMarket ? $this->sellerMarketScope->marketOfANewRow() : null;
+        $this->shippingMethodRepo->add($this->shippingMethodService->addShippingMethodData(request: $request, addedBy: 'seller', market: $market));
         ToastMagic::success(translate('Order_wise_shipping_method_added_successfully'));
         return redirect()->back();
     }
@@ -103,9 +118,9 @@ class ShippingMethodController extends BaseController
     public function updateStatus(Request $request): JsonResponse
     {
         if (!$this->ownedByCurrentSeller($request['id'])) {
-            return response()->json(['message' => translate('access_denied'), 'success' => 0], 403);
+            return response()->json(['message' => translate('access_Denied'), 'success' => 0], 403);
         }
-        $this->shippingMethodRepo->update(id: $request['id'], data: ['status' => $request['status']]);
+        $this->shippingMethodRepo->update(id: $request['id'], data: ['status' => $request->get('status', 0)]);
         return response()->json([
             'message' => translate('Shipping_method_status_updated_successfully'),
             'success' => 1,
@@ -120,7 +135,7 @@ class ShippingMethodController extends BaseController
     {
         $shippingMethod = $this->shippingMethodRepo->getFirstWhere(params: ['id' => $id, 'creator_id' => auth('seller')->id(), 'creator_type' => 'seller']);
         if (!$shippingMethod) {
-            ToastMagic::error(translate('access_denied'));
+            ToastMagic::error(translate('access_Denied'));
             return redirect()->route(ShippingMethod::INDEX[ROUTE]);
         }
         return view(ShippingMethod::UPDATE[VIEW], compact('shippingMethod'));
@@ -134,7 +149,7 @@ class ShippingMethodController extends BaseController
     public function update(ShippingMethodRequest $request, string|int $id): RedirectResponse
     {
         if (!$this->ownedByCurrentSeller($id)) {
-            ToastMagic::error(translate('access_denied'));
+            ToastMagic::error(translate('access_Denied'));
             return redirect()->route(ShippingMethod::INDEX[ROUTE]);
         }
         $this->shippingMethodRepo->update(id: $id, data: $this->shippingMethodService->addShippingMethodData(request: $request, addedBy: 'seller'));

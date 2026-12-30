@@ -3,9 +3,12 @@
 namespace App\View\Composers;
 
 use App\Models\Product;
+use App\Services\Checkout\WholeCoins;
 use App\Services\Seo\SeoMetaResolver;
 use App\Services\Seo\SeoTagRenderer;
+use App\Services\Seo\StorefrontSeo;
 use App\Services\Seo\StructuredDataBuilder;
+use App\Services\Theme\LocalisedSettings;
 use Illuminate\View\View;
 
 /**
@@ -30,6 +33,7 @@ class ProductSeoSupplementComposer
         private readonly SeoMetaResolver       $resolver,
         private readonly SeoTagRenderer        $tags,
         private readonly StructuredDataBuilder $schema,
+        private readonly StorefrontSeo         $storefront,
     )
     {
     }
@@ -58,10 +62,13 @@ class ProductSeoSupplementComposer
             // Fall back to the page's own URL: a product with no explicit canonical still needs one,
             // since the same product is reachable through category, search and share URLs carrying
             // different query strings.
-            $canonical = $meta['canonical_url'] ?? null;
-            if (empty($canonical)) {
-                $canonical = route('product', [$product->slug]);
-            }
+            $typed = $meta['canonical_url'] ?? null;
+
+            // The page belongs to the storefront that served it, so that is the address it claims and the address its alternates
+            // are grouped around. On the default storefront, and while storefronts are off, this is the URL above unchanged.
+            $canonical = empty($typed)
+                ? $this->storefront->canonicalInItsLanguage(url: route('product', [$product->slug]), request: request())
+                : $this->storefront->canonical($typed);
 
             return $this->tags->renderCanonicalAndAlternates($canonical, $this->alternates($product));
         } catch (\Throwable) {
@@ -91,6 +98,7 @@ class ProductSeoSupplementComposer
     private function schemaDataFor(Product $product): array
     {
         $reviews = $product->relationLoaded('reviews') ? $product->reviews : collect();
+        $offer = $this->storefront->offer(amount: $this->priceCharged(product: $product));
 
         return [
             'name'        => (string) $product->name,
@@ -99,17 +107,29 @@ class ProductSeoSupplementComposer
             // Google reads a real GTIN (EAN/UPC) differently from a shop's own SKU: it matches the
             // product across the web, so it travels beside the SKU rather than replacing it.
             'gtin'        => $product->barcode ?: null,
-            'url'         => route('product', [$product->slug]),
+            'url'         => $this->storefront->canonical(route('product', [$product->slug])),
             'images'      => $this->imageUrls($product),
             'brand'       => $product->brand?->name,
-            'price'       => $product->unit_price,
-            'currency'    => getCurrencyCode() ?: 'USD',
+            // The offer states the money of the storefront serving the page, from the one service the page itself and the customer
+            // API read, so a crawler is never told a price that storefront's page does not print. On the default storefront, and
+            // while the markets are off, it is the offer this page has always published, unchanged.
+            'price'          => $offer['price'],
+            'currency'       => $offer['currency'] ?: 'USD',
+            'price_decimals' => $offer['decimals'],
             // A product with no stock field (a digital one) is available; only an explicit zero
             // means out of stock, so physical stock is not inferred where it does not apply.
             'in_stock'     => $product->product_type === 'digital' || (int) ($product->current_stock ?? 0) > 0,
             'rating'       => $product->reviews_avg_rating ?? null,
             'review_count' => (int) ($product->reviews_count ?? $reviews->count()),
         ];
+    }
+
+    /** What the basket asks for one unit, so a crawler reads the price a shopper pays and not the one crossed out beside it. */
+    private function priceCharged(Product $product): float|string
+    {
+        $discount = getProductPriceByType(product: $product, type: 'discounted_amount', result: 'value', price: $product->unit_price);
+
+        return $discount > 0 ? $product->unit_price - WholeCoins::of(amount: $discount) : $product->unit_price;
     }
 
     /** @return array<int, string> */
@@ -126,33 +146,29 @@ class ProductSeoSupplementComposer
     }
 
     /**
-     * hreflang targets for the languages the store actually publishes.
+     * hreflang targets: every storefront whose catalogue holds this product, in every language the store publishes.
      *
-     * The storefront serves one URL per product and switches language by session, so the alternates
-     * point at the same URL with an explicit language parameter rather than at separate paths.
+     * The storefront serves one path per product, so a language alternate points at the same URL with the language named after it,
+     * which is where the page opens in that language ({@see \App\Services\Localization\LanguageOfAnAddress}); a storefront alternate
+     * points at that storefront's own address for the page. {@see StorefrontSeo::alternates()} owns both, and keeps the language-only
+     * set the page carries today while only one storefront carries it.
+     *
+     * Which markets carry the product is the catalogue's answer, not the indexing gate's
+     * ({@see StorefrontSeo::countriesCarrying()}): a market whose shop cannot show this product redirects away from the page, so
+     * naming it would point a crawler — and, through x-default, every unmatched language — at a redirect.
      *
      * @return array<string,string>
      */
     private function alternates(Product $product): array
     {
         try {
-            $languages = getWebConfig('language');
-            if (!is_iterable($languages)) {
-                return [];
-            }
-
-            $url = route('product', [$product->slug]);
-            $alternates = [];
-            foreach ($languages as $language) {
-                $code = $language['code'] ?? null;
-                if ($code) {
-                    $alternates[$code] = $url . '?language=' . $code;
-                }
-            }
-
-            // One language is not an alternate of anything — emitting hreflang for a single locale
+            // One storefront and one language is not an alternate of anything — emitting hreflang for a single page
             // is noise that tells a crawler nothing.
-            return count($alternates) > 1 ? $alternates : [];
+            return $this->storefront->alternates(
+                url: route('product', [$product->slug]),
+                languageCodes: LocalisedSettings::activeLocales(),
+                carriedBy: $this->storefront->countriesCarrying(product: $product),
+            );
         } catch (\Throwable) {
             return [];
         }

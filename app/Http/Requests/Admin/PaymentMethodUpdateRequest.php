@@ -2,8 +2,9 @@
 
 namespace App\Http\Requests\Admin;
 
-use App\Contracts\Repositories\SettingRepositoryInterface;
+use App\Enums\GlobalConstant;
 use App\Models\Setting;
+use App\Services\Payments\PaymentGatewayCatalog;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -14,10 +15,6 @@ class PaymentMethodUpdateRequest extends FormRequest
 {
     protected $stopOnFirstFailure = true;
 
-    public function __construct(
-        private readonly SettingRepositoryInterface         $settingRepo,
-    ) {}
-
     public function authorize(): bool
     {
         return true;
@@ -26,8 +23,15 @@ class PaymentMethodUpdateRequest extends FormRequest
     public function rules(): array
     {
         $validationRules = [
-            'gateway' => 'required',
-            Rule::in(['ssl_commerz', 'sixcash', 'worldpay', 'payfast', 'swish', 'esewa', 'maxicash', 'hubtel', 'viva_wallet', 'tap', 'thawani', 'moncash', 'pvit', 'ccavenue', 'foloosi', 'iyzi_pay', 'xendit', 'fatoorah', 'hyper_pay', 'amazon_pay', 'paypal', 'stripe', 'razor_pay', 'senang_pay', 'paytabs', 'paystack', 'paymob_accept', 'paytm', 'flutterwave', 'liqpay', 'bkash', 'mercadopago', 'paymera', 'cash_after_service', 'digital_payment', 'momo']),
+            // The list below used to sit on a line of its own, with no `=>`, so it took the array's next integer key and became the
+            // rule set of an attribute named `0` -- which no request carries, so it refused nothing for the life of the file. It now
+            // bounds the field it was written for, and reads the list the screen itself reads rather than a second copy of it: the
+            // typed-out 36 were missing `mtn_cash`, `cashfree`, `instamojo` and `phonepe`, each of which this screen configures.
+            // The list below used to sit on a line of its own, with no `=>`, so it took the array's next integer key and became the
+            // rule set of an attribute named `0` -- which no request carries, so it refused nothing for the life of the file. It now
+            // bounds the field it was written for, and reads the list the screen itself reads rather than a second copy of it: the
+            // typed-out 36 were missing `mtn_cash`, `cashfree`, `instamojo` and `phonepe`, each of which this screen configures.
+            'gateway' => ['required', Rule::in(GlobalConstant::configurablePaymentGateways())],
             'mode' => 'required|in:live,test',
         ];
         $additionalDataRules = $this->getAdditionalDataRules();
@@ -46,13 +50,10 @@ class PaymentMethodUpdateRequest extends FormRequest
     protected function getAdditionalDataRules(): array
     {
         collect(['status'])->each(fn($item, $key) => $this[$item] = $this->has($item) ? (int)$this[$item] : 0);
-        $settings = $this->settingRepo->getFirstWhere(params: ['key_name' => $this['gateway'], 'settings_type' => 'payment_config']);
-        $additionalDataImage = $settings['additional_data'] != null ? json_decode($settings['additional_data']) : null;
-        $gatewayImgPath = dynamicAsset(path: 'public/assets/back-end/img/modal/payment-methods/' . $settings['key_name'] . '.png');
-        if ($additionalDataImage != null) {
-            $gatewayImgPath = $additionalDataImage->gateway_image ? dynamicStorage('storage/app/public/payment_modules/gateway_image/' . $additionalDataImage->gateway_image) : $gatewayImgPath;
-            $isFileExist = 'storage/app/public/payment_modules/gateway_image/' . $additionalDataImage->gateway_image;
-        }
+        // $gatewayImgPath and $isFileExist were computed here from the gateway's stored row and then read by nothing: dead
+        // locals, and the only reader of that row. Their first line indexed a row that may not exist, which Laravel turns into
+        // an ErrorException, so a save naming a gateway with no row answered a 500 from inside rules() -- BEFORE any rule could
+        // refuse it. Gone, so the bound on `gateway` above is the thing that answers, and the admin is told what was wrong.
 
         if ($this['gateway'] == 'paymob_accept' && !$this['supported_country'] && !$this['secret_key']) {
             Setting::updateOrCreate(['key_name' => 'paymob_accept', 'settings_type' => 'payment_config'], [
@@ -306,17 +307,30 @@ class PaymentMethodUpdateRequest extends FormRequest
                 'status' => 'required|in:1,0',
                 'api_key' => 'required',
             ];
-        } elseif ($this['gateway'] == 'fatoorah') {
-            $additionalDataRules = [
-                'status' => 'required|in:1,0',
-                'api_key' => 'required',
-            ];
-        } elseif ($this['gateway'] == 'paymera') {
+        } 
+
+         elseif ($this['gateway'] == 'mtn_cash') {
+    $additionalDataRules = [
+        'status' => 'required|in:1,0',
+        'serial' => 'required|string',
+        'api_url' => 'required|url',
+        'terminal_id' => 'required|string',
+        'activation_code' => 'required|string|size:8',
+    ];}
+
+elseif ($this['gateway'] == 'paymera') {
             $additionalDataRules = [
                 'status' => 'required|in:1,0',
                 'terminal_id' => 'required',
                 'username' => 'required',
                 'token' => 'required',
+                // Left empty it stays what it is: the form never shows the one that is saved, so nobody has it to type again.
+                'secret_key' => [Rule::excludeIf(blank($this['secret_key'])), 'string', 'max:512'],
+                // May be left out as well: not recorded is an answer of its own, so nothing is stored for it.
+                'terminal_currency' => [
+                    Rule::excludeIf(blank($this['terminal_currency'])),
+                    Rule::in(array_keys(app(PaymentGatewayCatalog::class)->declaredCurrencies()['paymera'])),
+                ],
             ];
         }
 

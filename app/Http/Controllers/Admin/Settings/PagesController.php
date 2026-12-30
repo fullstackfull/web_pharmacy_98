@@ -8,13 +8,17 @@ use App\Contracts\Repositories\BusinessSettingRepositoryInterface;
 use App\Http\Controllers\BaseController;
 use App\Http\Requests\Admin\BusinessPageAddRequest;
 use App\Http\Requests\Admin\BusinessPageUpdateRequest;
+use App\Models\BusinessPage;
 use App\Services\BusinessPageService;
+use App\Services\Fulfillment\Support\ArabicText;
 use App\Traits\UpdateClass;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 class PagesController extends BaseController
 {
@@ -38,36 +42,23 @@ class PagesController extends BaseController
      */
     public function index(Request|null $request, ?string $type = null): View
     {
-        $defaultPages = [
-            'about_us' => 'about-us',
-            'terms_condition' => 'terms-and-conditions',
-            'privacy_policy' => 'privacy-policy',
-            'refund_policy' => 'refund-policy',
-            'return_policy' => 'return-policy',
-            'cancellation_policy' => 'cancellation-policy',
-            'shipping_policy' => 'shipping-policy',
-        ];
-
-        foreach ($defaultPages as $key => $value) {
-            $pages = \App\Models\BusinessPage::where('slug', $value)->orderBy('id')->get();
-            if ($pages->count() > 1) {
-                $idsToDelete = $pages->skip(1)->pluck('id')->toArray() ?? [];
-                foreach ($idsToDelete as $id) {
-                    $this->businessPageRepo->delete(params: ['id' => $id]);
-                }
-                if (!empty($idsToDelete)) {
-                    \App\Models\BusinessPage::destroy($idsToDelete);
-                }
-                cacheRemoveByType(type: 'business_pages');
-            }
-        }
-
-        $businessPages = $this->businessPageRepo->getListWhere(orderBy: ['default_status' => 'desc'], searchValue: requestString('search') ?: null ?? '', dataLimit: 'all');
-        if ($businessPages->count() <= 0) {
+        $businessPages = $this->pagesCalled(name: requestString('search'));
+        if ($businessPages->isEmpty() && $this->businessPageRepo->getFirstWhere(params: []) === null) {
             $this->addOrUpdateBusinessPagesData();
-            $businessPages = $this->businessPageRepo->getListWhere(orderBy: ['default_status' => 'desc'], dataLimit: 'all');
+            $businessPages = $this->pagesCalled(name: '');
         }
         return view('admin-views.pages-and-media.list', compact('businessPages'));
+    }
+
+    /** The pages with these words in their name, be it the one that is stored or the one the reader of the list sees. */
+    private function pagesCalled(string $name): Collection
+    {
+        $stored = $this->businessPageRepo->getListWhere(orderBy: ['default_status' => 'desc'], searchValue: $name, dataLimit: 'all');
+        $words = ArabicText::normalize($name);
+
+        return $words === '' ? $stored : $this->businessPageRepo->getListWhere(orderBy: ['default_status' => 'desc'], dataLimit: 'all')
+            ->filter(static fn (BusinessPage $page): bool => $stored->contains($page) || Str::contains(ArabicText::normalize(nameForItsReaders($page->title)), $words))
+            ->values();
     }
 
     public function getAddView(): View|RedirectResponse
@@ -96,7 +87,12 @@ class PagesController extends BaseController
     public function getUpdateView(Request $request): View
     {
         $businessPage = $this->businessPageRepo->getFirstWhere(params: ['slug' => $request['slug']], relations: ['banner']);
-        return view('admin-views.pages-and-media.update', compact('businessPage'));
+        abort_if($businessPage === null, 404);
+
+        return view('admin-views.pages-and-media.update', [
+            'businessPage' => $businessPage,
+            'addressStays' => $this->businessPageService->keepsItsAddress(slug: $businessPage['slug']),
+        ]);
     }
 
     public function getUpdate(BusinessPageUpdateRequest $request): RedirectResponse

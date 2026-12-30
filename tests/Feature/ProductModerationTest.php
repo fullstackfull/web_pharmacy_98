@@ -35,7 +35,7 @@ class ProductModerationTest extends TestCase
 
         Schema::create('products', function (Blueprint $t) {
             $t->id();
-            $t->string('name')->nullable();
+            $t->string('name');
             $t->boolean('status')->default(1);
             $t->tinyInteger('request_status')->default(0);
             $t->text('denied_note')->nullable();
@@ -59,12 +59,12 @@ class ProductModerationTest extends TestCase
             $t->string('actor_name', 191)->nullable(); $t->string('action', 100);
             $t->string('subject_type', 100)->nullable(); $t->string('subject_id', 191)->nullable();
             $t->json('before')->nullable(); $t->json('after')->nullable(); $t->json('context')->nullable();
-            $t->string('ip_address', 45)->nullable(); $t->string('user_agent', 255)->nullable(); $t->timestamps();
+            $t->string('ip_address', 45)->nullable(); $t->text('user_agent')->nullable(); $t->timestamps();
         });
         // Product carries a global scope eager-loading these on every query.
         Schema::create('translations', function (Blueprint $t) {
             $t->id(); $t->string('translationable_type'); $t->unsignedBigInteger('translationable_id');
-            $t->string('locale', 20); $t->string('key'); $t->text('value')->nullable();
+            $t->string('locale', 20); $t->string('key')->nullable(); $t->longText('value');
         });
         Schema::create('reviews', function (Blueprint $t) {
             $t->id(); $t->unsignedBigInteger('product_id')->nullable(); $t->unsignedBigInteger('delivery_man_id')->nullable();

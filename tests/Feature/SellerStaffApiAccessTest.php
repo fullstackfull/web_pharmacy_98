@@ -57,7 +57,8 @@ class SellerStaffApiAccessTest extends TestCase
             $table->string('email')->nullable();
             $table->string('password')->nullable();
             $table->string('status', 20)->default('approved');
-            $table->string('auth_token')->nullable();
+            $table->text('auth_token')->nullable();
+            $table->timestamp('deleted_at')->nullable();
             $table->timestamps();
         });
         Schema::create('seller_roles', function (Blueprint $table) {

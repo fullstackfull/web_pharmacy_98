@@ -16,10 +16,9 @@ class POSService
         $totalHoldOrders = 0;
         if (session()->has(SessionKey::CART_NAME)) {
             foreach (session(SessionKey::CART_NAME) as $item) {
-                if (session()->has($item) && count(session($item)) > 1) {
-                    if (isset(session($item)[0]) && is_array(session($item)[0]) && isset(session($item)[0]['customerOnHold']) && session($item)[0]['customerOnHold']) {
-                        $totalHoldOrders++;
-                    }
+                // The first line that is still there answers for the cart: the one it began with may have been taken out of it.
+                if (collect((array) session($item))->first(fn (mixed $line): bool => is_array($line))['customerOnHold'] ?? false) {
+                    $totalHoldOrders++;
                 }
             }
         }
@@ -120,20 +119,6 @@ class POSService
         $cart['coupon_title'] = $couponTitle;
         $cart['coupon_bearer'] = $couponBearer;
         session()->put($cartId, $cart);
-    }
-
-    public function getVariantData(string $type, array $variation, int $quantity): array
-    {
-        $variationData = [];
-        foreach ($variation as $variant) {
-            if ($type == $variant['type']) {
-                // Floor at zero: another variant's stock can mask a single-variant shortfall past the
-                // product-total check, so this subtraction could otherwise persist a negative variant qty.
-                $variant['qty'] = max(0, $variant['qty'] - $quantity);
-            }
-            $variationData[] = $variant;
-        }
-        return $variationData;
     }
 
     public function getSummaryData(): array

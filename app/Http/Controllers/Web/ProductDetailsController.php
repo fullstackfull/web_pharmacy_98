@@ -7,9 +7,11 @@ use App\Contracts\Repositories\OrderDetailRepositoryInterface;
 use App\Contracts\Repositories\ProductRepositoryInterface;
 use App\Contracts\Repositories\ReviewRepositoryInterface;
 use App\Http\Controllers\Controller;
+use App\Models\ProductSeo;
 use App\Repositories\DealOfTheDayRepository;
 use App\Repositories\WishlistRepository;
 use App\Services\ProductService;
+use App\Traits\LeavesAMissingPage;
 use App\Traits\ProductTrait;
 use App\Utils\ProductManager;
 use Brian2694\Toastr\Facades\Toastr;
@@ -19,6 +21,8 @@ use Illuminate\Support\Facades\Auth;
 
 class ProductDetailsController extends Controller
 {
+    use LeavesAMissingPage;
+
     use ProductTrait;
 
     public function __construct(
@@ -68,12 +72,15 @@ class ProductDetailsController extends Controller
             $initialProductQuantity = $initialProductConfig['quantity'];
             $initialProductPrice = $initialProductConfig['price'];
 
-            $productDetailsMeta = $product?->seoInfo;
+            // A product brought in by a file, or never saved since, has no row of its own for the search engines. Its page still speaks of the product.
+            $productDetailsMeta = $product->seoInfo ?? new ProductSeo();
             $productAuthorsInfo = $this->productService->getProductAuthorsInfo(product: $product);
             $productPublishingHouseInfo = $this->productService->getProductPublishingHouseInfo(product: $product);
 
             $overallRating = getOverallRating(reviews: $product?->reviews);
-            $wishlistStatus = $this->wishlistRepo->getListWhereCount(filters: ['product_id' => $product['id'], 'customer_id' => auth('customer')->id()]);
+            $wishlistStatus = auth('customer')->check()
+                ? $this->wishlistRepo->getListWhereCount(filters: ['product_id' => $product['id'], 'customer_id' => auth('customer')->id()])
+                : 0;
             $productReviews = $this->reviewRepo->getListWhere(
                 orderBy: ['id' => 'desc'],
                 filters: ['product_id' => $product['id']],
@@ -94,6 +101,7 @@ class ProductDetailsController extends Controller
                 scope: 'active',
                 filters: ['added_by' => $product['added_by'] == 'admin' ? 'in_house' : $product['added_by'], 'seller_id' => $product['user_id']],
                 whereNotIn: ['id' => [$product['id']]],
+                relations: ['reviews' => 'reviews', 'clearanceSale' => 'clearanceSale'],
                 dataLimit: 5,
                 offset: 1
             );
@@ -122,7 +130,7 @@ class ProductDetailsController extends Controller
                 scope: 'active',
                 filters: ['category_id' => $product['category_id']],
                 whereNotIn: ['id' => [$product['id']]],
-                relations: ['reviews' => 'reviews'],
+                relations: ['reviews' => 'reviews', 'brand' => 'brand', 'clearanceSale' => 'clearanceSale'],
                 dataLimit: 12,
                 offset: 1
             );
@@ -136,7 +144,7 @@ class ProductDetailsController extends Controller
         }
 
         Toastr::error(translate('not_found'));
-        return back();
+        return $this->leaveTheMissingPage();
     }
 
 }

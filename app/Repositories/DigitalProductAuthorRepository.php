@@ -39,7 +39,9 @@ class DigitalProductAuthorRepository implements DigitalProductAuthorRepositoryIn
     public function getListWhere(array $orderBy=[], ?string $searchValue = null, array $filters = [], array $relations = [], int|string $dataLimit = DEFAULT_DATA_LIMIT, ?int $offset = null): Collection|LengthAwarePaginator
     {
         $query = $this->digitalProductAuthor->when($searchValue, function ($query) use($searchValue){
-                $query->Where('name', 'like', "%$searchValue%")->orWhere('id', $searchValue);
+                $query->where(function ($query) use ($searchValue) {
+                    $query->Where('name', 'like', "%$searchValue%")->orWhere('id', $searchValue);
+                });
             })
             ->when(isset($filters['author_id']), function ($query) use($filters) {
                 return $query->where(['author_id' => $filters['author_id']]);
@@ -84,7 +86,9 @@ class DigitalProductAuthorRepository implements DigitalProductAuthorRepositoryIn
 
     public function update(string $id, array $data): bool
     {
-        return $this->digitalProductAuthor->find($id)->update($data);
+        $digitalProductAuthor = $this->digitalProductAuthor->find($id);
+
+        return $digitalProductAuthor ? $digitalProductAuthor->update($data) : false;
     }
 
     public function updateOrCreate(array $params, array $value): mixed

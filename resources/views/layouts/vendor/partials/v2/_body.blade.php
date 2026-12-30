@@ -19,6 +19,7 @@
      primary / secondary picker in business settings is intentionally
      NOT propagated here — v2 stays on its design colours. --}}
 
+<a class="v2-skip" href="#content">{{ translate('skip_to_the_page') }}</a>
 <div class="app-v2" id="appV2">
     @include('layouts.vendor.partials.v2._header')
     @include('layouts.vendor.partials.v2._rail')
@@ -30,11 +31,18 @@
          the sidebar. Without this the home section is hard-shown until
          vendor-v2.js's DOMContentLoaded boot runs hydrateActive() — that
          gap is the visible "Dashboard flicker" on every navigation.
-         Reads the rendered hrefs (same source-of-truth vendor-v2.js uses
-         for pickActiveSectionFromURL), so URL changes flow through with
+         Reads the rendered hrefs and keeps the last section that has the
+         page, as pickActiveSectionFromURL in vendor-v2.js does, so URL changes flow through with
          no separate pattern map to maintain. --}}
     <script>
     (function () {
+        // The places under the one that is open stand there before the first paint too, or the menu grows while it is being read.
+        document.querySelectorAll('#v2-ctxpanel .v2-nav-children').forEach(function (places) {
+            if (!places.querySelector('.v2-nav-child.v2-is-on')) return;
+            places.classList.remove('v2-is-collapsed');
+            var arrow = places.previousElementSibling ? places.previousElementSibling.querySelector('.v2-nav-chev') : null;
+            if (arrow) arrow.classList.add('v2-is-open');
+        });
         var path = window.location.pathname;
         var sections = document.querySelectorAll('#v2-ctxpanel .v2-ctx-section');
         if (!sections.length) return;
@@ -51,7 +59,6 @@
                     break;
                 }
             }
-            if (match) break;
         }
         if (!match) return;
         for (var k = 0; k < sections.length; k++) {
@@ -64,11 +71,16 @@
     })();
     </script>
 
-    <main class="v2-main" id="content" role="main">
+    <main class="v2-main" id="content" role="main" tabindex="-1">
         @yield('content')
         @include('layouts.vendor.partials.image-modal')
     </main>
 </div>
+<i id="k-page-stands" hidden></i>
+{{-- The till has a bar of its own under the thumb: the bill. --}}
+@unless (request()->is('vendor/pos*'))
+    @include('layouts.seller.partials._mobile-nav')
+@endunless
 
 {{-- Stub wrappers that HSDemo() in back-end/js/custom.js expects to find and remove.
      Without these, custom.js throws on page load and the .change-language click
@@ -84,6 +96,10 @@
 @include('layouts.vendor.partials._sign-out-modal')
 @include('layouts.vendor.partials._alert-message')
 @include('layouts.vendor.partials.v2._setup-popover')
+
+{{-- Kohl toast region and the panel beside a list, as in the panel of the platform. --}}
+<x-k.toasts />
+@include('layouts.partials._side-panel')
 
 {{-- Server-side pin shortcuts: load the current seller's saved pin
      list so the v2 JS can render the pin section on first paint. --}}

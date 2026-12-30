@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ Session::get('direction') }}">
+<html lang="{{ \App\Services\Localization\LanguageOfAFolder::of(str_replace('_', '-', app()->getLocale())) }}" dir="{{ Session::get('direction') }}"{{ \App\Services\Localization\NamesOfTheMonths::onAPage() }}>
 
 <head>
     <meta charset="utf-8">
@@ -10,54 +10,65 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover">
 
     <title>@yield('title')</title>
-    <link rel="shortcut icon" href="{{ getStorageImages(path: getWebConfig(name: 'company_fav_icon'), type: 'backend-logo') }}">
+    <link rel="shortcut icon" href="{{ getStorageImages(path: getWebConfig(name: 'company_fav_icon'), type: 'own-icon') }}">
 
     @include("layouts.vendor.partials._style-partials")
 
     {!! ToastMagic::styles() !!}
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/back-end/css/vendor-v2.css') }}">
     {{-- Kohl console tokens + components, same layer the admin shell loads. --}}
     <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/kohl/css/console.css') }}">
+    {{-- The first picture of a page is the whole page: until it stands, the page before stays on the screen. --}}
+    <link rel="expect" href="#k-page-stands" blocking="render">
+    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/aura-panels/css/panels.css') }}">
 
     @stack('css_or_js')
+    @include('layouts.partials._script-words')
 </head>
 
+{{-- The light or dark the vendor chose is known before the first paint, and the page follows the shell. --}}
+<script>(function(){try{var t=localStorage.getItem('6v_vendor_v2_theme')==='"dark"'?'dark':'light';var r=document.documentElement;r.setAttribute('data-k-theme',t);r.setAttribute('data-bs-theme',t);}catch(e){}})();</script>
+@include('layouts.partials._panel-words')
+<script src="{{ dynamicAsset(path: 'public/assets/aura/js/change-by-post.js') }}"></script>
+<script src="{{ dynamicAsset(path: 'public/assets/aura-panels/js/panels.js') }}"></script>
+<script src="{{ dynamicAsset(path: 'public/assets/aura-panels/js/motion.js') }}"></script>
+<script src="{{ dynamicAsset(path: 'public/assets/aura-panels/js/charts.js') }}"></script>
+<script src="{{ dynamicAsset(path: 'public/assets/aura-panels/js/forms.js') }}"></script>
+<script src="{{ dynamicAsset(path: 'public/assets/aura-panels/js/side.js') }}"></script>
 <body class="k k-console footer-offset {{ config('app.mode')=='demo'?'demo':'' }} v2-active" id="{{ config('app.mode')=='demo'?'demo':'' }}">
 
 @if(config('app.mode')=='demo')
     <!-- Google Tag Manager (noscript) -->
     <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TTLMKMHQ"
-                      height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+                      height="0" width="0" class="d-none"></iframe></noscript>
     <!-- End Google Tag Manager (noscript) -->
 @endif
-<div class="row">
-    <div class="col-12 position-fixed z-9999 mt-10rem">
-        <div id="loading" class="d--none">
-            <div id="loader"></div>
-        </div>
-    </div>
-</div>
+<div id="loading" class="k-page-waits d--none"><x-k.waiting /></div>
 @include('layouts.vendor.partials.v2._body')
 
     <span class="d-none" id="text-validate-translate"
         data-required="{{ translate('this_field_is_required') }}"
         data-file-size-larger="{{ translate('file_size_is_larger') }}"
         data-max-limit-crossed="{{ translate('max_limit_crossed') }}"
-        data-something-went-wrong="{{ translate('something_went_wrong!') }}"
+        data-something-went-wrong="{{ translate('something_went_wrong') }}"
+        data-server-error="{{ translate('the_server_could_not_finish_this_please_try_again') }}"
+        data-network-error="{{ translate('no_connection_check_your_internet') }}"
         data-passwords-do-not-match="{{ translate('passwords_do_not_match') }}"
         data-valid-email="{{ translate('please_enter_a_valid_email') }}"
+        data-valid-number="{{ translate('please_enter_a_valid_number') }}"
+        data-valid-url="{{ translate('please_enter_a_valid_url') }}"
+        data-min-length="{{ translate('minimum_:value_characters') }}"
+        data-max-length="{{ translate('maximum_:value_characters') }}"
+        data-min-value="{{ translate('the_smallest_value_is_:value') }}"
+        data-max-value="{{ translate('the_largest_value_is_:value') }}"
+        data-min-files="{{ translate('choose_at_least_:value_files') }}"
+        data-max-files="{{ translate('choose_at_most_:value_files') }}"
+        data-invalid-format="{{ translate('this_field_is_not_written_correctly') }}"
         data-password-validation="{{ translate('password_must_be_8+_chars_with_upper,_lower,_number_&_symbol') }}"
         data-file-type-not-allowed="{{ translate('Invalid_file_type_selected') }}"
     ></span>
 
-    @include("layouts.vendor.partials._modals")
-    @include("layouts.vendor.partials._toggle-modal")
-    @include("layouts.vendor.partials._sign-out-modal")
-    @include("layouts.vendor.partials._alert-message")
 
     @include("layouts.vendor.partials._translator-for-js")
     @include("layouts.vendor.partials._translated-message-container")
@@ -73,37 +84,6 @@
         <script src="{{ dynamicAsset(path: 'public/js/demo.js')}}"></script>
     @endif
 
-    <script>
-        $('.notification-data-view').on('click',function (){
-            let id= $(this).data('id');
-            $.ajaxSetup({
-                headers: {
-                    'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
-                }
-            });
-            $.post({
-                url: "{{route('vendor.notification.index')}}",
-                data: {
-                    _token: '{{csrf_token()}}',
-                    id: id,
-                },
-                beforeSend: function () {
-                },
-                success: function (data) {
-                    $('.notification_data_new_badge'+id).fadeOut();
-                    $('#NotificationModalContent').empty().html(data.view);
-                    $('#NotificationModal').modal('show');
-                    let notificationDataCount = $('.notification_data_new_count');
-                    let notificationCount = parseInt(data.notification_count);
-                    notificationCount === 0 ? notificationDataCount.fadeOut() : notificationDataCount.html(notificationCount);
-                },
-                complete: function () {
-                },
-            });
-        })
-        if (/MSIE \d|Trident.*rv:/.test(navigator.userAgent)) document.write(
-            '<script src="{{ dynamicAsset(path: 'public/assets/back-end') }}/vendor/babel-polyfill/polyfill.min.js"><\/script>');
-    </script>
     @if(config('app.mode') == 'demo')
         <script>
             'use strict'

@@ -2,10 +2,12 @@
 
 namespace App\Providers;
 
+use App\Enums\PagedList;
 use App\Enums\GlobalConstant;
+use App\Services\Marketplace\InsightsInTheGrant;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Lang;
 use App\Listeners\Security\RecordAuthenticationEvents;
-use App\Models\BusinessPage;
 use App\Models\BusinessSetting;
 use App\Models\Contact;
 use App\Models\Currency;
@@ -24,6 +26,13 @@ use App\Traits\CacheManagerTrait;
 use App\Traits\FileManagerTrait;
 use App\Traits\ThemeHelper;
 use App\Services\AuditLogger;
+use App\Services\Localization\LanguageFileOfTheReader;
+use App\Services\Staff\StaffCountryScope;
+use App\Services\Staff\StaffModuleAccess;
+use App\Services\Seo\StorefrontPageMeta;
+use App\Services\Seo\WordsOfTheShop;
+use App\Services\Storefront\AccountAtAGlance;
+use App\Services\Theme\StorefrontBrand;
 use App\Services\SellerIntelligence\Producers\BrandComplianceProducer;
 use App\Services\SellerIntelligence\Producers\CatalogIntegrityProducer;
 use App\Services\SellerIntelligence\Producers\FinanceIntegrityProducer;
@@ -37,6 +46,9 @@ use App\Services\SellerIntelligence\Producers\StaleInventoryProducer;
 use App\Services\SellerIntelligence\Producers\ListingQualityProducer;
 use App\Services\SellerIntelligence\Producers\OrderSlaProducer;
 use App\Services\Marketplace\PricingPolicyService;
+use App\Services\Markets\MarketRegister;
+use App\Services\Payments\Bnpl\Providers\TabbyProvider;
+use App\Services\Payments\Bnpl\Providers\TamaraProvider;
 use App\Services\SellerAutomation\Actions\HideListingAction;
 use App\Services\SellerAutomation\Actions\PublishListingAction;
 use App\Services\SellerAutomation\Actions\SetDiscountAction;
@@ -48,13 +60,24 @@ use App\Services\SellerAutomation\Triggers\StaleStockTrigger;
 use App\Services\SellerIntelligence\SellerInsightEngine;
 use App\Services\SellerIntelligence\Severity\SellerBaselineProvider;
 use App\Services\SellerIntelligence\Severity\SeverityEngine;
+use App\Services\Settings\SettingsInHand;
+use App\Services\Storefront\MarketsAnOperatorHasOpened;
+use App\Services\Storefront\MultiCountryMode;
+use App\Services\Storefront\StorefrontDefault;
 use App\Traits\UpdateClass;
 use App\Utils\Helpers;
 use App\Utils\ProductManager;
+use App\Utils\RequestArea;
 use Exception;
+use Illuminate\Cache\Events\CacheFlushed;
+use Illuminate\Cache\Events\KeyForgetFailed;
+use Illuminate\Cache\Events\KeyForgotten;
+use Illuminate\Cache\Events\KeyWritten;
+use Illuminate\Cache\Repository;
 use Illuminate\Foundation\AliasLoader;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Artisan;
@@ -93,6 +116,15 @@ class AppServiceProvider extends ServiceProvider
         // every `$this->audit?->record()` in the marketplace was a silent no-op.
         $this->app->singleton(AuditLogger::class);
 
+        // One read of the markets an operator has opened, for one request or one queued job and no longer: a worker that kept its first
+        // answer would go on serving the markets of the hour it was started in. `StorefrontResolver::fromConfig()` is built on 169
+        // call sites, so a reader rebuilt each time would be 169 queries where one answers them all -- and none at all while
+        // `gcc.storefronts.lifecycle.opens_a_market` is off, which is how the platform ships: the switch is answered before the
+        // reader is asked anything.
+        $this->app->scoped(MarketsAnOperatorHasOpened::class);
+        $this->app->scoped(SettingsInHand::class);
+        $this->app->scoped(AccountAtAGlance::class);
+
         // One engine, one ordered set of producers. Registered here rather than discovered, so the
         // order the Action Center falls back on is explicit and a new producer is a deliberate act.
         $this->app->singleton(SellerInsightEngine::class, fn ($app) => new SellerInsightEngine(
@@ -119,6 +151,7 @@ class AppServiceProvider extends ServiceProvider
             // seller's.
             severity: $app->make(SeverityEngine::class),
             baselines: $app->make(SellerBaselineProvider::class),
+            grant: $app->make(InsightsInTheGrant::class),
         ));
 
         // What a seller may build a rule out of. Registered rather than discovered for the same
@@ -146,6 +179,12 @@ class AppServiceProvider extends ServiceProvider
         // One measurement of each seller's size per sweep, shared by every detector.
         $this->app->singleton(SellerBaselineProvider::class);
 
+        // The two companies a customer may pay later through, each under the name of its gateway, which is how `BnplAdapters` finds it. Neither is
+        // offered to anybody by being here: that takes a company's own account with it, and what it agreed to for that account. One that is bound
+        // already keeps its place, because this method runs again wherever a provider is registered a second time.
+        $this->app->bindIf('bnpl.provider.' . TabbyProvider::GATEWAY, TabbyProvider::class);
+        $this->app->bindIf('bnpl.provider.' . TamaraProvider::GATEWAY, TamaraProvider::class);
+
         $loader = AliasLoader::getInstance();
         $loader->alias('Helper', \App\Utils\Helpers::class);
         $loader->alias('Madzipper', \Madnest\Madzipper\Madzipper::class);
@@ -160,13 +199,58 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        // Authentication events, registered here because App\Providers\EventServiceProvider is not
-        // in bootstrap/providers.php — the application relies on listener auto-discovery, and
-        // discovery only finds `handle` and `__invoke`, never a subscriber's own method names.
+        Lang::determineLocalesUsing((new LanguageFileOfTheReader())->among(...));
+
+        // Authentication events, registered here because the application has no listener map at all:
+        // it relies on Laravel's listener auto-discovery, and discovery only finds `handle` and
+        // `__invoke`, never a subscriber's own method names.
         Event::subscribe(RecordAuthenticationEvents::class);
+
+        // Laravel says that a cache was emptied by `clear()` and is silent about `flush()`, which is the one this application calls.
+        Repository::macro('flush', fn (): bool => $this->clear());
+        Event::listen(
+            [KeyWritten::class, KeyForgotten::class, KeyForgetFailed::class, CacheFlushed::class],
+            static fn (KeyWritten|KeyForgotten|KeyForgetFailed|CacheFlushed $event) => app(SettingsInHand::class)->putAwayWith(event: $event),
+        );
 
         if (!in_array(request()->ip(), ['127.0.0.1', '::1']) && env('FORCE_HTTPS')) {
             \URL::forceScheme('https');
+        }
+
+        // Whether the shop sells in several countries, as decided in the panel: before the register below, which is one of the switches it turns on.
+        try {
+            app(MultiCountryMode::class)->applyToConfig();
+        } catch (\Throwable $theDecisionCouldNotBeRead) {
+            report($theDecisionCouldNotBeRead);
+        }
+
+        // The markets of the register join the ones of the configuration file, before anything asks which markets there are. A worker runs for days, so
+        // it reads the register again before each job; while GCC_DYNAMIC_MARKETS is off neither reads anything.
+        try {
+            app(MarketRegister::class)->applyToConfig();
+        } catch (\Throwable $theRegisterCouldNotBeRead) {
+            report($theRegisterCouldNotBeRead);
+        }
+
+        Event::listen(JobProcessing::class, static function (JobProcessing $job): void {
+            // A job done within the request that asked for it stands under the decision that request was given.
+            if ($job->connectionName !== 'sync') {
+                app(MultiCountryMode::class)->applyToConfig();
+            }
+
+            if (MarketRegister::isEnabled()) {
+                app(MarketRegister::class)->applyToConfig();
+            }
+        });
+
+        // Which market a visitor who names none is served, when a person has recorded one (GCC-19, A1-03). Read once, here, and applied to
+        // the configuration, so that the resolver stays a value object with no database behind it and the whole process -- a request, a
+        // console command, a queue worker -- agrees about the market it is serving. Outside the console check below for that reason. It does
+        // nothing while storefronts are off, and anything that stops the record being read or trusted leaves the configured default alone.
+        try {
+            app(StorefrontDefault::class)->applyToConfig();
+        } catch (\Throwable $theRecordCouldNotBeRead) {
+            report($theRecordCouldNotBeRead);
         }
         if (!App::runningInConsole()) {
             Paginator::useBootstrap();
@@ -189,8 +273,8 @@ class AppServiceProvider extends ServiceProvider
                     $firebaseOTPVerification = getWebConfig(name: 'firebase_otp_verification');
                     $firebaseOTPVerificationStatus = (int)($firebaseOTPVerification && $firebaseOTPVerification['status'] && $firebaseOTPVerification['web_api_key']);
 
-                    $headerPublishingHouses = $hasPublishingHouses ? Cache::remember(CACHE_PROVIDER_PUBLISHING_HOUSES_COUNT, 3600, fn() => ProductManager::getPublishingHouseList(type: 'count')) : null;
-                    $publishingHouses = $hasPublishingHouses ? Cache::remember(CACHE_PROVIDER_PUBLISHING_HOUSES_LIST, 3600, fn() => ProductManager::getPublishingHouseList()) : null;
+                    $headerPublishingHouses = $hasPublishingHouses ? Cache::remember(storefrontCacheKey(key: CACHE_PROVIDER_PUBLISHING_HOUSES_COUNT), 3600, fn() => ProductManager::getPublishingHouseList(type: 'count')) : null;
+                    $publishingHouses = $hasPublishingHouses ? Cache::remember(storefrontCacheKey(key: CACHE_PROVIDER_PUBLISHING_HOUSES_LIST), 3600, fn() => ProductManager::getPublishingHouseList()) : null;
 
                     $systemColors = getWebConfig('colors');
                     $web_config = [
@@ -217,20 +301,20 @@ class AppServiceProvider extends ServiceProvider
                         'language' => getWebConfig(name: 'language'),
                         'publishing_houses_header' => $headerPublishingHouses,
                         'publishing_houses' => $publishingHouses,
-                        'digital_product_authors' => $hasAuthors ? Cache::remember('_product_authors_list', 3600, fn() => ProductManager::getProductAuthorList()) : null,
+                        'digital_product_authors' => $hasAuthors ? Cache::remember(storefrontCacheKey(key: '_product_authors_list'), 3600, fn() => ProductManager::getProductAuthorList()) : null,
                         'firebase_otp_verification' => $firebaseOTPVerification,
                         'firebase_otp_verification_status' => $firebaseOTPVerificationStatus,
-                        'meta_title' => getWebConfig(name: 'company_name') . ' ' . translate('Online_Shopping') . ' | ' . getWebConfig(name: 'company_name') . ' ' . translate('ecommerce'),
-                        'meta_description' => substr(strip_tags(str_replace('&nbsp;', ' ', (BusinessPage::where('slug', 'about-us')->first()?->description ?? ''))), 0, 160),
+                        'meta_title' => getWebConfig(name: 'company_name'),
+                        'meta_description' => WordsOfTheShop::description(),
                     ];
 
-                    if ((!Request::is('admin') && !Request::is('admin/*') && !Request::is('seller/*') && !Request::is('vendor/*')) || Request::is('vendor/auth/registration/*')) {
+                    if (!RequestArea::isPanel()) {
                         $userId = Auth::guard('customer')->user() ? Auth::guard('customer')->id() : 0;
                         $flashDeal = ProductManager::getPriorityWiseFlashDealsProductsQuery(userId: $userId);
 
                         $shops = Shop::whereHas('seller', function ($query) {
                             return $query->approved();
-                        })->take(9)->get();
+                        })->sellsInCurrentStorefront()->take(9)->get();
 
                         $paymentGatewayPublishedStatus = config('get_payment_publish_status') ?? 0;
 
@@ -256,7 +340,7 @@ class AppServiceProvider extends ServiceProvider
                                 $socialLoginTextShowStatus = true;
                             }
                         }
-                        $totalDiscountProducts = Cache::remember('_total_discount_products', 3600, function () {
+                        $totalDiscountProducts = Cache::remember(storefrontCacheKey(key: '_total_discount_products'), 3600, function () {
                             $stockClearanceProductIds = StockClearanceProduct::active()->pluck('product_id')->toArray();
                             return Product::active()
                                 ->withCount('reviews')
@@ -291,7 +375,7 @@ class AppServiceProvider extends ServiceProvider
                             'header_banner' => $this->cacheBannerTable(bannerType: 'Header Banner'),
                             'payments_list' => $paymentsGatewaysList, // Fashion_theme
                             'ref_earning_status' => getWebConfig('ref_earning_status'),
-                            'customer_login_options' => json_decode($customerLoginOptions, true),
+                            'customer_login_options' => json_decode($customerLoginOptions, true) ?? LoginSetup::WAYS_UNTIL_SOMEBODY_CHOOSES,
                             'customer_social_login_options' => $customerSocialLoginOptions,
                             'customer_phone_verification' => getLoginConfig(key: 'phone_verification'),
                             'customer_email_verification' => getLoginConfig(key: 'email_verification'),
@@ -311,10 +395,28 @@ class AppServiceProvider extends ServiceProvider
                     // Currency
                     Helpers::currency_load();
                     View::share(['web_config' => $web_config, 'language' => $language]);
+                    // What belongs to the market being served rather than to the platform, applied when a view is RENDERED: its marketing
+                    // name, logos and favicon (F-13), and the title, description and share image a page falls back to (A1-V2). The array
+                    // above is built at boot, before the `storefront` middleware has run, so both are the default market's whichever market
+                    // the request turns out to be for, and nothing a controller does can correct an array that is already built.
+                    //
+                    // A market with neither of its own -- which is every market today, and every market while storefronts are off -- gets
+                    // the array back unchanged, so this stays a no-op on the platform as it stands. The two are composed rather than nested
+                    // because each dresses different keys and each returns the array untouched when it has nothing to say.
+                    View::composer('*', static function ($view) use ($web_config): void {
+                        $brand = app(StorefrontBrand::class);
+                        $pageMeta = app(StorefrontPageMeta::class);
+
+                        if (!$brand->overridesAnything() && !$pageMeta->overridesAnything()) {
+                            return;
+                        }
+
+                        $view->with('web_config', $pageMeta->dress(webConfig: $brand->dress(webConfig: $web_config)));
+                    });
                     Schema::defaultStringLength(191);
                 }
-            } catch (Exception $exception) {
-
+         } catch (\Throwable $exception) {
+                \Log::error('AppServiceProvider boot: ' . $exception->getMessage() . ' @ ' . $exception->getFile() . ':' . $exception->getLine());
             }
 
             try {
@@ -337,6 +439,7 @@ class AppServiceProvider extends ServiceProvider
 
         Collection::macro('paginate', function ($perPage, $total = null, $page = null, $pageName = 'page') {
             $page = $page ?: LengthAwarePaginator::resolveCurrentPage($pageName);
+            $perPage = PagedList::sizeOrTheShopsDefault(asked: $perPage);
 
             return new LengthAwarePaginator(
                 $this->forPage($page, $perPage),
@@ -354,6 +457,7 @@ class AppServiceProvider extends ServiceProvider
     protected function adminSidebarLayoutCount(): void
     {
         View::composer('layouts.admin.app', function ($view) {
+            app(StaffCountryScope::class)->narrowLayout(request: request(), admin: auth('admin')->user());
             $sidebarOrderCounts = Order::selectRaw('order_status, COUNT(*) as total')
                 ->groupBy('order_status')
                 ->pluck('total', 'order_status');
@@ -362,7 +466,10 @@ class AppServiceProvider extends ServiceProvider
             $sidebarRefundCounts = RefundRequest::selectRaw('status, COUNT(*) as total')
                 ->groupBy('status')
                 ->pluck('total', 'status');
-            $sidebarUnseenMessages = Contact::where('seen', 0)->count();
+            // A message to the shop belongs to no country, so the number goes when the role of any country of the employee takes the permission away.
+            $sidebarUnseenMessages = app(StaffModuleAccess::class)->noCountryTakesAway(admin: auth('admin')->user(), permissions: ['people'])
+                ? Contact::where('seen', 0)->count()
+                : 0;
             $view->with(compact(
                 'sidebarOrderCounts',
                 'sidebarTotalOrders',

@@ -23,7 +23,7 @@ return [
     | The `separate` flag is derived, not configured: it tells the rest of the
     | system whether it may join monitoring tables against shop tables.
     */
-    'connection' => env('MONITORING_DB_CONNECTION', 'monitoring'),
+    'connection' => env('MONITORING_DB_CONNECTION', env('MONITORING_DB_DATABASE') ? 'monitoring' : null),
 
     /*
     |--------------------------------------------------------------------------

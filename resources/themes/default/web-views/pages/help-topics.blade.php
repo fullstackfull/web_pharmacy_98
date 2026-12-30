@@ -3,97 +3,45 @@
 @section('title',translate('FAQ'))
 
 @section('content')
-    <div class="__inline-60">
-        <div class="container rtl">
-            <div class="row">
-                <div class="col-md-12 sidebar_heading text-center mb-2">
-                    <h1 class="text-center pt-4 fs-24 font-semi-bold text-capitalize">{{ translate('frequently_asked_question') }}</h1>
-                </div>
-            </div>
-            <hr>
-        </div>
+    <x-lk.area name="pages" script />
+    <x-lk.area name="asked" />
+    <x-lk.stage first class="lk-asking" :title="translate('what_would_you_like_to_know')" :text="count($helps) > 0 ? translate('the_answers_to_what_we_are_asked_most') : null">
+        @if (count($helps) > 0)
+            <label class="lk-asking__search">
+                <x-lk.icon name="search" /><span class="sr-only">{{ translate('search_in_the_questions') }}</span>
+                <input type="search" placeholder="{{ translate('search_in_the_questions') }}" autocomplete="off" data-lk-find="#accordion">
+            </label>
+        @endif
+        <x-slot:scene><x-lk.scene name="chat" :height="260" early /></x-slot:scene>
+    </x-lk.stage>
 
-        <div class="container pb-5 mb-2 mb-md-4 mt-3 rtl">
-            <div class="row">
-
-                @php $length=count($helps); @endphp
-                @if(count($helps) > 0)
-                    @php if($length%2!=0){$first=($length+1)/2;}else{$first=$length/2;}@endphp
-                    <div class="col-lg-2"></div>
-                    <section class="col-lg-10 mt-3">
-                        <section class="container pt-4 pb-5 ">
-                            <div class="row pt-4">
-                                <div class="col-sm-6">
-                                    <ul class="list-unstyled">
-                                        @for($i=0;$i<$first;$i++)
-                                            <div id="accordion">
-                                                <div class="row mb-0 text-black">
-                                                    <div class="col-1 mt-3">
-                                                        <i class="czi-book text-muted mr-2"></i>
-                                                    </div>
-                                                    <div class="col-11">
-                                                        <button class="btnF btn-link collapsed text-align-direction" data-toggle="collapse"
-                                                                data-target="#collapseTwo{{ $helps[$i]['id'] }}"
-                                                                aria-expanded="false" aria-controls="collapseTwo">
-                                                            <span class="d-flex align-items-center border-bottom pb-3 mb-3">{{ $helps[$i]['question'] }}</span>
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                                <div id="collapseTwo{{ $helps[$i]['id'] }}" class="collapse"
-                                                     aria-labelledby="headingTwo" data-parent="#accordion">
-                                                    <div class="card-body">
-                                                        {{ $helps[$i]['answer'] }}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        @endfor
-                                    </ul>
-                                </div>
-
-                                <div class="col-sm-6">
-                                    <ul class="list-unstyled">
-                                        @for($i=$first; $i<$length; $i++)
-                                            <div id="accordion">
-                                                <div class="row mb-0 text-black">
-                                                    <div class="col-1 mt-3">
-                                                        <i class="czi-book text-muted mr-2"></i>
-                                                    </div>
-                                                    <div class="col-11">
-                                                        <button class="btnF btn-link collapsed text-align-direction" data-toggle="collapse"
-                                                                data-target="#collapseTwo{{ $helps[$i]['id'] }}"
-                                                                aria-expanded="false" aria-controls="collapseTwo">
-                                                            <span class="d-flex align-items-center border-bottom pb-3 mb-3">{{ $helps[$i]['question'] }}</span>
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                                <div id="collapseTwo{{ $helps[$i]['id'] }}" class="collapse"
-                                                     aria-labelledby="headingTwo" data-parent="#accordion">
-                                                    <div class="card-body">
-                                                        {{ $helps[$i]['answer'] }}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        @endfor
-                                    </ul>
-                                </div>
-
-                            </div>
-                        </section>
-                    </section>
-                @else
-                    <div class="col-12">
-                        <div class="d-flex justify-content-center align-items-center pt-4">
-                            <div class="d-flex flex-column justify-content-center align-items-center gap-3">
-                                <img src="{{ dynamicStorage(path: 'public/assets/front-end/img/empty-icons/empty-faqs.svg') }}"
-                                     alt="{{ translate('brand') }}" class="img-fluid" width="100">
-                                <h5 class="text-muted fs-14 font-semi-bold text-center">{{ translate('there_is_no_FAQs') }}</h5>
-                            </div>
+    <div class="container lk-answers">
+        @if (count($helps) > 0)
+            <div class="lk-faq" id="accordion">
+                @foreach($helps as $help)
+                    <div class="lk-faq__one">
+                        <h2><button class="lk-faq__ask collapsed" type="button" data-toggle="collapse"
+                                id="faq-ask-{{ $help['id'] }}" data-target="#collapseTwo{{ $help['id'] }}"
+                                aria-expanded="false" aria-controls="collapseTwo{{ $help['id'] }}">
+                            <span><bdi dir="{{ directionOfWords(words: $help['question']) }}">{{ $help['question'] }}</bdi></span>
+                            <i class="lk-faq__sign" aria-hidden="true"></i>
+                        </button></h2>
+                        <div id="collapseTwo{{ $help['id'] }}" class="collapse"
+                             aria-labelledby="faq-ask-{{ $help['id'] }}" data-parent="#accordion">
+                            <div class="lk-faq__answer"><bdi dir="{{ directionOfWords(words: $help['answer']) }}">{{ $help['answer'] }}</bdi></div>
                         </div>
                     </div>
-                @endif
+                @endforeach
             </div>
-        </div>
+            <div class="lk-answers__none" data-lk-none hidden><x-lk.empty scene="search_none" :title="translate('no_question_has_these_words')" :text="translate('try_one_word_of_it_or_ask_us')" /></div>
+        @else
+            <x-lk.empty scene="chat" :title="translate('there_is_no_FAQs')" :text="translate('ask_us_and_we_answer_you_ourselves')" />
+        @endif
+
+        <aside class="lk-answers__else">
+            <h2>{{ translate('did_not_find_your_answer') }}</h2>
+            <x-lk.button kind="main" :href="route('contacts')" icon="message">{{ translate('ask_us') }}</x-lk.button>
+            <x-lk.button kind="line" :href="route('track-order.index')" icon="truck">{{ translate('where_is_my_order') }}</x-lk.button>
+        </aside>
     </div>
 @endsection
-
-

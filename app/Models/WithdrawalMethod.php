@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsEveryChangeAsOneAction;
+use App\Models\Scopes\WithdrawalMethodMarketScope;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Database\Eloquent\Model;
@@ -25,6 +27,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 class WithdrawalMethod extends Model
 {
     use HasFactory;
+    use RecordsEveryChangeAsOneAction;
 
     /**
      * The attributes that are mass assignable.
@@ -38,6 +41,7 @@ class WithdrawalMethod extends Model
         'is_active',
         'vendor_status',
         'customer_status',
+        'storefront_country',
     ];
 
     /**
@@ -45,6 +49,9 @@ class WithdrawalMethod extends Model
      *
      * @var array
      */
+    /** Which market a row is of decides who reads it; it is no part of what an app or a page is answered. */
+    protected $hidden = ['storefront_country'];
+
     protected $casts = [
         'method_fields' => 'array',
         'is_default' => 'boolean',
@@ -52,6 +59,11 @@ class WithdrawalMethod extends Model
         'vendor_status' => 'boolean',
         'customer_status' => 'boolean',
     ];
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope(new WithdrawalMethodMarketScope(ofACountry: true));
+    }
 
     protected function scopeOfStatus($query, $status): void
     {

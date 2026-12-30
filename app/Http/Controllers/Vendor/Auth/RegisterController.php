@@ -18,6 +18,7 @@ use App\Http\Controllers\BaseController;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Database\Eloquent\Collection;
 use App\Http\Requests\Vendor\VendorAddRequest;
+use App\Models\Admin;
 use Illuminate\Pagination\LengthAwarePaginator;
 use App\Contracts\Repositories\ShopRepositoryInterface;
 use App\Repositories\VendorRegistrationReasonRepository;
@@ -48,20 +49,18 @@ class RegisterController extends BaseController
 
     public function index(?Request $request, ?string $type = null): View|Collection|LengthAwarePaginator|null|callable|RedirectResponse
     {
-        $businessMode = getWebConfig(name: 'business_mode');
-        $vendorRegistration = getWebConfig(name: 'seller_registration');
-        if ((isset($businessMode) && $businessMode == 'single') || (isset($vendorRegistration) && $vendorRegistration == 0)) {
-            ToastMagic::warning(translate('access_denied') . '!!');
+        if (!$this->vendorService->isRegistrationOpen()) {
+            ToastMagic::warning(translate('access_Denied') . '!!');
             return redirect('/');
         }
-        $vendorRegistrationHeader = json_decode($this->businessSettingRepo->getFirstWhere(params: ['type' => 'vendor_registration_header'])['value']);
-        $vendorRegistrationReasons = $this->vendorRegistrationReasonRepo->getListWhere(orderBy: ['priority' => 'desc'], filters: ['status' => 1], dataLimit: 'all');
-        $sellWithUs = json_decode($this->businessSettingRepo->getFirstWhere(params: ['type' => 'vendor_registration_sell_with_us'])['value']);
-        $downloadVendorApp = json_decode($this->businessSettingRepo->getFirstWhere(params: ['type' => 'download_vendor_app'])['value']);
-        $businessProcess = json_decode($this->businessSettingRepo->getFirstWhere(params: ['type' => 'business_process_main_section'])['value']);
-        $businessProcessStep = json_decode($this->businessSettingRepo->getFirstWhere(params: ['type' => 'business_process_step'])['value']);
+        $vendorRegistrationHeader = json_decode($this->businessSettingRepo->getFirstWhere(params: ['type' => 'vendor_registration_header'])['value'] ?? '');
+        $vendorRegistrationReasons = $this->vendorRegistrationReasonRepo->getListWhere(orderBy: ['priority' => 'asc'], filters: ['status' => 1], dataLimit: 'all');
+        $sellWithUs = json_decode($this->businessSettingRepo->getFirstWhere(params: ['type' => 'vendor_registration_sell_with_us'])['value'] ?? '');
+        $downloadVendorApp = json_decode($this->businessSettingRepo->getFirstWhere(params: ['type' => 'download_vendor_app'])['value'] ?? '');
+        $businessProcess = json_decode($this->businessSettingRepo->getFirstWhere(params: ['type' => 'business_process_main_section'])['value'] ?? '');
+        $businessProcessStep = json_decode($this->businessSettingRepo->getFirstWhere(params: ['type' => 'business_process_step'])['value'] ?? '');
         $helpTopics = $this->helpTopicRepo->getListWhere(
-            orderBy: ['id' => 'desc'],
+            orderBy: ['ranking' => 'asc'],
             filters: ['type' => 'vendor_registration', 'status' => '1'],
             dataLimit: 'all');
         return view(VIEW_FILE_NAMES['seller_registration'], compact('vendorRegistrationHeader', 'vendorRegistrationReasons', 'sellWithUs', 'downloadVendorApp', 'helpTopics', 'businessProcess', 'businessProcessStep'));
@@ -69,6 +68,11 @@ class RegisterController extends BaseController
 
     public function add(VendorAddRequest $request): JsonResponse
     {
+        if (!$this->vendorService->isRegistrationOpen()) {
+            return response()->json([
+                'error' => translate('access_Denied') . '!!',
+            ]);
+        }
         $result = RecaptchaService::verificationStatus(request: $request, session: SessionKey::VENDOR_RECAPTCHA_KEY, action: "register");
         if ($result && !$result['status']) {
             if ($request->ajax()) {
@@ -77,8 +81,7 @@ class RegisterController extends BaseController
                 ]);
             }
         }
-        $adminEmail = $this->adminRepo->getFirstWhere(['admin_role_id' => 1]);
-        if ($adminEmail && isset($adminEmail['email']) && $request['email'] === $adminEmail['email']) {
+        if (Admin::masterAdminUsesEmail($request['email'])) {
             return response()->json([
                 'error' => translate('Email_already_exist_please_try_another_email'),
             ]);

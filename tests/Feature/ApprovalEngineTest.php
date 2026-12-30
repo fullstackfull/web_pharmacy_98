@@ -39,16 +39,16 @@ class ApprovalEngineTest extends TestCase
             $t->string('reference', 60)->unique();
             $t->string('workflow', 60);
             $t->string('subject_type', 100)->nullable();
-            $t->string('subject_id', 191)->nullable();
+            $t->unsignedBigInteger('subject_id')->nullable();
             $t->string('status', 20)->default('pending');
             $t->decimal('amount', 24, 4)->nullable();
             $t->string('currency', 10)->nullable();
-            $t->unsignedTinyInteger('required_approvals')->default(1);
-            $t->unsignedTinyInteger('approvals_count')->default(0);
+            $t->unsignedInteger('required_approvals')->default(1);
+            $t->unsignedInteger('approvals_count')->default(0);
             $t->string('requested_by_type', 20)->nullable();
             $t->unsignedBigInteger('requested_by')->nullable();
             $t->text('request_note')->nullable();
-            $t->json('payload')->nullable();
+            $t->text('payload')->nullable();
             $t->timestamp('decided_at')->nullable();
             $t->text('decision_note')->nullable();
             $t->timestamps();
@@ -57,8 +57,8 @@ class ApprovalEngineTest extends TestCase
             $t->id();
             $t->unsignedBigInteger('approval_request_id');
             $t->string('decision', 20);
-            $t->string('actor_type', 20)->nullable();
-            $t->unsignedBigInteger('actor_id')->nullable();
+            $t->string('actor_type', 20);
+            $t->unsignedBigInteger('actor_id');
             $t->string('actor_name', 191)->nullable();
             $t->text('note')->nullable();
             $t->timestamps();
@@ -76,7 +76,7 @@ class ApprovalEngineTest extends TestCase
             $t->json('after')->nullable();
             $t->json('context')->nullable();
             $t->string('ip_address', 45)->nullable();
-            $t->string('user_agent', 255)->nullable();
+            $t->text('user_agent')->nullable();
             $t->timestamps();
         });
 

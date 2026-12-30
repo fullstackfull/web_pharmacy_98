@@ -10,6 +10,8 @@ use App\Services\Analytics\Support\BotDetector;
 use App\Services\Analytics\Support\CampaignDestination;
 use App\Services\Analytics\Support\PathNormalizer;
 use Illuminate\Http\Request;
+use Tests\Support\BuildsTheSettingsTable;
+use Tests\Support\ReadsWhatTheRoleFormsOffer;
 use Tests\TestCase;
 
 /**
@@ -18,6 +20,15 @@ use Tests\TestCase;
  */
 class AnalyticsPipelineTest extends TestCase
 {
+    use BuildsTheSettingsTable;
+    use ReadsWhatTheRoleFormsOffer;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->buildTheSettingsTable();
+    }
+
     // ── Attribution ──────────────────────────────────────────────────────────────────────────
 
     public function test_an_explicit_campaign_tag_beats_the_referrer_that_carried_it(): void
@@ -187,15 +198,12 @@ class AnalyticsPipelineTest extends TestCase
     {
         // A capability the controller checks but the editor never offers can only be granted by
         // editing the database by hand.
-        $editors = file_get_contents(resource_path('views/admin-views/custom-role/create.blade.php'))
-            . file_get_contents(resource_path('views/admin-views/custom-role/edit.blade.php'));
-
-        $this->assertSame(2, substr_count($editors, 'AnalyticsPermissionService::all()'));
+        $this->assertBothRoleFormsOffer(array_keys(AnalyticsPermissionService::all()));
     }
 
     public function test_an_unauthenticated_visitor_holds_no_capability(): void
     {
-        $permissions = new AnalyticsPermissionService();
+        $permissions = app(AnalyticsPermissionService::class);
 
         foreach (array_keys(AnalyticsPermissionService::all()) as $capability) {
             $this->assertFalse($permissions->can($capability));
@@ -219,7 +227,7 @@ class AnalyticsPipelineTest extends TestCase
         // The check used to skip when admin_roles was absent, which is every run in this repo — so
         // the thing it protects against was never actually checked anywhere.
         $migration = file_get_contents(
-            (string) collect(glob(database_path('migrations/*_widen_admin_role_module_access.php')))->first()
+            (string) collect(glob(database_path('installation-tables/*_widen_admin_role_module_access.php')))->first()
         );
 
         $this->assertStringContainsString(

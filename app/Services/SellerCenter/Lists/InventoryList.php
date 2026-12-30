@@ -2,11 +2,14 @@
 
 namespace App\Services\SellerCenter\Lists;
 
+use App\Models\OrderDetail;
 use App\Models\Product;
 use App\Models\StockMovement;
 use App\Services\Marketplace\InventoryService;
 use App\Services\Marketplace\StockPolicy;
 use App\Services\SellerCenter\Status;
+use App\Services\SellerCenter\TableFilters;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
@@ -52,9 +55,15 @@ class InventoryList
             });
         }
 
+        $ids = TableFilters::idsOf($request->query('ids'));
+        if ($ids !== []) {
+            $query->whereIn('id', $ids);
+        }
+
         match ($view) {
             'out_of_stock' => $query->where('current_stock', '<=', 0),
             'low_stock' => $query->where('current_stock', '>', 0)->where('current_stock', '<=', max(1, $threshold)),
+            'reserved' => $query->whereIn('id', array_keys($this->reservedFor($sellerId))),
             default => null,
         };
 
@@ -104,20 +113,18 @@ class InventoryList
             return 0;
         }
 
-        return (int) DB::table('order_details')
-            ->join('orders', 'orders.id', '=', 'order_details.order_id')
-            ->where('order_details.seller_id', $sellerId)
-            ->whereIn('orders.order_status', ['confirmed', 'processing', 'out_for_delivery'])
-            ->sum('order_details.qty');
+        return (int) OrderDetail::ofSeller(sellerId: $sellerId)
+            ->whereHas('order', fn ($query) => $query->whereIn('order_status', ['confirmed', 'processing', 'out_for_delivery']))
+            ->sum('qty');
     }
 
     /**
-     * Reserved units per product, for the rows on screen only.
+     * Reserved units per product: of the rows on screen, or of the whole shop when none are named.
      *
-     * @param  array<int, int>  $productIds
+     * @param  array<int, int>|null  $productIds
      * @return array<int, int>
      */
-    public function reservedFor(int $sellerId, array $productIds): array
+    public function reservedFor(int $sellerId, ?array $productIds = null): array
     {
         if ($productIds === [] || !Schema::hasTable('order_details')) {
             return [];
@@ -127,7 +134,7 @@ class InventoryList
             ->join('orders', 'orders.id', '=', 'order_details.order_id')
             ->where('order_details.seller_id', $sellerId)
             ->whereIn('orders.order_status', ['confirmed', 'processing', 'out_for_delivery'])
-            ->whereIn('order_details.product_id', $productIds)
+            ->when($productIds !== null, static fn ($lines) => $lines->whereIn('order_details.product_id', $productIds))
             ->groupBy('order_details.product_id')
             ->pluck(DB::raw('SUM(order_details.qty) as reserved'), 'order_details.product_id')
             ->map(fn ($value) => (int) $value)
@@ -208,6 +215,16 @@ class InventoryList
         );
     }
 
+    /** @return Builder<StockMovement> every movement of the type and the product the screen shows, on all of its pages */
+    public function allMovements(int $sellerId, Request $request): Builder
+    {
+        return $this->inventory->recentMovements(
+            productId: $request->query('product_id') ? (int) $request->query('product_id') : null,
+            type: $request->query('type') ?: null,
+            sellerId: $sellerId,
+        );
+    }
+
     /** Movement types come from the server, never a hard-coded client list (handoff 07.9). */
     public function movementTypes(): Collection
     {
@@ -220,8 +237,9 @@ class InventoryList
     public function filterFields(): array
     {
         return [
+            'ids' => ['label' => 'the_ones_you_came_for', 'type' => TableFilters::IDS],
             'state' => ['label' => 'state', 'type' => 'enum', 'group' => 'inventory', 'options' => [
-                ['value' => 'low_stock', 'label' => translate('low_stock')],
+                ['value' => 'low_stock', 'label' => translate('Low_Stock')],
                 ['value' => 'out_of_stock', 'label' => translate('out_of_stock')],
             ]],
         ];
@@ -229,7 +247,7 @@ class InventoryList
 
     public function view(Request $request): string
     {
-        $view = (string) $request->query('view', 'all');
+        $view = (string) ($request->query('state') ?: $request->query('view') ?: 'all');
 
         return array_key_exists($view, self::VIEWS) ? $view : 'all';
     }

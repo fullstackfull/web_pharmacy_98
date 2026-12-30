@@ -52,7 +52,8 @@ class SellerSecurityCentreTest extends TestCase
             $table->string('f_name')->nullable();
             $table->string('l_name')->nullable();
             $table->string('status', 20)->default('approved');
-            $table->string('auth_token')->nullable();
+            $table->text('auth_token')->nullable();
+            $table->timestamp('deleted_at')->nullable();
             $table->timestamps();
         });
         Schema::create('seller_roles', function (Blueprint $table) {
@@ -83,9 +84,9 @@ class SellerSecurityCentreTest extends TestCase
             $table->string('action', 60);
             $table->string('subject_type', 60)->nullable();
             $table->string('subject_id', 60)->nullable();
-            $table->text('before')->nullable();
-            $table->text('after')->nullable();
-            $table->text('context')->nullable();
+            $table->json('before')->nullable();
+            $table->json('after')->nullable();
+            $table->json('context')->nullable();
             $table->string('ip_address', 60)->nullable();
             $table->text('user_agent')->nullable();
             $table->timestamps();

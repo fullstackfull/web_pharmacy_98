@@ -6,6 +6,8 @@
      DOMContentLoaded, so a page opts in by pushing these assets — there is no init
      code to call, and rendering them from a stack keeps the exact script position
      and execution order the layout had. --}}
+<script>window.lkNeeds('phone');</script>
 <script src="{{ dynamicAsset(path: 'public/assets/backend/libs/intl-tel-input/js/intlTelInput.js') }}"></script>
 <script src="{{ dynamicAsset(path: 'public/assets/backend/libs/intl-tel-input/js/utils.js') }}"></script>
+@include('partials._words-of-borrowed-parts')
 <script src="{{ dynamicAsset(path: 'public/assets/backend/libs/intl-tel-input/js/intlTelInout-validation.js') }}"></script>

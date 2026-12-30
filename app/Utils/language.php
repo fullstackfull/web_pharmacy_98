@@ -1,8 +1,17 @@
 <?php
 
+use App\Services\Commerce\RuleWords;
+use App\Services\Localization\DateInWords;
+use App\Services\Localization\NamesAnInstallationGives;
+use App\Services\Localization\NamesOfTheMonths;
+use App\Services\Localization\NumberInWords;
+use App\Utils\RequestArea;
+use Carbon\CarbonInterval;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
+use App\Utils\AtomicFile;
 
 if (!function_exists('translate')) {
     function translate($key = null): string|null
@@ -12,35 +21,26 @@ if (!function_exists('translate')) {
             App::setLocale($local);
             $key = getOrPutTranslateMessageValueByKey(local: $local, key: $key);
         }
-        App::setLocale(getLanguageCode(country_code: $local));
+        if (!isApiRequest()) {
+            App::setLocale(getLanguageCode(country_code: $local));
+        }
         return $key;
     }
 
     function getOrPutTranslateMessageValueByKey(string $local, string $key): array|string|null
     {
         try {
-            $translatedMessagesArray = include(base_path('resources/lang/' . $local . '/messages.php'));
-            $newMessagesArray = include(base_path('resources/lang/' . $local . '/new-messages.php'));
+            $translatedMessagesArray = messagesOfLanguageFile(path: base_path('resources/lang/' . $local . '/messages.php'));
+            $newMessagesArray = messagesOfLanguageFile(path: base_path('resources/lang/' . $local . '/new-messages.php'));
             $key = str_replace('"', '', $key);
             $key = str_replace(' ', '_', $key);
             $processedKey = ucfirst(str_replace('_', ' ', removeSpecialCharacters($key)));
 
-            if (!array_key_exists($key, $translatedMessagesArray) && !array_key_exists($key, $newMessagesArray)) {
-                $newMessagesArray[$key] = $processedKey;
+            $isKnown = array_key_exists($key, $translatedMessagesArray) || array_key_exists($key, $newMessagesArray);
 
-                // var_export, not string concatenation: a translation carrying a quote, a
-                // backslash or a $ used to be written into a double-quoted PHP string as-is, which
-                // made the file unparsable — and this file is included on EVERY translate() call,
-                // so one such value took the whole site down with a fatal on every request.
-                $languageFileContents = "<?php\n\nreturn [\n";
-                foreach ($newMessagesArray as $languageKey => $value) {
-                    $languageFileContents .= "\t" . var_export((string) $languageKey, true)
-                        . ' => ' . var_export((string) $value, true) . ",\n";
-                }
-                $languageFileContents .= "];\n";
-
+            if (!$isKnown && !isTranslationKeyWithMarkup(key: $key)) {
                 $targetPath = base_path('resources/lang/' . $local . '/new-messages.php');
-                file_put_contents($targetPath, $languageFileContents);
+                addNewTranslationMessage(path: $targetPath, key: $key, message: $processedKey);
 
                 // Two caches still hold the PRE-write copy of the file we just rewrote, and both
                 // answer the next translate() call in this same request with stale data:
@@ -52,12 +52,14 @@ if (!function_exists('translate')) {
                 //     __('new-messages.<key>') against the copy read before the write, printing the
                 //     raw key — "New-messages.free_delivery" instead of "Free delivery".
                 if (function_exists('opcache_invalidate')) {
-                    opcache_invalidate($targetPath, true);
+                    @opcache_invalidate($targetPath, true);
                 }
                 $translator = app('translator');
                 $translator->load('*', 'new-messages', $local);
                 $translator->addLines(['new-messages.' . $key => $processedKey], $local);
 
+                $message = $processedKey;
+            } elseif (!$isKnown) {
                 $message = $processedKey;
             } elseif (array_key_exists($key, $translatedMessagesArray)) {
                 $message = __('messages.' . $key);
@@ -73,7 +75,103 @@ if (!function_exists('translate')) {
             report($exception);
             $message = ucfirst(str_replace('_', ' ', removeSpecialCharacters(str_replace("\'", "'", $key))));
         }
-        return $local == 'en' ? ucfirst($message) : $message;
+        // A name that begins small on purpose (iPhone, cURL) stays as it is written, and so does the word that only ever stands between two figures.
+        return $local == 'en' && !preg_match('/^(?:[a-z][A-Z]|of$)/', (string) $message) ? ucfirst($message) : $message;
+    }
+}
+
+if (!function_exists('messagesOfLanguageFile')) {
+    /**
+     * A page asks for hundreds of words and the two files are a megabyte and a half, which PHP reads anew for each word when OPcache does not hold
+     * them: on the command line, and for as long as a file is younger than the request. They are read once, and again when the file is another one.
+     */
+    function messagesOfLanguageFile(string $path): array
+    {
+        static $read = [];
+        clearstatcache();
+        $version = is_file($path) ? [fileinode($path), filesize($path), filemtime($path)] : null;
+
+        if ($version === null || ($read[$path]['version'] ?? null) !== $version) {
+            $read[$path] = ['version' => $version, 'messages' => include($path)];
+        }
+
+        return $read[$path]['messages'];
+    }
+}
+
+if (!function_exists('translateIfKnown')) {
+    /**
+     * What a record holds and somebody may have typed: the title of a notification, the reference of a wallet movement. It is translated when it
+     * is a word of the platform and shown as it is otherwise. translate() would write it into the language file, where every order number and
+     * every title became a row of the admin's translation screen.
+     */
+    function translateIfKnown(?string $text): string
+    {
+        $folder = base_path('resources/lang/' . getDefaultLanguage());
+        $key = str_replace(['"', ' '], ['', '_'], (string) $text);
+        $isKnown = array_key_exists($key, messagesOfLanguageFile(path: "$folder/messages.php")) || array_key_exists($key, messagesOfLanguageFile(path: "$folder/new-messages.php"));
+
+        return $isKnown ? (string) translate($key) : (string) $text;
+    }
+}
+
+if (!function_exists('nameForItsReaders')) {
+    /** A name out of a row of the shop, for whoever reads the page: one an installation gave in English is said in their language, and one somebody wrote stays as it is. */
+    function nameForItsReaders(?string $name): string
+    {
+        $said = getDefaultLanguage() === 'en' ? null : NamesAnInstallationGives::inTheLanguageOfThePage(name: (string) $name);
+
+        return $said ?? (string) $name;
+    }
+}
+
+if (!function_exists('addNewTranslationMessage')) {
+    /**
+     * Adds a message to a language file. Every request that renders a page with a key the file does not know does it at the same moment, so the
+     * file is read again once the lock is held (a key that another request added meanwhile stays, with its text) and replaced in one step.
+     * Where the file system has no locks the key is added without one, as it was before the lock: a key that a concurrent add loses is added again
+     * by the next request that renders it, and there is no screen that could tell anyone the page could not store it.
+     */
+    function addNewTranslationMessage(string $path, string $key, string $message): void
+    {
+        AtomicFile::rewrite(path: $path, change: function () use ($path, $key, $message): string {
+            if (function_exists('opcache_invalidate')) {
+                @opcache_invalidate($path, true);
+            }
+            $messages = include $path;
+            $messages[$key] ??= $message;
+
+            return getLanguageFileContents(messages: $messages);
+        }, lockIsRequired: false);
+    }
+}
+
+if (!function_exists('getLanguageFileContents')) {
+    /**
+     * The text of a language file. var_export, not string concatenation: a translation carrying a quote, a backslash or a $ used to be written
+     * into a double-quoted PHP string as-is, which made the file unparsable (or ran it) — and this file is included on EVERY translate() call,
+     * so one such value took the whole site down with a fatal on every request.
+     */
+    function getLanguageFileContents(array $messages): string
+    {
+        $contents = "<?php\n\nreturn [\n";
+        foreach ($messages as $key => $value) {
+            $contents .= "\t" . var_export((string) $key, true) . ' => ' . var_export((string) $value, true) . ",\n";
+        }
+
+        return $contents . "];\n";
+    }
+}
+
+if (!function_exists('isTranslationKeyWithMarkup')) {
+    /**
+     * A page may hand translate() a value a visitor chose (`translate(request('type'))`), and a key that was not known is written into the
+     * language file, which the admin's translation screen lists. A key that holds a tag or a control character is never stored: its text is
+     * shown with the characters removed, and nothing a visitor typed becomes a row of the admin's screen.
+     */
+    function isTranslationKeyWithMarkup(string $key): bool
+    {
+        return preg_match('/[<>\x00-\x1F\x7F]/', $key) === 1;
     }
 }
 
@@ -100,21 +198,37 @@ if (!function_exists('removeSpecialCharacters')) {
     }
 }
 
+if (!function_exists('isApiRequest')) {
+    /** The API names its language in a header, which its middleware turns into the locale of the whole request. */
+    function isApiRequest(): bool
+    {
+        return request()->segment(1) === 'api';
+    }
+}
+
+if (!function_exists('addressTypeName')) {
+    /** What an address calls itself. The word for somebody's home is not, in every language, the word for a store's first page, nor is "other" the word for other people. */
+    function addressTypeName(?string $type): string
+    {
+        return (string) match (strtolower((string) $type)) {
+            'home' => translate('address_type_home'),
+            'others' => translate('address_type_others'),
+            default => translate($type),
+        };
+    }
+}
+
 if (!function_exists('getDefaultLanguage')) {
     function getDefaultLanguage(): string
     {
-        if (strpos(url()->current(), '/api')) {
+        if (RequestArea::isApi()) {
             $lang = App::getLocale();
         } elseif (session()->has('local')) {
             $lang = session('local');
         } else {
-            $data = getWebConfig('language');
             $code = 'en';
             $direction = 'ltr';
-            // Guard: when the `language` business setting is missing (fresh or partially configured
-            // install) getWebConfig() returns null, and foreach(null) fatals — which would break
-            // every translate() call, i.e. the whole UI. Fall back to the defaults set above.
-            foreach ((is_iterable($data) ? $data : []) as $ln) {
+            foreach (webConfigList(name: 'language') as $ln) {
                 if (array_key_exists('default', $ln) && $ln['default']) {
                     $code = $ln['code'];
                     if (array_key_exists('direction', $ln)) {
@@ -130,11 +244,23 @@ if (!function_exists('getDefaultLanguage')) {
     }
 }
 
+if (!function_exists('readTheWebsiteIn')) {
+    /**
+     * The language of this visit from here on. The direction goes with it: once the session holds a language, nobody asks for its direction again.
+     *
+     * @param array<string, mixed> $language an entry of the shop's list of languages
+     */
+    function readTheWebsiteIn(array $language): void
+    {
+        session()->put('local', $language['code']);
+        session()->put('direction', $language['direction'] ?? 'ltr');
+    }
+}
+
 if (!function_exists('getLanguageName')) {
     function getLanguageName(string $key): string
     {
-        $values = getWebConfig('language');
-        foreach ($values as $value) {
+        foreach (webConfigList(name: 'language') as $value) {
             if ($value['code'] == $key) {
                 $key = $value['name'];
             }
@@ -415,6 +541,11 @@ if (!function_exists('getLanguageCode')) {
 if (!function_exists('getLanguageCode')) {
     function getLanguageCode(string $country_code): string
     {
+        // The Arabic of Kuwait is kept under `ks`, which is the code of no country: without this its dates and refusals are written in English.
+        if (strtolower($country_code) === 'ks') {
+            return 'ar';
+        }
+
         $scripts = [];
         if (Str::contains($country_code, '-')) {
             $countryCodeArr = explode('-', $country_code);
@@ -431,6 +562,171 @@ if (!function_exists('getLanguageCode')) {
             }
         }
         return "en";
+    }
+}
+
+if (!function_exists('languageNameForItsReaders')) {
+    /** The name a language has among those who read it. A name the shop chose itself is left as it is. */
+    function languageNameForItsReaders(string $code, string $name): string
+    {
+        $locale = getLanguageCode(country_code: $code);
+        if (!class_exists(Locale::class) || strcasecmp(trim($name), (string) Locale::getDisplayLanguage($locale, 'en')) !== 0) {
+            return $name;
+        }
+
+        return Str::ucfirst(Locale::getDisplayLanguage($locale, $locale));
+    }
+}
+
+if (!function_exists('dateForItsReaders')) {
+    /** A date with its month, its half of the day and its comma in the writing of the language the page is read in. */
+    function dateForItsReaders(mixed $date, string $format): string
+    {
+        if (empty($date)) {
+            return '';
+        }
+
+        $locale = getLanguageCode(country_code: getDefaultLanguage());
+        $written = DateInWords::of(date: Carbon::parse($date), locale: $locale, format: $format);
+
+        return $locale === 'ar' ? str_replace(',', '،', $written) : $written;
+    }
+}
+
+if (!function_exists('waitingTime')) {
+    /** How long somebody still has to wait, as the reader says it: "دقيقتين 5 ثواني". The shop's Arabic is called `sa`, which is Sanskrit to the library that writes the times. */
+    function waitingTime(int|float $seconds): string
+    {
+        return CarbonInterval::seconds($seconds)->cascade()->locale(getLanguageCode(country_code: getDefaultLanguage()))->forHumans();
+    }
+}
+
+if (!function_exists('sideBySide')) {
+    /**
+     * Facts said one after the other in one line of text, parted by the comma of the script the page is read in. Where they stand in markup, the layout parts them.
+     *
+     * @param array<array-key, string|int|float|null> $facts an empty one is left out
+     */
+    function sideBySide(array $facts): string
+    {
+        return implode(Session::get('direction') === 'rtl' ? '، ' : ', ', array_filter($facts, static fn (string|int|float|null $fact): bool => trim((string) $fact) !== ''));
+    }
+}
+
+if (!function_exists('beforeOneNamedInASentence')) {
+    /** What parts the things a sentence names, "one, two and three", as it stands before the one at $place of $all. Arabic writes its "and" onto the word that follows. */
+    function beforeOneNamedInASentence(int $place, int $all): string
+    {
+        return match (true) {
+            $place === 0 => '',
+            $place === $all - 1 => ' ' . RuleWords::andThen(),
+            default => Session::get('direction') === 'rtl' ? '، ' : ', ',
+        };
+    }
+}
+
+if (!function_exists('asked')) {
+    /** A question with exactly one mark at its end, in the script the page is read in, whether its text already has one, two or none. */
+    function asked(?string $question): string
+    {
+        $mark = match (true) {
+            Session::get('direction') === 'rtl' => '؟',
+            Session::get('local') === 'fr' => "\u{00A0}?",
+            default => '?',
+        };
+
+        return preg_replace('/[\s?؟.!:]+$/u', '', (string) $question) . $mark;
+    }
+}
+
+if (!function_exists('isReadFromTheRight')) {
+    /**
+     * Whether the reader's language is written from the right. It asks for the language first, because a visit that has chosen none holds no
+     * direction until somebody does; an app holds no session at all, so its direction is the one of the language it asks in.
+     */
+    function isReadFromTheRight(): bool
+    {
+        $language = getDefaultLanguage();
+        if (RequestArea::isApi()) {
+            return collect(webConfigList(name: 'language'))->pluck('direction', 'code')->get($language) === 'rtl';
+        }
+
+        return Session::get('direction') === 'rtl';
+    }
+}
+
+if (!function_exists('directionOfWords')) {
+    /**
+     * Which way words are read that somebody wrote in a language of his own: an English question on an Arabic page keeps its mark at its end.
+     * One Arabic letter is enough for "rtl", because a sentence that only begins with the name of a brand is still an Arabic one.
+     */
+    function directionOfWords(?string $words): string
+    {
+        return preg_match('/\p{Arabic}/u', (string) $words) === 1 ? 'rtl' : 'ltr';
+    }
+}
+
+if (!function_exists('countedWord')) {
+    /** The word beside a number in the form its language asks for: "أيام" beside 5, "يومًا" beside 14, "day" beside 1. */
+    function countedWord(string $of, int|float $count): string
+    {
+        $forms = formsOfACountedWord(of: $of);
+
+        return $forms[NumberInWords::placeOfItsForm(count: $count, forms: count($forms), language: getDefaultLanguage())];
+    }
+}
+
+if (!function_exists('countOf')) {
+    /** The number and its word: "5 أيام", "14 يومًا", "1 day". Arabic says one and two with the word alone and writes no figure: "يوم واحد", "يومين". */
+    function countOf(string $of, int|float $count): string
+    {
+        $forms = formsOfACountedWord(of: $of);
+        if (count($forms) === 3 && ($count == 1 || $count == 2)) {
+            $isFeminine = str_ends_with($forms[0], 'ة');
+            $dual = in_array($of, ['second', 'minute', 'hour', 'day', 'week', 'month', 'time'], true) ? 'ين' : 'ان';
+
+            return $count == 1 ? $forms[0] . "\u{00A0}" . ($isFeminine ? 'واحدة' : 'واحد') : ($isFeminine ? mb_substr($forms[0], 0, -1) . 'ت' : $forms[0]) . $dual;
+        }
+
+        return NumberInWords::figure(number: $count, language: getDefaultLanguage()) . "\u{00A0}" . countedWord(of: $of, count: $count);
+    }
+}
+
+if (!function_exists('formsOfACountedWord')) {
+    /**
+     * The forms a language gives the word of something that is counted. Arabic has three (one, three to ten, eleven to ninety-nine), English two,
+     * Bengali and Hindi one; they stand in one text with bars between them.
+     *
+     * @return list<string>
+     */
+    function formsOfACountedWord(string $of): array
+    {
+        return explode('|', lcfirst(match ($of) {
+            'second' => translate('counted_seconds'),
+            'minute' => translate('counted_minutes'),
+            'hour' => translate('counted_hours'),
+            'day' => translate('counted_days'),
+            'week' => translate('counted_weeks'),
+            'month' => translate('counted_months'),
+            'piece' => translate('counted_pieces'),
+            'point' => translate('counted_points'),
+            'order' => translate('counted_orders'),
+            'product' => translate('counted_products'),
+            'customer' => translate('counted_customers'),
+            'person' => translate('counted_people'),
+            'time' => translate('counted_times'),
+            'file' => translate('counted_files'),
+            'article' => translate('counted_articles'),
+            'review' => translate('counted_reviews'),
+            'section' => translate('counted_sections'),
+            'change' => translate('counted_changes'),
+            'message' => translate('counted_messages'),
+            'seller' => translate('counted_sellers'),
+            'settlement' => translate('counted_settlements'),
+            'value' => translate('counted_values'),
+            'text' => translate('counted_words'),
+            'style' => translate('counted_styles'),
+        }));
     }
 }
 

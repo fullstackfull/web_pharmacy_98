@@ -107,7 +107,7 @@ class IntegrationsPanel implements Panel
      * cannot be derived from the measurements. Each entry names the file the call is made from and
      * the client it uses, because the client decides whether the one missing middleware would catch
      * it — Http:: calls would, raw curl_exec and vendor SDKs would not, and a page that said "not
-     * instrumented" without that distinction would make thirteen jobs look like one.
+     * instrumented" without that distinction would make several jobs look like one.
      *
      * `service_keys` are the values a future recorder would plausibly write into the service column;
      * they are matched case-insensitively against what is actually in the table so an entry lights
@@ -118,10 +118,10 @@ class IntegrationsPanel implements Panel
             'key' => 'payment_gateways',
             'name' => 'Payment gateways',
             'category' => 'payments',
-            'detail' => '14 gateway controllers: Bkash, FlutterwaveV3, LiqPay, MercadoPago, Paymera, Paymob, PayPal, Paystack, PayTabs, Paytm, RazorPay, SenangPay, SslCommerz, Stripe. A fifteenth copy of the Paystack flow sits in app/Packages/PaystackGateway/NewPaystackController.php with two more curl_exec, unrouted and referenced by nothing, so it is not counted here.',
-            'client' => 'Nine raw curl_exec (Bkash, FlutterwaveV3, LiqPay, Paymob, PayPal, Paystack, PayTabs, Paytm, SslCommerz), three vendor SDKs (Stripe, RazorPay, MercadoPago), Http::withBasicAuth in PaymeraController, and no outbound call at all in SenangPay',
-            'seam' => 'app/Http/Controllers/Payment_Methods/*Controller.php (PaymeraController.php:88,129 is the one Http:: caller; SenangPayController.php only renders a signed redirect form)',
-            'recorder' => 'Thirteen of the fourteen are invisible to an Http:: middleware, and not for one reason: the nine curl gateways need each curl_exec wrapped in a DependencyRecorder::measure(service, operation, callable) helper, and the three SDK gateways need that wrapper around the SDK call instead, which is a different edit in a different place. Twelve jobs after the middleware exists, not one — SenangPay needs nothing because it never calls out.',
+            'detail' => '14 gateway controllers: Bkash, FlutterwaveV3, LiqPay, MercadoPago, Paymera, Paymob, PayPal, Paystack, PayTabs, Paytm, RazorPay, SenangPay, SslCommerz, Stripe. A fifteenth, unrouted copy of the Paystack flow sat in app/Packages/PaystackGateway/NewPaystackController.php with two more curl_exec; it was deleted on 2026-12-04, so the fourteen above are all of them.',
+            'client' => 'Http:: in ten (Bkash, FlutterwaveV3, LiqPay, MercadoPago, Paymera, PayPal, Paystack, PayTabs, Paytm, SslCommerz), raw curl_exec in part of Paymob, two vendor SDKs (Stripe, RazorPay), and no outbound call at all in SenangPay',
+            'seam' => 'app/Http/Controllers/Payment_Methods/*Controller.php (all of the ten but Paymera call out through app/Services/Payments/GatewayAnswer.php; SenangPayController.php only renders a signed redirect form, and the curl_exec helpers left in PaytmController.php have no caller)',
+            'recorder' => 'Ten of the fourteen are caught by one Http::globalMiddleware. The rest are not, and not for one reason: the curl_exec left in Paymob needs a DependencyRecorder::measure(service, operation, callable) helper around it, and the two SDK gateways need that wrapper around the SDK call instead, which is a different edit in a different place. Three jobs after the middleware exists, not one — SenangPay needs nothing because it never calls out.',
             'service_keys' => ['stripe', 'paypal', 'razorpay', 'razor_pay', 'sslcommerz', 'ssl_commerz', 'paystack', 'flutterwave', 'mercadopago', 'paytabs', 'paytm', 'paymob', 'paymera', 'senangpay', 'senang_pay', 'bkash', 'liqpay', 'payment'],
             'settings' => ['table' => 'addon_settings', 'type' => 'payment_config'],
         ],
@@ -131,7 +131,7 @@ class IntegrationsPanel implements Panel
             'category' => 'payments',
             'detail' => 'A second, older code path to the same gateway, separate from the controller above. Nothing outside these files references App\\Library\\sslcommerz, so no traffic is going missing here today — it is listed because the files ship and the first caller would be unrecorded.',
             'client' => 'raw curl_exec',
-            'seam' => 'app/Library/sslcommerz/AbstractSslCommerz.php:47,66 and SslCommerzNotification.php:60,73',
+            'seam' => 'app/Library/sslcommerz/AbstractSslCommerz.php:46,57 and SslCommerzNotification.php:60,64',
             'recorder' => 'Same wrapper as the curl gateways. Listed separately because porting SslCommerzPaymentController would not cover it.',
             'service_keys' => ['sslcommerz', 'ssl_commerz'],
             'settings' => ['table' => 'addon_settings', 'type' => 'payment_config', 'key' => 'ssl_commerz'],
@@ -153,7 +153,7 @@ class IntegrationsPanel implements Panel
             'category' => 'messaging',
             'detail' => 'Fourteen providers have an addon_settings row. app/Traits/SmsGateway.php implements all fourteen and app/Utils/SMSModule.php reimplements the first six — Twilio, Nexmo, 2Factor, MSG91, Releans, AlphanetSMS. Every one returns the literal string "error" or "not_found" on failure and persists nothing.',
             'client' => 'Twilio SDK (new Client), raw curl_exec for twelve providers, Guzzle for the 019_sms token fetch, and Http::get for global_sms alone',
-            'seam' => 'app/Traits/SmsGateway.php:99 (Twilio SDK), :418 (Guzzle), :488 (Http::get) and twelve curl_exec sites; app/Utils/SMSModule.php:62, :95, :128, :161, :198, :227 duplicates six of them',
+            'seam' => 'app/Traits/SmsGateway.php:99 (Twilio SDK), :418 (Guzzle), :487 (Http::get) and twelve curl_exec sites; app/Utils/SMSModule.php sends through six of them: five over Http:: and Twilio through its SDK',
             'recorder' => 'Two send() methods reach these providers and different callers reach different ones, so wrapping one leaves the other blind. Only global_sms goes through Laravel\'s HTTP client; the Twilio SDK, the Guzzle client and every curl_exec miss the middleware.',
             'service_keys' => ['sms', 'twilio', 'nexmo', 'vonage', 'msg91', 'releans', 'alphanet'],
             'settings' => ['table' => 'addon_settings', 'type' => 'sms_config'],
@@ -219,8 +219,8 @@ class IntegrationsPanel implements Panel
             'category' => 'auth',
             'detail' => 'Apple token exchange plus the provider profile fetches behind social login.',
             'client' => 'Guzzle (new Client) and Http::asForm',
-            'seam' => 'app/Http/Controllers/RestAPI/v1/auth/SocialAuthController.php:44,77,228,263',
-            'recorder' => 'The Http:: half is caught by the middleware; the two `new Client()` call sites are not and need porting or wrapping.',
+            'seam' => 'app/Http/Controllers/RestAPI/v1/auth/SocialAuthController.php:46,79,230,265',
+            'recorder' => 'The Http:: half is caught by the middleware; the two Guzzle client call sites are not and need porting or wrapping.',
             'service_keys' => ['apple', 'social', 'oauth'],
             'settings' => null,
         ],

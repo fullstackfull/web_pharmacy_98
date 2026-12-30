@@ -96,17 +96,18 @@ class DeliveryManService
             'identity_image' => $identityImage,
             'image' => $image,
         ];
+        if (blank($request['password'])) {
+            unset($commonArray['password']);
+        }
         return array_merge($commonArray, $imageArray);
     }
 
     function deleteImages(object $deliveryMan): bool
     {
         $this->delete(filePath: 'delivery-man/' . $deliveryMan['image']);
-        if (count($deliveryMan['identity_image']) > 0) {
-            foreach ($deliveryMan['identity_image'] as $image) {
-                $imageName = is_string($image) ? $image : $image['image_name'];
-                $this->delete(filePath: 'delivery-man/' . $imageName);
-            }
+        foreach ($deliveryMan['identity_image'] ?? [] as $image) {
+            $imageName = is_string($image) ? $image : $image['image_name'];
+            $this->delete(filePath: 'delivery-man/' . $imageName);
         }
 
         return true;
@@ -124,6 +125,7 @@ class DeliveryManService
             'orders' => $orders,
             'total_earn' => $this->delivery_man_total_earn($deliveryMan['id']),
             'withdrawable_balance' => $this->delivery_man_withdrawable_balance($deliveryMan['id']),
+            'rider_account' => app(DeliveryManBalanceService::class)->accountOf(deliveryManId: $deliveryMan['id']),
             'search' => $request['searchValue'],
             'type' => $request['type'],
         ];

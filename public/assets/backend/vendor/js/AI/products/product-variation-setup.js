@@ -15,11 +15,11 @@ $(document).on('click', '.variation_setup_auto_fill', function () {
 
 
     if (!name) {
-        toastMagic.error("Product name is required");
+        toastMagic.error(inTheirWords("Product name is required"));
         return;
     }
     if (!plainDescription) {
-        toastMagic.error("Product description is required");
+        toastMagic.error(inTheirWords("Product description is required"));
         return;
     }
 
@@ -134,7 +134,7 @@ $(document).on('click', '.variation_setup_auto_fill', function () {
             if (xhr.responseJSON && xhr.responseJSON.message) {
                 toastMagic.error(xhr.responseJSON.message);
             } else {
-                toastMagic.error('An unexpected error occurred.');
+                toastMagic.error(inTheirWords('An unexpected error occurred.'));
             }
         },
         complete: function () {
@@ -144,7 +144,7 @@ $(document).on('click', '.variation_setup_auto_fill', function () {
             }, 500);
 
             $button.prop('disabled', false);
-            $button.find('.btn-text').text('Re-generate');
+            $button.find('.btn-text').text(inTheirWords('Re-generate'));
             $aiText.addClass('d-none').removeClass('ai-text-animation-visible');
         }
     });
@@ -177,28 +177,8 @@ function toggleColorSelector() {
 }
 
 function addMoreCustomerChoiceOptionWithAI(index, name, variation) {
-    let nameSplit = name.split(" ").join("");
-    let genHtml = `<div class="col-md-6"><div class="form-group">
-                <input type="hidden" name="choice_no[]" value="${index}">
-                    <label class="form-label">${nameSplit}</label>
-                    <input type="text" name="choice[]" value="${nameSplit}" hidden>
-                    <div class="">
-                        <input type="text" class="form-control alpha-numeric-input" name="choice_options_${index}[]"
-                        placeholder="${$("#message-enter-choice-values").data("text")}"
-                        data-role="tagsinput" value="${variation}">
-                    </div>
-                </div>
-        </div>`;
-
-    document.getElementById("customer-choice-options-container")
-        .insertAdjacentHTML("beforeend", genHtml);
-
-    document.querySelectorAll("input[data-role=tagsinput], select[multiple][data-role=tagsinput]")
-        .forEach(function (input) {
-            $(input).tagsinput();
-        });
+    addMoreCustomerChoiceOption(index, name, variation);
 }
-
 
 function setProductColorForAI(colorValues) {
     $('#product-color-switcher').val(1).prop('checked', true);

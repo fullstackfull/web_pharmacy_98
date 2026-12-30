@@ -8,6 +8,7 @@ use App\Services\Marketplace\SettlementEngine;
 use App\Services\Marketplace\VendorLedger;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\BuildsTheSellersTable;
 use Tests\TestCase;
 
 /**
@@ -27,12 +28,15 @@ use Tests\TestCase;
  */
 class SettlementEngineTest extends TestCase
 {
+    use BuildsTheSellersTable;
+
     private VendorLedger $ledger;
     private SettlementEngine $engine;
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->buildTheSellersTable();
 
         Schema::dropIfExists('vendor_ledger_entries');
         Schema::dropIfExists('vendor_settlements');
@@ -81,8 +85,8 @@ class SettlementEngineTest extends TestCase
             $t->timestamps();
         });
 
-        $this->ledger = new VendorLedger();
-        $this->engine = new SettlementEngine();
+        $this->ledger = app(VendorLedger::class);
+        $this->engine = app(SettlementEngine::class);
     }
 
     /** An earning and its commission, both matured out of the return window. */

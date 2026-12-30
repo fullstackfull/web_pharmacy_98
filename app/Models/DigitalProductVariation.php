@@ -2,6 +2,10 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\KeepsFieldsForItsOwner;
+use App\Services\Catalog\ProductAsOthersReadIt;
+use App\Services\DigitalFileAddressService;
+use App\Services\Privacy\ReaderOfTheAnswer;
 use App\Traits\StorageTrait;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -23,7 +27,9 @@ use Illuminate\Support\Facades\DB;
  */
 class DigitalProductVariation extends Model
 {
-    use HasFactory, StorageTrait;
+    use HasFactory, StorageTrait, KeepsFieldsForItsOwner;
+
+    private const FOR_ITS_OWNER = ProductAsOthersReadIt::VARIATION_FILE;
 
     protected $fillable = [
         'product_id',
@@ -45,13 +51,17 @@ class DigitalProductVariation extends Model
         'updated-at' => 'datetime',
     ];
 
+    protected function isReadByItsOwner(ReaderOfTheAnswer $reader): bool
+    {
+        return $reader->isTheShopOfTheProduct(productId: $this->attributes['product_id'] ?? null);
+    }
+
     public function getFileFullUrlAttribute(): array
     {
-        $value = $this->file;
-        if (count($this->storage) > 0 ) {
-            $storage = $this->storage->where('key','file')->first();
-        }
-        return $this->storageLink('product/digital-product', $value, $storage['value'] ?? 'public');
+        $storageType = $this->storage->where('key', 'file')->first()['value'] ?? 'public';
+
+        return app(DigitalFileAddressService::class)->privateAnswer(name: $this->file, kind: 'variation', id: $this->id, storageType: $storageType)
+            ?? $this->storageLink('product/digital-product', $this->file, $storageType);
     }
 
     protected $with = ['storage'];

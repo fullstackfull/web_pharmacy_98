@@ -3,24 +3,41 @@
 namespace App\Http\Controllers\Admin\Vendor;
 
 use App\Contracts\Repositories\AdminRepositoryInterface;
-use App\Contracts\Repositories\CustomerRepositoryInterface;
 use App\Contracts\Repositories\DeliveryCountryCodeRepositoryInterface;
 use App\Contracts\Repositories\OrderEditHistoryRepositoryInterface;
 use App\Enums\GlobalConstant;
+use App\Enums\PagedList;
+use App\Enums\SellerPushSubject;
+use App\Http\Middleware\ScopeOrdersToStaffCountries;
 use App\Http\Requests\Admin\VendorAddRequest;
+use App\Models\Order;
+use App\Models\VendorLedgerEntry;
+use App\Services\AuditLogger;
 use App\Services\DeliveryCountryCodeService;
+use App\Services\Marketplace\SellerMarketScope;
+use App\Services\Marketplace\PayoutService;
+use App\Services\Marketplace\VendorLedger;
+use App\Services\Money\WhatABalanceIsCountedIn;
+use App\Services\Notification\SellerPhones;
 use App\Services\OrderEditService;
 use App\Services\OrderService;
+use App\Services\Panel\MarketsOfTheReader;
+use App\Services\Panel\OrderOfAList;
 use App\Traits\OrderEditManager;
 use Exception;
-use App\Enums\WebConfigKey;
 use App\Traits\CommonTrait;
 use Illuminate\Support\Facades\Session;
-use Illuminate\Support\Str;
 use Illuminate\Http\Request;
 use App\Services\ShopService;
+use App\Services\Staff\SensitiveAdminAction;
 use App\Traits\PaginatorTrait;
+use App\Services\Storefront\MarketOfASettingsRow;
+use App\Services\Reports\ReportWindow;
+use App\Services\Vendor\MarketsOfTheShops;
+use App\Services\Vendor\ShopsByTheirDoor;
+use App\Services\Vendor\WhoWaitsForMoney;
 use App\Services\VendorService;
+use App\Services\Staff\PickerChoices;
 use App\Exports\VendorListExport;
 use Illuminate\Http\JsonResponse;
 use App\Traits\EmailTemplateTrait;
@@ -32,7 +49,12 @@ use App\Exports\VendorOrderListExport;
 use App\Exports\VendorWithdrawRequest;
 use App\Events\VendorRegistrationEvent;
 use App\Http\Controllers\BaseController;
+use App\Models\Admin;
 use App\Events\WithdrawStatusUpdateEvent;
+use App\Models\SellerWallet;
+use App\Models\WithdrawRequest;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use App\Contracts\Repositories\ShopRepositoryInterface;
 use App\Contracts\Repositories\OrderRepositoryInterface;
@@ -67,7 +89,7 @@ class VendorController extends BaseController
     use OrderEditManager;
 
     public function __construct(
-        private readonly CustomerRepositoryInterface              $customerRepo,
+        private readonly PickerChoices $pickerChoices,
         private readonly VendorRepositoryInterface                $vendorRepo,
         private readonly OrderRepositoryInterface                 $orderRepo,
         private readonly ProductRepositoryInterface               $productRepo,
@@ -87,9 +109,14 @@ class VendorController extends BaseController
         private readonly DeliveryCountryCodeRepositoryInterface   $deliveryCountryCodeRepo,
         private readonly OrderEditService                         $orderEditService,
         private readonly OrderEditHistoryRepositoryInterface      $orderEditHistoryRepo,
-
+        private readonly SensitiveAdminAction                     $sensitive,
+        private readonly AuditLogger                              $audit,
+        private readonly WhatABalanceIsCountedIn                  $countedIn,
+        private readonly SellerPhones                             $sellerPhones,
+        private readonly MarketsOfTheReader                       $marketsOfTheReader,
     )
     {
+        $this->middleware(ScopeOrdersToStaffCountries::class);
     }
 
     /**
@@ -100,22 +127,25 @@ class VendorController extends BaseController
      */
     public function index(Request|null $request, ?string $type = null): View
     {
-        $orderBy = $request['sort_by'] == 'orders_count' ? ['orders_count' => 'desc'] : ['id' => 'desc'];
-
-        if ($request['sort_by'] == 'oldest') {
-            $orderBy = ['id' => 'asc'];
-        }
-        if ($request['sort_by'] == 'most-favorite') {
-            $orderBy = ['wishlist_count' => 'desc'];
-        }
+        $orderBy = match (requestString('sort_by')) {
+            'latest' => ['id' => 'desc'],
+            'oldest' => ['id' => 'asc'],
+            'most-favorite' => ['wishlist_count' => 'desc'],
+            'orders_count' => ['orders_count' => 'desc'],
+            default => ['waiting_first' => 'asc', 'id' => 'desc'],
+        };
         $current_date = date('Y-m-d');
         $vendors = $this->vendorRepo->getListWhere(
             orderBy: $orderBy,
             searchValue: requestString('searchValue') ?: null,
+            filters: ['door' => requestString('door')],
             relations: ['orders', 'product', 'shop', 'wallet'],
-            dataLimit: getWebConfig(name: WebConfigKey::PAGINATION_LIMIT)
+            dataLimit: PagedList::sizeOrTheShopsDefault()
         );
-        return view('admin-views.vendor.index', compact('vendors', 'current_date'));
+        $doors = ShopsByTheirDoor::count();
+        $markets = app(MarketsOfTheShops::class)->of(sellerIds: $vendors->pluck('id'));
+
+        return view('admin-views.vendor.index', compact('vendors', 'current_date', 'doors', 'markets'));
     }
 
 
@@ -127,14 +157,13 @@ class VendorController extends BaseController
     public function add(VendorAddRequest $request): JsonResponse
     {
 
-        $adminEmail = $this->adminRepo->getFirstWhere(['admin_role_id' => 1]);
-        if ($adminEmail && isset($adminEmail['email']) && $request['email'] === $adminEmail['email']) {
+        if (Admin::masterAdminUsesEmail($request['email'])) {
             return response()->json([
                 'error' => 1,
                 'message' => translate('Email_already_exist_please_try_another_email'),
             ]);
         }
-        $vendor = $this->vendorRepo->add(data: $this->vendorService->getAddData($request));
+        $vendor = $this->vendorRepo->add(data: $this->vendorService->getAddData(request: $request, createdByAdmin: true));
         $this->shopRepo->add($this->shopService->getAddShopDataForRegistration(request: $request, vendorId: $vendor['id']));
         $this->vendorWalletRepo->add($this->vendorService->getInitialWalletData(vendorId: $vendor['id']));
         $data = [
@@ -158,8 +187,8 @@ class VendorController extends BaseController
      * Delegates to updateStatus() per vendor. That method picks a different email
      * template for each transition — a pending vendor being approved gets
      * "registration approved", an active one being suspended gets "account
-     * suspended" — and suspending also rotates the vendor's auth token so their
-     * session dies. None of that may be duplicated here.
+     * suspended" — and the vendor model rotates the auth token on any change of
+     * status so their session dies. None of that may be duplicated here.
      *
      * Its RedirectResponse is discarded: this endpoint answers with JSON, and the
      * per-vendor toasts it flashes are replaced by one aggregate result.
@@ -180,7 +209,7 @@ class VendorController extends BaseController
         if (count($ids) > self::BULK_LIMIT) {
             return response()->json([
                 'status' => 0,
-                'message' => translate('select_no_more_than') . ' ' . self::BULK_LIMIT . ' ' . translate('vendors'),
+                'message' => translate('select_no_more_than') . ' ' . countOf(of: 'seller', count: self::BULK_LIMIT),
             ], 422);
         }
 
@@ -202,7 +231,7 @@ class VendorController extends BaseController
             'updated' => $updated,
             'skipped' => $skipped,
             'message' => $updated > 0
-                ? $updated . ' ' . translate('vendors_updated')
+                ? translate('vendors_updated') . ': ' . $updated
                 : translate('no_vendors_could_be_updated'),
         ]);
     }
@@ -216,7 +245,6 @@ class VendorController extends BaseController
         } else if ($request['status'] == "rejected") {
             ToastMagic::info(translate('Vendor_has_been_rejected_successfully'));
         } else if ($request['status'] == "suspended") {
-            $this->vendorRepo->update(id: $request['id'], data: ['auth_token' => Str::random(80)]);
             ToastMagic::info(translate('Vendor_has_been_suspended_successfully'));
         }
         if ($vendor['status'] == 'pending') {
@@ -244,8 +272,8 @@ class VendorController extends BaseController
                 $data = [
                     'vendorName' => $vendor['f_name'],
                     'status' => 'suspended',
-                    'subject' => translate('Account_Suspended'),
-                    'title' => translate('Account_Suspended'),
+                    'subject' => translate('account_suspended'),
+                    'title' => translate('account_suspended'),
                     'userType' => 'vendor',
                     'templateName' => 'account-suspended',
                 ];
@@ -269,7 +297,8 @@ class VendorController extends BaseController
         $vendors = $this->vendorRepo->getListWhere(
             orderBy: ['id' => 'desc'],
             searchValue: requestString('searchValue') ?: null,
-            relations: ['orders', 'product'],
+            filters: ['door' => requestString('door')],
+            relations: ['orders', 'product', 'shop'],
             dataLimit: 'all'
         );
 
@@ -287,7 +316,8 @@ class VendorController extends BaseController
     public function exportOrderList(Request $request, $vendorId): BinaryFileResponse
     {
         $shop = $this->shopRepo->getFirstWhere(params: ['seller_id' => $vendorId]);
-        $orders = $this->orderRepo->getListWhere(orderBy: ['id' => 'desc'], searchValue: requestString('searchValue') ?: null, filters: ['seller_id' => $vendorId, 'seller_is' => 'seller'], dataLimit: 'all');
+        abort_if(boolean: is_null($shop), code: 404);
+        $orders = $this->orderRepo->getListWhere(orderBy: $this->orderOfTheSales(request: $request, sellerId: $vendorId)->orderBy(), searchValue: requestString('searchValue') ?: null, filters: ['seller_id' => $vendorId, 'seller_is' => 'seller', 'order_status' => $request['order_status']], dataLimit: 'all');
         $statusArray = [
             'pending' => 0,
             'confirmed' => 0,
@@ -327,9 +357,6 @@ class VendorController extends BaseController
     {
         $countryRestrictStatus = getWebConfig(name: 'delivery_country_restriction');
         $zipRestrictStatus = getWebConfig(name: 'delivery_zip_code_area_restriction');
-        $deliveryCountry = $this->deliveryCountryCodeRepo->getList(dataLimit: 'all');
-        $countries = $countryRestrictStatus ? $service->getDeliveryCountryArray(deliveryCountryCodes: $deliveryCountry) : GlobalConstant::COUNTRIES;
-        $zipCodes = $zipRestrictStatus ? $this->deliveryZipCodeRepo->getList(dataLimit: 'all') : 0;
         $companyName = getWebConfig(name: 'company_name');
         $companyWebLogo = getWebConfig(name: 'company_web_logo');
 
@@ -351,6 +378,14 @@ class VendorController extends BaseController
             ToastMagic::error(translate('Order_not_found'));
             return redirect()->route('admin.orders.list', ['status' => 'all']);
         }
+
+        // The places the order's own market delivers to, whichever markets whoever is reading may see.
+        $markets = app(MarketOfASettingsRow::class);
+        $deliveryCountry = $markets->servedIn(rows: $this->deliveryCountryCodeRepo->getList(dataLimit: 'all'), table: 'delivery_country_codes', market: $order['storefront_country']);
+        $countries = $countryRestrictStatus ? $service->getDeliveryCountryArray(deliveryCountryCodes: $deliveryCountry) : GlobalConstant::COUNTRIES;
+        $zipCodes = $zipRestrictStatus
+            ? $markets->servedIn(rows: $this->deliveryZipCodeRepo->getList(dataLimit: 'all'), table: 'delivery_zip_codes', market: $order['storefront_country'])
+            : 0;
 
         if ($order['init_order_amount'] <= 0) {
             $this->orderRepo->updateWhere(
@@ -377,7 +412,11 @@ class VendorController extends BaseController
             dataLimit: 'all'
         );
 
+        // The SHOP's own deliveries. `seller_id` alone is not a shop: every in-house order carries `seller_id` 1 (CartManager writes
+        // `added_by == 'admin' ? 1 : $product->user_id`), which is also the id of the first registered vendor, so the two shops counted
+        // each other's deliveries. `seller_is` is what tells a vendor's order from the store's.
         $totalDelivered = $this->orderRepo->getListWhereCount(filters: [
+            'seller_is' => $order['seller_is'],
             'seller_id' => $order['seller_id'],
             'order_status' => 'delivered',
             'order_type' => 'default_type',
@@ -396,7 +435,7 @@ class VendorController extends BaseController
         $allProductsList = $this->productRepo->getListWhere(
             filters: ['added_by' => 'in_house'],
             relations: $relations,
-            dataLimit: 'all'
+            dataLimit: 10
         );
         $isOrderEditable = $this->orderEditService->checkIsOrderEditable(order: $order, type: 'admin');
         Session::forget($this->orderEditService->getOrderEditSessionKey(orderId: $order['id']));
@@ -412,9 +451,12 @@ class VendorController extends BaseController
             filters: ['order_id' => $order['id']],
             dataLimit: 'all'
         );
+        // The buyer's OWN orders (A2-10): counted by `customer_id` alone, a guest's order filed under the same id -- a guest checkout takes
+        // its id from `guest_users`' own counter, whose floor is 1 as the customers' is -- was counted beside this buyer's name.
+        $buyer = ['customer_id' => $order['customer_id'], 'is_guest' => $order['is_guest'] ?? 0];
         $orderCount = $order['order_type'] === 'default_type'
-            ? $this->orderRepo->getListWhereCount(filters: ['customer_id' => $order['customer_id']])
-            : $this->orderRepo->getListWhereCount(filters: ['customer_id' => $order['customer_id'], 'order_type' => 'POS']);
+            ? $this->orderRepo->getListWhereCount(filters: $buyer)
+            : $this->orderRepo->getListWhereCount(filters: $buyer + ['order_type' => 'POS']);
 
         $view = $order['order_type'] === 'default_type' ? 'admin-views.order.order-details' : 'admin-views.pos.order.order-details';
 
@@ -436,8 +478,8 @@ class VendorController extends BaseController
             params: ['id' => $id, 'withCount' => ['product', 'orders' => function ($query) use ($id) {
                 $query->where(['seller_id' => $id, 'seller_is' => ($id == 0 ? 'admin' : 'seller')]);
             }]],
-            relations: ['orders', 'product' => function ($query) {
-                return $query->with(['taxVats' => function ($query) {
+            relations: ['product' => function ($query) {
+                return $query->with(['reviews', 'taxVats' => function ($query) {
                     return $query->with(['tax'])->wherehas('tax', function ($query) {
                         return $query->where('is_active', 1);
                     });
@@ -500,19 +542,21 @@ class VendorController extends BaseController
 
         return view('admin-views.vendor.view', [
             'seller' => $seller,
+            'walletMoney' => $this->countedIn->theWalletOfTheShop(sellerId: $seller['id']),
             'productWiseTax' => $productWiseTax,
-            'current_date' => date('Y-m-d'),
+            'sells' => app(MarketsOfTheShops::class)->of(sellerIds: [$seller['id']])[$seller['id']] ?? [],
         ]);
     }
 
     public function getOrderListTabView(Request $request, $seller): View
     {
+        $sorting = $this->orderOfTheSales(request: $request, sellerId: $seller['id']);
         $orders = $this->orderRepo->getListWhere(
-            orderBy: ['id' => 'desc'],
+            orderBy: $sorting->orderBy(),
             searchValue: requestString('searchValue') ?: null,
             filters: ['seller_id' => $seller['id'], 'seller_is' => 'seller', 'order_type' => 'default_type', 'order_status' => $request['order_status']],
             relations: ['details', 'customer', 'seller.shop', 'orderEditHistory'],
-            dataLimit: getWebConfig(name: WebConfigKey::PAGINATION_LIMIT),
+            dataLimit: PagedList::sizeOrTheShopsDefault(),
         );
 
         $dateType = $request['date_type'];
@@ -561,7 +605,20 @@ class VendorController extends BaseController
             'failed_order' => $statusCounts['failed'] ?? 0,
         ];
 
-        return view('admin-views.vendor.view.order', compact('seller', 'orders', 'allOrdersInfo'));
+        return view('admin-views.vendor.view.order', compact('seller', 'orders', 'allOrdersInfo', 'sorting'));
+    }
+
+    private function orderOfTheSales(Request $request, int|string $sellerId, bool $areSettlements = false): OrderOfAList
+    {
+        $ordersOfTheShop = Order::query()->where(['seller_id' => $sellerId, 'seller_is' => 'seller']);
+        $markets = $this->marketsOfTheReader->ofRows(rows: $ordersOfTheShop);
+        $areOfOneMoney = $this->marketsOfTheReader->shareOneMoney(markets: $markets);
+
+        return OrderOfAList::asked(request: $request, columns: [
+            'number' => ['created_at', OrderOfAList::DAYS],
+            'amount' => $areOfOneMoney ? ['order_amount', OrderOfAList::FIGURES] : null,
+            'kept' => $areOfOneMoney && $areSettlements ? ['seller_amount', OrderOfAList::FIGURES] : null,
+        ], byItself: '-number');
     }
 
     public function getProductListTabView(Request $request, $seller): View
@@ -574,7 +631,7 @@ class VendorController extends BaseController
             searchValue: requestString('searchValue') ?: null,
             filters: ['seller_id' => $seller['id'], 'added_by' => 'seller'],
             relations: ['translations'],
-            dataLimit: getWebConfig(name: WebConfigKey::PAGINATION_LIMIT)
+            dataLimit: PagedList::sizeOrTheShopsDefault()
         );
         return view('admin-views.vendor.view.product', [
             'seller' => $seller,
@@ -618,24 +675,35 @@ class VendorController extends BaseController
 
     public function getTransactionListTabView(Request $request, $seller): View
     {
-        $filters = [
+        $asksForDays = in_array(requestString('date_type'), ReportWindow::TYPES, true);
+        $period = $asksForDays ? ReportWindow::make(type: requestString('date_type'), from: requestString('from'), to: requestString('to')) : null;
+        $searchValue = requestString('searchValue') ?: null;
+        $filters = array_filter([
             'seller_is' => 'seller',
             'seller_id' => $seller['id'],
-            'status' => $request['status'] ?? 'all',
-            'customer_id' => $request['customer_id'] ?? null,
-        ];
+            'status' => requestString('status') ?: 'all',
+            'customer_id' => requestString('customer_id') ?: null,
+            'created_between' => $period ? [$period->from, $period->to] : null,
+        ]);
+        $sorting = $this->orderOfTheSales(request: $request, sellerId: $seller['id'], areSettlements: true);
         $transactions = $this->orderTransactionRepo->getListWhere(
-            orderBy: ['id' => 'desc'],
-            searchValue: requestString('searchValue') ?: null,
+            orderBy: $sorting->orderBy(),
+            searchValue: $searchValue,
             filters: $filters,
             relations: ['order.customer'],
-            dataLimit: getWebConfig(name: WebConfigKey::PAGINATION_LIMIT),
+            dataLimit: PagedList::sizeOrTheShopsDefault(),
         );
 
-        $customers = $this->customerRepo->getCustomerNameList(request: $request, skipIds: [0], dataLimit: 'all')->toArray();
-        array_unshift($customers, ['id' => 'all', 'text' => translate('All_Customer')]);
+        $customers = $this->pickerChoices->customers(request: $request, chosen: $request['customer_id'], everybody: ['id' => 'all', 'text' => translate('All_Customer')]);
 
-        return view('admin-views.vendor.view.transaction', compact('seller', 'transactions', 'customers'));
+        return view('admin-views.vendor.view.transaction', [
+            'seller' => $seller,
+            'sorting' => $sorting,
+            'transactions' => $transactions,
+            'customers' => $customers,
+            'period' => $period,
+            'sums' => $this->orderTransactionRepo->getSumsByCurrency(searchValue: $searchValue, filters: $filters),
+        ]);
     }
 
     public function getReviewListTabView(Request $request, $seller): View
@@ -653,15 +721,15 @@ class VendorController extends BaseController
                 orderBy: ['id' => 'desc'],
                 filters: ['added_by' => 'seller', 'product_user_id' => $seller['id']],
                 whereInFilters: $filtersBy,
-                relations: ['product'],
+                relations: ['product.seller.shop', 'customer', 'reply'],
                 nullFields: ['delivery_man_id'],
-                dataLimit: getWebConfig(name: 'pagination_limit'));
+                dataLimit: PagedList::sizeOrTheShopsDefault());
         } else {
             $reviews = $this->reviewRepo->getListWhereIn(
                 orderBy: ['id' => 'desc'],
                 filters: ['added_by' => 'seller', 'product_user_id' => $seller['id']],
-                relations: ['product'],
-                dataLimit: getWebConfig(name: 'pagination_limit'));
+                relations: ['product.seller.shop', 'customer', 'reply'],
+                dataLimit: PagedList::sizeOrTheShopsDefault());
         }
         return view('admin-views.vendor.view.review', [
             'seller' => $seller,
@@ -671,13 +739,13 @@ class VendorController extends BaseController
 
     public function getClearanceSaleTabView(Request $request, $seller): View
     {
-        $searchValue = $request['searchValue'] ?? null;
+        $searchValue = requestString('searchValue') ?: null;
         $clearanceConfig = $this->stockClearanceSetupRepo->getFirstWhere(params: ['setup_by' => 'vendor', 'user_id' => $seller->id]);
         $stockClearanceProduct = $this->stockClearanceProductRepo->getListWhere(
             orderBy: ['id' => 'desc'],
             searchValue: $searchValue,
             filters: ['added_by' => 'vendor', 'user_id' => $seller->id],
-            relations: ['product']
+            relations: ['product.brand', 'product.category']
         );
         return view('admin-views.vendor.view.clearance_sale', [
             'seller' => $seller,
@@ -692,41 +760,48 @@ class VendorController extends BaseController
         if ($withdrawRequest) {
             $withdrawalMethod = is_array($withdrawRequest['withdrawal_method_fields']) ? $withdrawRequest['withdrawal_method_fields'] : json_decode($withdrawRequest['withdrawal_method_fields']);
             $direction = session('direction');
-            return view('admin-views.vendor.withdraw-view', compact('withdrawRequest', 'withdrawalMethod', 'direction'));
+            $requestMoney = $this->countedIn->theRequests(requests: [$withdrawRequest]);
+            return view('admin-views.vendor.withdraw-view', compact('withdrawRequest', 'withdrawalMethod', 'direction', 'requestMoney'));
         }
         ToastMagic::error(translate('withdraw_request_not_found'));
         return back();
     }
 
-    public function getWithdrawListView(Request $request): View
+    public function getWithdrawListView(Request $request, WhoWaitsForMoney $whoWaits): View
     {
         $withdrawRequests = $this->withdrawRequestRepo->getListWhereNull(
-            orderBy: ['id' => 'desc'],
+            orderBy: ['whoever_waits_longest' => 'asc'],
             searchValue: requestString('searchValue') ?: null,
             filters: ['approved' => $request['approved']],
             nullFilters: ['delivery_man_id'],
             relations: ['seller','seller.shop'],
-            dataLimit: getWebConfig(name: 'pagination_limit')
+            dataLimit: PagedList::sizeOrTheShopsDefault()
         );
-        return view('admin-views.vendor.withdraw', compact('withdrawRequests'));
+        return view('admin-views.vendor.withdraw', [
+            'withdrawRequests' => $withdrawRequests,
+            'stacks' => $whoWaits->stacks(),
+            'requestMoney' => $this->countedIn->theRequests(requests: $withdrawRequests),
+        ]);
     }
 
     public function exportWithdrawList(Request $request): BinaryFileResponse
     {
         $withdrawRequests = $this->withdrawRequestRepo->getListWhereNull(
             orderBy: ['id' => 'desc'],
+            searchValue: requestString('searchValue') ?: null,
             filters: ['approved' => $request['approved']],
             nullFilters: ['delivery_man_id'],
-            relations: ['seller'],
+            relations: ['seller', 'seller.shop'],
             dataLimit: 'all'
         );
 
-        $withdrawRequests->map(function ($query) {
-            $query->shop_name = isset($query->seller) ? $query->seller->shop->name : '';
-            $query->shop_phone = isset($query->seller) ? $query->seller->shop->contact : '';
-            $query->shop_address = isset($query->seller) ? $query->seller->shop->address : '';
+        $requestMoney = $this->countedIn->theRequests(requests: $withdrawRequests);
+        $withdrawRequests->map(function ($query) use ($requestMoney) {
+            $query->shop_name = $query->seller?->shop?->name ?? '';
+            $query->shop_phone = $query->seller?->shop?->contact ?? '';
+            $query->shop_address = $query->seller?->shop?->address ?? '';
             $query->shop_email = isset($query->seller) ? $query->seller->email : '';
-            $query->withdrawal_amount = setCurrencySymbol(amount: usdToDefaultCurrency(amount: $query->amount), currencyCode: getCurrencyCode(type: 'default'));
+            $query->withdrawal_amount = $requestMoney[$query->id]->written(amount: $query->amount);
             $query->status = $query->approved == 0 ? 'Pending' : ($query->approved == 1 ? 'Approved' : 'Denied');
             $query->note = $query->transaction_note;
             $query->withdraw_method_name = isset($query->withdraw_method) ? $query->withdraw_method->method_name : '';
@@ -745,6 +820,7 @@ class VendorController extends BaseController
         return Excel::download(new VendorWithdrawRequest([
             'data-from' => 'admin',
             'withdraw_request' => $withdrawRequests,
+            'requestMoney' => $requestMoney,
             'filter' => session('withdraw_status_filter'),
             'pending' => $pending,
             'approved' => $approved,
@@ -771,42 +847,125 @@ class VendorController extends BaseController
             return redirect()->route('admin.vendors.withdraw_list');
         }
 
-        if (isset($withdraw->seller->cm_firebase_token) && $withdraw->seller->cm_firebase_token) {
-            event(new WithdrawStatusUpdateEvent(key: 'withdraw_request_status_message', type: 'seller', lang: $withdraw->deliveryMan?->app_language ?? getDefaultLanguage(), status: $request['approved'], fcmToken: $withdraw->seller?->cm_firebase_token));
+        // The screen's own select posts 1 to approve and 2 to deny, and the column's 0 is "still pending". A posted 0 passed the guard
+        // above, was written back as 0 and left the row claimable, so the denial's movement — the amount back into `total_earning`, the
+        // reservation released — could be made again and again, each repeat raising the seller's earnings by the amount.
+        if (!in_array((int) $request['approved'], [1, 2], true)) {
+            ToastMagic::warning(translate('this_withdraw_request_has_already_been_processed'));
+            return redirect()->route('admin.vendors.withdraw_list');
+        }
+
+        // It would be paid out of nobody can say which balance. Denying it stays possible, and gives the wallet its money back.
+        $closed = (int) $request['approved'] === 1 ? app(PayoutService::class)->whyTheOldWithdrawalIsClosed(sellerId: $withdraw['seller_id']) : null;
+        if ($closed !== null) {
+            ToastMagic::warning($closed);
+            return redirect()->route('admin.vendors.withdraw_list');
+        }
+
+        $ledger = app(VendorLedger::class);
+
+        // G-14: the decision records itself. `WithdrawRequest` is in no observer's subject map and this screen called nothing, so a
+        // seller's money could be released or refused and the trail say nothing about it. The line is written inside the transaction that
+        // moves the wallet, so a decision that is rolled back takes its line with it; whether a line that cannot be written may STOP the
+        // decision is the operator's choice, which `performMoneyAction()` carries.
+        $isDecided = $this->sensitive->performMoneyAction(fn (): bool => DB::transaction(function () use ($withdraw, $id, $request, $withdrawData, $ledger) {
+            $wallet = SellerWallet::where('seller_id', $withdraw['seller_id'])->lockForUpdate()->first();
+            $pendingRequest = WithdrawRequest::where(['id' => $id, 'seller_id' => $withdraw['seller_id'], 'approved' => 0])->lockForUpdate()->first();
+            if (!$pendingRequest || WithdrawRequest::where(['id' => $id, 'approved' => 0])->update($withdrawData) !== 1) {
+                return false;
+            }
+
+            if ($request['approved'] == 1) {
+                // A legacy withdraw names no order, so it carries the company of the ledger rows it is mirrored against, and none
+                // while they name more than one. Read before the payout row is written, and inside this transaction, so the company
+                // the entry is filed under is the one the seller's own rows agreed on when the money moved.
+                $company = $ledger->companyOfSeller(sellerId: $withdraw['seller_id']);
+
+                // The currency is the request's own, as its page says it: what was asked for in dinars is paid in dinars, also when the shop has sold in
+                // Riyadh since. Where a request can name none, it is the one the seller's rows agree on: an account of dinars paid out in riyals held two
+                // currencies from then on, and its statement added up no more.
+                $currency = $this->countedIn->theRequests(requests: [$pendingRequest])[$pendingRequest['id']]->currencyCode()
+                    ?? $ledger->currencyOfSeller(sellerId: $withdraw['seller_id']);
+
+                $wallet->withdrawn += $pendingRequest['amount'];
+                $wallet->pending_withdraw -= $pendingRequest['amount'];
+                $wallet->save();
+
+                // Consolidation bridge: mirror the legacy payout into the vendor ledger so the ledger is the
+                // single record of ALL money that has left, and its withdrawable() accounts for legacy
+                // withdrawals too — closing the double-withdraw gap between the two channels. The legacy
+                // amount is stored in the store's own unit; the ledger is in base currency, so convert, unless the
+                // request is in a currency of its own, whose amounts are stored as they are. Idempotent on the
+                // withdraw-request id (VendorLedger::record dedupes on entry+reference). This can only lower
+                // ledger withdrawable, never raise it, so it can never enable an over-payment.
+                $ledger->record(
+                    sellerId: $withdraw['seller_id'],
+                    entryType: VendorLedgerEntry::TYPE_PAYOUT,
+                    debit: (float) withinTheCurrencyOf($currency, fn () => usdToDefaultCurrency($pendingRequest['amount'])),
+                    status: VendorLedgerEntry::STATUS_PAID,
+                    referenceType: PayoutService::REFERENCE_OF_AN_OLD_WITHDRAWAL,
+                    referenceId: $id,
+                    description: 'Legacy withdraw request #' . $id . ' paid',
+                    currency: $currency,
+                    legalEntityId: $company,
+                );
+            } else {
+                $wallet->total_earning += $pendingRequest['amount'];
+                $wallet->pending_withdraw -= $pendingRequest['amount'];
+                $wallet->save();
+            }
+
+            $this->recordTheWithdrawalDecision(withdraw: $withdraw, decision: (int) $request['approved'], amount: (float) $pendingRequest['amount'], note: $request['note']);
+
+            return true;
+        }));
+        if (!$isDecided) {
+            ToastMagic::warning(translate('this_withdraw_request_has_already_been_processed'));
+            return redirect()->route('admin.vendors.withdraw_list');
+        }
+
+        foreach ($this->sellerPhones->of(seller: $withdraw->seller, subject: SellerPushSubject::Payouts) as $phone) {
+            $this->sellerPhones->inTheLanguageOf(phone: $phone, send: fn () => event(new WithdrawStatusUpdateEvent(
+                key: 'withdraw_request_status_message',
+                type: 'seller',
+                lang: $phone->language ?? getDefaultLanguage(),
+                status: $request['approved'],
+                fcmToken: $phone->token,
+            )));
         }
 
         if ($request['approved'] == 1) {
-            $this->vendorWalletRepo->getFirstWhere(params: ['seller_id' => $withdraw['seller_id']])->increment('withdrawn', $withdraw['amount']);
-            $this->vendorWalletRepo->getFirstWhere(params: ['seller_id' => $withdraw['seller_id']])->decrement('pending_withdraw', $withdraw['amount']);
-
-            // Consolidation bridge: mirror the legacy payout into the vendor ledger so the ledger is the
-            // single record of ALL money that has left, and its withdrawable() accounts for legacy
-            // withdrawals too — closing the double-withdraw gap between the two channels. The legacy
-            // amount is stored in USD; the ledger is in base currency, so convert. Idempotent on the
-            // withdraw-request id (VendorLedger::record dedupes on entry+reference). This can only lower
-            // ledger withdrawable, never raise it, so it can never enable an over-payment.
-            app(\App\Services\Marketplace\VendorLedger::class)->record(
-                sellerId: $withdraw['seller_id'],
-                entryType: \App\Models\VendorLedgerEntry::TYPE_PAYOUT,
-                debit: (float) usdToDefaultCurrency($withdraw['amount']),
-                status: \App\Models\VendorLedgerEntry::STATUS_PAID,
-                referenceType: 'legacy_withdraw',
-                referenceId: $id,
-                description: 'Legacy withdraw request #' . $id . ' paid',
-            );
-
-            $this->withdrawRequestRepo->update(id: $id, data: $withdrawData);
             ToastMagic::success(translate('Vendor_Payment_has_been_approved_successfully'));
             return redirect()->route('admin.vendors.withdraw_list');
         }
 
-        $this->vendorWalletRepo->getFirstWhere(params: ['seller_id' => $withdraw['seller_id']])->increment('total_earning', $withdraw['amount']);
-        $this->vendorWalletRepo->getFirstWhere(params: ['seller_id' => $withdraw['seller_id']])->decrement('pending_withdraw', $withdraw['amount']);
-        $this->withdrawRequestRepo->update(id: $id, data: $withdrawData);
-
         ToastMagic::info(translate('Vendor_Payment_request_has_been_Denied_successfully'));
         return redirect()->route('admin.vendors.withdraw_list');
 
+    }
+
+    /**
+     * The audit line of one withdrawal decision: who decided, which way, whose money, how much and why (G-14).
+     *
+     * A withdrawal names no order, so the market is the SHOP'S -- `SellerMarketScope::soleMarketOfShop()`, whose rule is that a shop
+     * granted several markets or none belongs to no single one and is attributed to none rather than to the first found. The note is the
+     * administrator's own reason for the decision, which is the one thing about it the rows do not already hold; it is bounded because it
+     * is free text typed into a screen.
+     */
+    private function recordTheWithdrawalDecision(object|array $withdraw, int $decision, float $amount, mixed $note): void
+    {
+        $this->audit->record(
+            action: 'seller.withdrawal_decided',
+            subject: ['type' => 'withdraw_request', 'id' => $withdraw['id']],
+            before: ['approved' => 0],
+            after: ['approved' => $decision],
+            context: array_filter([
+                'seller_id' => $withdraw['seller_id'],
+                'amount' => $amount,
+                'note' => is_string($note) && $note !== '' ? Str::limit($note, 500) : null,
+            ], static fn (mixed $value): bool => $value !== null),
+            country: app(SellerMarketScope::class)->soleMarketOfShop(sellerId: $withdraw['seller_id']),
+        );
     }
 
 
@@ -833,6 +992,42 @@ class VendorController extends BaseController
             'totalShops' => $totalShops,
         ]);
     }
+public function destroy(int $id): RedirectResponse
+{
+    $seller = $this->vendorRepo->getFirstWhere(params: ['id' => $id]);
 
+    if (!$seller) {
+        ToastMagic::error(translate('Vendor_not_found'));
+        return back();
+    }
+
+    // حماية: منع حذف البائع الرئيسي (In-house / Admin)
+    if ($id == 0) {
+        ToastMagic::error(translate('Cannot_delete_inhouse_seller'));
+        return back();
+    }
+
+    try {
+        // 1. التحقق من الحالة: إذا كان البائع نشطاً (approved)، نقوم بتعليقه أولاً
+        if ($seller->status === 'approved') {
+            // تحديث الحالة إلى معلق
+            $this->vendorRepo->update(id: $id, data: ['status' => 'suspended']);
+        }
+
+        // 2. تنفيذ الحذف الناعم للبائع (سواء كان معلقاً الآن أو معلقاً أصلاً)
+        $sellerModel = \App\Models\Seller::find($id);
+        if ($sellerModel) {
+            $sellerModel->delete(); // هذا يضع تاريخاً في deleted_at ويخفيه من القائمة الرئيسية
+        }
+        
+        ToastMagic::success(translate('Vendor_deleted_successfully'));
+        
+    } catch (\Exception $e) {
+        report($e);
+        ToastMagic::error(translate('Failed_to_delete_vendor'));
+    }
+
+    return redirect()->route('admin.vendors.vendor-list');
+}
 
 }

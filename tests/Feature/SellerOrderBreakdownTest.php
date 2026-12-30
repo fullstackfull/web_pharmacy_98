@@ -49,9 +49,9 @@ class SellerOrderBreakdownTest extends TestCase
             $table->id();
             $table->string('seller_is', 20)->nullable();
             $table->unsignedBigInteger('seller_id')->nullable();
-            $table->string('order_status', 30)->nullable();
+            $table->string('order_status', 30);
             $table->string('payment_status', 30)->nullable();
-            $table->string('payment_method', 60)->nullable();
+            $table->string('payment_method', 60);
             $table->decimal('order_amount', 24, 3)->default(0);
             $table->decimal('shipping_cost', 24, 3)->default(0);
             $table->decimal('deliveryman_charge', 24, 3)->default(0);
@@ -74,7 +74,7 @@ class SellerOrderBreakdownTest extends TestCase
         Schema::create('order_transactions', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('order_id');
-            $table->unsignedBigInteger('seller_id')->nullable();
+            $table->unsignedBigInteger('seller_id');
             $table->decimal('order_amount', 24, 3)->default(0);
             $table->decimal('seller_amount', 24, 3)->default(0);
             $table->decimal('admin_commission', 24, 3)->default(0);
@@ -101,17 +101,17 @@ class SellerOrderBreakdownTest extends TestCase
         Schema::create('order_status_histories', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('order_id');
-            $table->unsignedBigInteger('user_id')->nullable();
-            $table->string('user_type', 30)->nullable();
-            $table->string('status', 30)->nullable();
-            $table->text('cause')->nullable();
+            $table->unsignedBigInteger('user_id');
+            $table->string('user_type', 30);
+            $table->string('status', 30);
+            $table->string('cause')->nullable();
             $table->timestamps();
         });
         Schema::create('order_expected_delivery_histories', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('order_id');
-            $table->string('user_type', 30)->nullable();
-            $table->text('cause')->nullable();
+            $table->string('user_type', 30);
+            $table->string('cause')->nullable();
             $table->timestamps();
         });
         Schema::create('order_fulfillments', function (Blueprint $table) {
@@ -133,8 +133,8 @@ class SellerOrderBreakdownTest extends TestCase
         Schema::create('refund_requests', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('order_details_id');
-            $table->unsignedBigInteger('order_id')->nullable();
-            $table->text('refund_reason')->nullable();
+            $table->unsignedBigInteger('order_id');
+            $table->longText('refund_reason');
             $table->timestamps();
         });
         Schema::create('vendor_ledger_entries', function (Blueprint $table) {
@@ -319,7 +319,7 @@ class SellerOrderBreakdownTest extends TestCase
     {
         $detailsId = $this->line();
         DB::table('order_status_histories')->insert([
-            'order_id' => self::ORDER_ID, 'user_type' => 'seller', 'status' => 'confirmed',
+            'order_id' => self::ORDER_ID, 'user_id' => 1, 'user_type' => 'seller', 'status' => 'confirmed',
             'cause' => null, 'created_at' => now()->subHours(3), 'updated_at' => now()->subHours(3),
         ]);
         DB::table('order_fulfillments')->insert([

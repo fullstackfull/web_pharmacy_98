@@ -1,5 +1,8 @@
 <?php
 
+// The country this shop is a shop of says which clock it goes by. Loaded as a file because the configuration is not there yet while this one is read.
+$home = require __DIR__ . '/home.php';
+
 return [
 
     /*
@@ -13,7 +16,9 @@ return [
     |
     */
 
-    'name' => env('APP_NAME', '6vally'),
+    // The installer and every update write the name with the time behind it, which gives the cookies and the cache a new name. Readers see the name alone, and the
+    // shop's own where the settings of a server name none or still say the name of the framework.
+    'name' => preg_replace(['/\d{10}$/', '/^(6vall?ey|6vally|laravel)?$/i'], ['', \App\Services\Theme\AuraIdentity::NAME], (string) env('APP_NAME', \App\Services\Theme\AuraIdentity::NAME)),
 
     /*
     |--------------------------------------------------------------------------
@@ -27,19 +32,6 @@ return [
     */
 
     'env' => env('APP_ENV', 'production'),
-
-    /*
-    |--------------------------------------------------------------------------
-    | Application Mode
-    |--------------------------------------------------------------------------
-    |
-    | 'live' means this is a real shop: outside it the application accepts fixed
-    | OTP codes for testing. It has to be readable after config:cache, which stops
-    | the .env file being loaded — code calling env('APP_MODE') directly answers
-    | null on exactly the installations where the distinction matters most.
-    |
-    */
-
     'mode' => env('APP_MODE', 'live'),
 
     /*
@@ -73,13 +65,13 @@ return [
     | Application Timezone
     |--------------------------------------------------------------------------
     |
-    | Here you may specify the default timezone for your application, which
-    | will be used by the PHP date and date-time functions. The timezone
-    | is set to "UTC" by default as it is suitable for most use cases.
+    | The clock of the shop's own country (config/home.php), or the one the
+    | server names. The time zone the owner chooses in the panel takes its
+    | place as the application starts (App\Providers\ConfigServiceProvider).
     |
     */
 
-    'timezone' => 'Asia/Dhaka',
+    'timezone' => env('APP_TIMEZONE') ?: $home['timezone'],
 
     /*
     |--------------------------------------------------------------------------

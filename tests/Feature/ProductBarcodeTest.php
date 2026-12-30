@@ -25,8 +25,8 @@ class ProductBarcodeTest extends TestCase
 
     public function test_the_label_prints_the_barcode_when_there_is_one_and_the_sku_otherwise(): void
     {
-        $scanned = Product::create(['name' => 'Boxed', 'code' => 'ABC123', 'barcode' => '6291234567890']);
-        $ownSkuOnly = Product::create(['name' => 'Unboxed', 'code' => 'DEF456']);
+        $scanned = Product::create(['name' => 'Boxed', 'details' => '', 'code' => 'ABC123', 'barcode' => '6291234567890']);
+        $ownSkuOnly = Product::create(['name' => 'Unboxed', 'details' => '', 'code' => 'DEF456']);
 
         $this->assertSame('6291234567890', $scanned->scan_code);
         $this->assertSame('DEF456', $ownSkuOnly->scan_code);
@@ -34,7 +34,7 @@ class ProductBarcodeTest extends TestCase
 
     public function test_the_scan_code_travels_with_the_product_to_the_api(): void
     {
-        $product = Product::create(['name' => 'Boxed', 'code' => 'ABC123', 'barcode' => '6291234567890']);
+        $product = Product::create(['name' => 'Boxed', 'details' => '', 'code' => 'ABC123', 'barcode' => '6291234567890']);
 
         $payload = $product->fresh()->toArray();
 
@@ -44,8 +44,8 @@ class ProductBarcodeTest extends TestCase
 
     public function test_a_scanned_number_finds_the_product_the_same_way_its_sku_does(): void
     {
-        Product::create(['name' => 'Boxed', 'status' => 1, 'request_status' => 1, 'code' => 'ABC123', 'barcode' => '6291234567890']);
-        Product::create(['name' => 'Other', 'status' => 1, 'request_status' => 1, 'code' => 'ZZZ999', 'barcode' => '1111111111111']);
+        Product::create(['name' => 'Boxed', 'details' => '', 'status' => 1, 'request_status' => 1, 'code' => 'ABC123', 'barcode' => '6291234567890']);
+        Product::create(['name' => 'Other', 'details' => '', 'status' => 1, 'request_status' => 1, 'code' => 'ZZZ999', 'barcode' => '1111111111111']);
 
         $repository = app(ProductRepository::class);
 

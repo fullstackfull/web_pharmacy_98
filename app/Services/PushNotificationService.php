@@ -2,10 +2,13 @@
 
 namespace App\Services;
 
+use App\Services\Notification\WhatAMessageSays;
 use Exception;
 
 class PushNotificationService
 {
+    private const FIREBASE_CONFIG_KEYS = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId', 'measurementId'];
+
     public function getMessageKeyData(string $userType): array
     {
         $customer = [
@@ -106,6 +109,7 @@ class PushNotificationService
             'customer' => $customer,
             'seller' => $vendor,
             'delivery_man' => $delivery_man,
+            default => [],
         };
     }
 
@@ -114,13 +118,14 @@ class PushNotificationService
         return [
             'user_type' => $userType,
             'key' => $value,
-            'message' => $this->getDefaultMessage($value),
+            'message' => $this->getDefaultMessage(userType: $userType, key: $value),
             'created_at' => now(),
             'updated_at' => now(),
         ];
     }
 
-    private function getDefaultMessage(string $key): string
+    /** The English sentence a message is sent with until somebody writes one, or a note to the owner where there is none. */
+    private function getDefaultMessage(string $userType, string $key): string
     {
         $auctionDefaults = [
             'auction_went_live'                      => 'The auction you joined is now live! Start bidding now.',
@@ -145,7 +150,7 @@ class PushNotificationService
             'auction_withdrawal_rejected'             => 'Your withdrawal request has been rejected.',
         ];
 
-        return $auctionDefaults[$key] ?? ('customize your ' . str_replace('_', ' ', $key) . ' message');
+        return $auctionDefaults[$key] ?? (app(WhatAMessageSays::class)->readySentence(userType: $userType, key: $key, language: 'en') ?: WhatAMessageSays::noteOf($key));
     }
     public function getUpdateData(object $request, string $message, string $status, string $lang): array
     {
@@ -171,17 +176,16 @@ class PushNotificationService
     }
 
 
+    /** The seven settings as text: what is stored and what the service worker is built from are then the same strings (a list or invalid UTF-8 is never stored). */
     public function getFCMCredentialsArray(object|array $request): array
     {
-        return [
-            'apiKey' => $request['apiKey'],
-            'authDomain' => $request['authDomain'],
-            'projectId' => $request['projectId'],
-            'storageBucket' => $request['storageBucket'],
-            'messagingSenderId' => $request['messagingSenderId'],
-            'appId' => $request['appId'],
-            'measurementId' => $request['measurementId'],
-        ];
+        $credentials = [];
+        foreach (self::FIREBASE_CONFIG_KEYS as $key) {
+            $value = $request[$key] ?? null;
+            $credentials[$key] = is_scalar($value) ? mb_scrub((string)$value, 'UTF-8') : '';
+        }
+
+        return $credentials;
     }
 
     /**
@@ -189,47 +193,61 @@ class PushNotificationService
      */
     public function firebaseConfigFileGenerate(array $config): void
     {
-        $apiKey = $config['apiKey'] ?? '';
-        $authDomain = $config['authDomain'] ?? '';
-        $projectId = $config['projectId'] ?? '';
-        $storageBucket = $config['storageBucket'] ?? '';
-        $messagingSenderId = $config['messagingSenderId'] ?? '';
-        $appId = $config['appId'] ?? '';
-        $measurementId = $config['measurementId'] ?? '';
-
         $filePaths = [
             base_path('firebase-messaging-sw.js'),
             base_path('public/firebase-messaging-sw.js')
         ];
 
-        $fileContent = <<<JS
+        $fileContent = $this->firebaseServiceWorkerScript(config: $config);
+
+        foreach ($filePaths as $filePath) {
+            $this->writeToFile($filePath, $fileContent);
+        }
+    }
+
+    /**
+     * The script of the service worker the browsers register at the shop's origin. A service worker sits between the page and the network
+     * for the whole origin, so every value of the configuration is written as a JSON string (which is a JavaScript string): a value that
+     * carries a quote or a line break stays one string and is never code.
+     *
+     * Beside the seven settings it may be given the `icon` of the notices this script shows itself.
+     */
+    public function firebaseServiceWorkerScript(array $config): string
+    {
+        $values = [];
+        foreach (self::FIREBASE_CONFIG_KEYS as $key) {
+            $values[$key] = $this->asOneString($config[$key] ?? '');
+        }
+        $icon = empty($config['icon']) ? "''" : $this->asOneString($config['icon']);
+
+        return <<<JS
             importScripts('https://www.gstatic.com/firebasejs/8.3.2/firebase-app.js');
             importScripts('https://www.gstatic.com/firebasejs/8.3.2/firebase-messaging.js');
             importScripts('https://www.gstatic.com/firebasejs/8.3.2/firebase-auth.js');
 
             firebase.initializeApp({
-                apiKey: "{$apiKey}",
-                authDomain: "{$authDomain}",
-                projectId: "{$projectId}",
-                storageBucket: "{$storageBucket}",
-                messagingSenderId: "{$messagingSenderId}",
-                appId: "{$appId}",
-                measurementId: "{$measurementId}"
+                apiKey: {$values['apiKey']},
+                authDomain: {$values['authDomain']},
+                projectId: {$values['projectId']},
+                storageBucket: {$values['storageBucket']},
+                messagingSenderId: {$values['messagingSenderId']},
+                appId: {$values['appId']},
+                measurementId: {$values['measurementId']}
             });
 
             const messaging = firebase.messaging();
             messaging.setBackgroundMessageHandler(function(payload) {
                 return self.registration.showNotification(payload.data.title, {
                     body: payload.data.body || '',
-                    icon: payload.data.icon || ''
+                    icon: payload.data.icon || {$icon}
                 });
             });
             JS;
+    }
 
-
-        foreach ($filePaths as $filePath) {
-            $this->writeToFile($filePath, $fileContent);
-        }
+    private function asOneString(mixed $value): string
+    {
+        return json_encode(is_scalar($value) ? (string)$value : '', JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     /**

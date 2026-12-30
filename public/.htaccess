@@ -1,7 +1,36 @@
-# Deny access to credential/key material and archives that must never be web-served.
+<IfModule mod_rewrite.c>
+    <IfModule mod_negotiation.c>
+        Options -MultiViews -Indexes
+    </IfModule>
+    RewriteEngine On
+    # Handle Authorization Header
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+    # Redirect Trailing Slashes If Not A Folder...
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_URI} (.+)/$
+    RewriteRule ^ %1 [L,R=301]
+    # Send Requests To Front Controller...
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^ index.php [L]
+
+    # cors
+    # Header set Access-Control-Allow-Origin "*"
+</IfModule>
+
+#<IfModule mod_headers.c>
+#    Header set Access-Control-Allow-Origin "*"
+#</IfModule>
+
+# Hide the environment file and any private key
+<FilesMatch "^\.env|\.(p8|p12|pem|pfx|key)$|^Apple-AuthKey">
+    Order allow,deny
+    Deny from all
+</FilesMatch>
+
+# Key material, dumps and archives are never served, and no folder shows what is in it
 <FilesMatch "\.(p8|pem|key|crt|p12|pfx|env|sql|zip|bak)$">
     Require all denied
 </FilesMatch>
-
-# No directory listings.
 Options -Indexes

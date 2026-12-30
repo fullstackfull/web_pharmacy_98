@@ -47,8 +47,8 @@ class AbandonedCartSelectionTest extends TestCase
             $t->string('translationable_type');
             $t->unsignedBigInteger('translationable_id');
             $t->string('locale', 20);
-            $t->string('key');
-            $t->text('value')->nullable();
+            $t->string('key')->nullable();
+            $t->longText('value');
         });
         Schema::create('reviews', function (Blueprint $t) {
             $t->id();
@@ -60,13 +60,13 @@ class AbandonedCartSelectionTest extends TestCase
         });
         Schema::create('products', function (Blueprint $t) {
             $t->id();
-            $t->string('name')->nullable();
+            $t->string('name');
             $t->string('added_by')->default('admin');
             $t->unsignedBigInteger('user_id')->nullable();
             $t->unsignedBigInteger('brand_id')->nullable();
             $t->string('product_type')->default('physical');
             $t->boolean('status')->default(1);
-            $t->string('request_status')->default('1');
+            $t->boolean('request_status')->default('1');
             $t->integer('current_stock')->default(50);
             $t->decimal('unit_price', 24, 2)->default(0);
             $t->timestamps();
@@ -76,6 +76,7 @@ class AbandonedCartSelectionTest extends TestCase
         Schema::create('sellers', function (Blueprint $t) {
             $t->id();
             $t->string('status')->default('approved');
+            $t->timestamp('deleted_at')->nullable();
             $t->timestamps();
         });
         Schema::create('users', function (Blueprint $t) {
@@ -101,9 +102,9 @@ class AbandonedCartSelectionTest extends TestCase
         });
         Schema::create('carts', function (Blueprint $t) {
             $t->id();
-            $t->string('customer_id')->nullable();
+            $t->bigInteger('customer_id')->nullable();
             $t->string('cart_group_id')->nullable();
-            $t->unsignedBigInteger('product_id');
+            $t->unsignedBigInteger('product_id')->nullable();
             $t->integer('quantity')->default(1);
             $t->decimal('price', 24, 2)->default(0);
             $t->decimal('discount', 24, 2)->default(0);
@@ -117,19 +118,19 @@ class AbandonedCartSelectionTest extends TestCase
             $t->unsignedBigInteger('customer_id')->nullable();
             $t->boolean('is_guest')->default(0);
             $t->string('email');
-            $t->unsignedTinyInteger('stage')->default(1);
+            $t->unsignedInteger('stage')->default(1);
             $t->decimal('cart_value', 24, 2)->default(0);
             $t->unsignedInteger('item_count')->default(0);
             $t->timestamp('sent_at')->nullable();
             $t->timestamp('clicked_at')->nullable();
             $t->timestamp('recovered_at')->nullable();
-            $t->string('recovered_order_id', 191)->nullable();
+            $t->unsignedBigInteger('recovered_order_id')->nullable();
             $t->timestamps();
             $t->unique(['cart_group_id', 'stage']);
         });
 
         $this->enable();
-        $this->service = new AbandonedCartService();
+        $this->service = app(AbandonedCartService::class);
         $this->now = Carbon::parse('2026-08-09 12:00:00');
     }
 
@@ -336,7 +337,7 @@ class AbandonedCartSelectionTest extends TestCase
         \App\Models\BusinessSetting::where('type', AbandonedCartService::SETTING_ENABLED)->delete();
         cache()->flush();
 
-        $this->assertFalse((new AbandonedCartService())->isEnabled(), 'an upgrade must never start emailing on its own');
+        $this->assertFalse(app(AbandonedCartService::class)->isEnabled(), 'an upgrade must never start emailing on its own');
     }
 
     public function test_the_maximum_age_can_never_fall_below_the_idle_threshold(): void
@@ -345,7 +346,7 @@ class AbandonedCartSelectionTest extends TestCase
             AbandonedCartService::SETTING_IDLE_HOURS => 48,
             AbandonedCartService::SETTING_MAX_AGE_HOURS => 6,
         ]);
-        $service = new AbandonedCartService();
+        $service = app(AbandonedCartService::class);
 
         // Otherwise the window is inverted and the query silently matches nothing at all.
         $this->assertGreaterThan($service->idleHours(), $service->maxAgeHours());

@@ -49,7 +49,7 @@ class PaymeraPaymentFlowTest extends TestCase
         Schema::dropIfExists('payment_requests');
         Schema::create('payment_requests', function (Blueprint $t) {
             $t->uuid('id')->primary();
-            $t->decimal('payment_amount', 21, 12)->nullable();
+            $t->decimal('payment_amount', 21, 12);
             $t->string('currency_code')->nullable();
             $t->string('payment_method')->nullable();
             $t->integer('is_paid')->default(0);
@@ -105,6 +105,7 @@ class PaymeraPaymentFlowTest extends TestCase
         return PaymentRequest::create(array_merge([
             'payment_amount' => 1860000,
             'currency_code' => 'SYP',
+            'payment_method' => 'paymera',
             'is_paid' => 0,
             'payment_platform' => 'web',
             'external_redirect_link' => 'https://store.test/return',

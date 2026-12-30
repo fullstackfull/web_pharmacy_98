@@ -22,7 +22,7 @@ use Illuminate\Support\Carbon;
  * COST. A monitoring page that scans the product catalogue or the movement ledger is the outage it
  * was installed to warn about. Every read is bounded by a LIMIT and rides an index that is named in
  * the comment above it, and the two reads that would need an index nobody created are not run: they
- * report themselves with the exact ALTER TABLE that would make them affordable. The movement ledger
+ * report themselves with the migration that would make them affordable. The movement ledger
  * is read backwards off its primary key rather than by timestamp, because `stock_movements` has no
  * index leading with `created_at` and a window filter on it would scan the whole table.
  *
@@ -31,10 +31,9 @@ use Illuminate\Support\Carbon;
  * and zero stock, which `idx_products_current_stock` counts without touching a row. Each finding
  * carries which population it looked at and how big that population was.
  *
- * THE LEDGER IS PARTIAL, AND THAT CHANGES WHAT ITS FINDINGS MEAN. Sales, receipts, returns and
- * manual adjustments write a movement; the restock that runs when an order is cancelled does not
- * (app/Utils/OrderManager.php::getStockUpdateOnOrderStatusChange increments the product directly),
- * the floor-at-zero clamp beside it does not, and warehouse transfers do not. So a product whose
+ * THE LEDGER IS PARTIAL, AND THAT CHANGES WHAT ITS FINDINGS MEAN. Sales, receipts, returns,
+ * manual adjustments and the restock of a cancelled order write a movement; a restock of before
+ * 2026-12-26 did not, and editing the lines of an order and warehouse transfers do not. So a product whose
  * live stock has drifted from its last recorded balance is at least as likely to be a movement
  * nobody wrote as stock that went missing, and the two reconciliation checks say that on their own
  * cards rather than in a footnote.
@@ -618,7 +617,7 @@ class InventoryIntegrityPanel implements Panel
             return array_merge($base, [
                 'state' => 'not_configured',
                 'note' => 'This deployment has no stock_movements table, so no stock change has a record behind it and the four ledger checks below have nothing to read.',
-                'remedy' => 'Run `php artisan migrate` — the ledger is created by database/migrations/2026_08_09_700004_create_stock_movements_table.php.',
+                'remedy' => 'Run `php artisan migrate` — the ledger is created by database/installation-tables/2026_08_09_700004_create_stock_movements_table.php.',
             ]);
         }
 
@@ -716,7 +715,7 @@ class InventoryIntegrityPanel implements Panel
             $this->stockNeverReturned($shop, $standingSince),
             $this->warehouseOverAllocation($shop),
             $this->expiredBatches($shop),
-            $this->reservations(),
+            $this->reservations($shop),
         ];
     }
 
@@ -1189,7 +1188,7 @@ class InventoryIntegrityPanel implements Panel
             scope: 'ledger',
             population: $ledger,
             emptyNote: 'Every pair of consecutive movements examined follows on from the one before it.',
-            caveat: 'Three stock paths in this build change a product without writing a movement: the restock in OrderManager::getStockUpdateOnOrderStatusChange, the floor-at-zero clamp beside it, and every warehouse transfer. A gap here is at least as likely to be one of those as a lost write.',
+            caveat: 'Until 2026-12-26 editing the lines of an order, a stock typed on a product form or a quantity screen, and the restock of a cancelled order changed a product without writing a movement. A gap here is at least as likely to be one of those as a lost write.',
         );
     }
 
@@ -1243,7 +1242,7 @@ class InventoryIntegrityPanel implements Panel
             scope: 'ledger',
             population: $ledger,
             emptyNote: 'Every product whose last movement was examined still holds the balance that movement left.',
-            caveat: 'Compared for the ' . count($heads['rows']) . ' products whose most recent movement is inside the sample, and only for movements that recorded a balance at all. The same three unrecorded paths as the check above apply: a drift is a missing movement at least as often as it is missing stock.',
+            caveat: 'Compared for the ' . count($heads['rows']) . ' products whose most recent movement is inside the sample, and only for movements that recorded a balance at all. The same unrecorded paths as the check above apply: a drift is a missing movement at least as often as it is missing stock.',
         );
     }
 
@@ -1391,7 +1390,7 @@ class InventoryIntegrityPanel implements Panel
 
         $unavailable = $this->tableCheck('warehouse_allocation_above_the_products_stock', 'major', $shop, 'warehouse_stock', $meaning, $action, $source, $index,
             'This deployment has no warehouse_stock table, so stock is not allocated to warehouses at all and there is nothing to over-allocate.',
-            'Run `php artisan migrate` — the table is created by database/migrations/2026_08_09_700008_create_warehouse_stock_table.php.');
+            'Run `php artisan migrate` — the table is created by database/installation-tables/2026_08_09_700008_create_warehouse_stock_table.php.');
         if ($unavailable !== null) {
             return $unavailable;
         }
@@ -1492,7 +1491,7 @@ class InventoryIntegrityPanel implements Panel
 
         $unavailable = $this->tableCheck('expired_batches_still_counted_as_sellable', 'major', $shop, 'product_batches', $meaning, $action, $source, $index,
             'This deployment has no product_batches table, so stock is not tracked by batch or expiry at all.',
-            'Run `php artisan migrate` — the table is created by database/migrations/2026_08_09_700006_create_product_batches_table.php.');
+            'Run `php artisan migrate` — the table is created by database/installation-tables/2026_08_09_700006_create_product_batches_table.php.');
         if ($unavailable !== null) {
             return $unavailable;
         }
@@ -1560,31 +1559,109 @@ class InventoryIntegrityPanel implements Panel
     }
 
     /**
-     * Stuck reservations, which this build cannot have.
+     * Holds on stock that have stood for longer than the standing window.
      *
-     * Not an empty table — no table. Nothing in this codebase reserves stock: a cart holds a quantity
-     * and no hold on it, and stock is taken at order generation. An empty list here would read as
-     * "no reservation is stuck", which is a finding, and nothing looked.
+     * This check USED to answer "this build cannot have one": the shopper's cart holds a quantity and no
+     * claim on stock, so there was nothing to be stuck. That is no longer true and saying it was the worse
+     * failure of the two — `inventory_reservations` exists (2026_11_07, the inventory and routing tables)
+     * and carries `state`, `reserved_at`, `committed_at` and `released_at`. A hold is taken when a channel
+     * order arrives against a provider's shelf; it ends `committed` or `released`, and one left `reserved`
+     * holds units of a shelf that six markets share.
      *
+     * A deployment whose migrations have not run still gets the honest "no table" answer, because an empty
+     * list there would read as "no hold is stuck" when nothing looked.
+     *
+     * WHAT THIS CANNOT SAY, and where to get it. Age is not justification: a hold whose order was cancelled
+     * is wrong at any age, and one of a busy open order is right at any age. Answering that needs the hold
+     * joined to its order and to its channel-order mapping, which is not a read this page can afford.
+     * `monitoring:reconcile-stock` does exactly that join, read-only, and reports the holds nothing
+     * justifies.
+     *
+     * @param  array<string, mixed>  $shop
      * @return array<string, mixed>
      */
-    private function reservations(): array
+    private function reservations(array $shop): array
     {
+        $meaning = 'A hold keeps units of a provider\'s shelf for an order that has arrived and is not dispatched. It is supposed to end as committed or released. One left reserved holds the units for ever, and on a shelf that several markets share those units are taken from whoever would have sold them next.';
+        $action = 'Open each one and finish the order it was taken for, or release it through the sales-channel hub, which records the reason. Run `php artisan monitoring:reconcile-stock` for the stronger question: which of these the order no longer justifies at all.';
+        $source = 'inventory_reservations';
+        $index = 'inventory_reservations.state, read as `state = reserved` and ordered by the oldest first';
+
+        $unavailable = $this->tableCheck('stuck_stock_reservations', 'major', $shop, 'inventory_reservations', $meaning, $action, $source, $index,
+            'This deployment has no inventory_reservations table, so no hold on stock exists to be stuck. Nothing else in this codebase holds stock either: a cart carries a quantity and no claim, and stock is taken at order generation.',
+            'Run `php artisan migrate` — the table is created by database/migrations/2026_11_07_100200_create_inventory_and_routing_tables.php.');
+        if ($unavailable !== null) {
+            return $unavailable;
+        }
+
+        try {
+            $held = $this->connection()->table('inventory_reservations')
+                ->where('state', 'reserved')
+                ->where('reserved_at', '<', $this->shopBound(Clock::daysAgo($this->agedHoldDays())))
+                ->orderBy('reserved_at')
+                ->limit(self::MAX_FINDING_ROWS + 1)
+                ->get(['id', 'product_id', 'variant_key', 'quantity', 'order_id', 'external_order_mapping_id', 'reserved_at']);
+        } catch (\Throwable $exception) {
+            return $this->finding(
+                key: 'stuck_stock_reservations',
+                severity: 'major',
+                rows: [],
+                meaning: $meaning,
+                action: $action,
+                source: $source,
+                index: $index,
+                scope: 'standing',
+                population: null,
+                emptyNote: null,
+                state: 'failed',
+                note: $this->failureNote($exception),
+            );
+        }
+
+        $rows = [];
+        foreach ($held->take(self::MAX_FINDING_ROWS) as $hold) {
+            // The shared row shape: `named()` fills `product` from `product_id` for every finding, so a row that leaves either out
+            // breaks the whole page rather than only this check. The hold's own facts ride beside them.
+            $rows[] = [
+                ...$this->row(
+                    productId: $this->integerOrNull($hold->product_id ?? null),
+                    name: null,
+                    stock: null,
+                    counted: null,
+                    units: $this->integerOrNull($hold->quantity ?? null),
+                    detail: 'held since ' . ($this->shopStamp($hold->reserved_at ?? null) ?? 'a time that could not be read'),
+                    at: $this->shopStamp($hold->reserved_at ?? null),
+                ),
+                'hold_id' => (int) $hold->id,
+                'variant_key' => $this->shortText($hold->variant_key ?? null, 60),
+                'order_id' => $this->integerOrNull($hold->order_id ?? null),
+                'channel_order_id' => $this->integerOrNull($hold->external_order_mapping_id ?? null),
+            ];
+        }
+
         return $this->finding(
             key: 'stuck_stock_reservations',
             severity: 'major',
-            rows: [],
-            meaning: 'A reservation holds stock for a shopper between the cart and the payment, and a stuck one holds it forever. This build has no reservation of any kind: carts hold a quantity with no expiry and no claim on stock, and stock is taken at order generation — so there is nothing that can be stuck, and equally nothing preventing two shoppers from buying the last unit at once.',
-            action: 'Nothing to do about stuck reservations, because none can exist. The gap this leaves is oversell at checkout, which the negative-stock check above is the only evidence of.',
-            source: 'no table',
-            index: '',
-            scope: 'unsupported',
+            rows: $rows,
+            meaning: $meaning,
+            action: $action,
+            source: $source,
+            index: $index,
+            scope: 'standing',
             population: null,
-            emptyNote: null,
-            state: 'not_supported',
-            note: 'There is no stock-reservation system in this codebase. carts carries quantity, is_checked and cart_group_id and no reserved_until, expires_at or reserved_qty; the only reserved column in the schema is jobs.reserved_at, which belongs to the queue.',
-            remedy: 'A reservation needs a stock_reservations table (product_id, variant, qty, cart_group_id, order_id, expires_at, released_at, status) written in app/Utils/CartManager.php::add_to_cart and released on order generation or expiry. Only then does "stuck" become a question with an answer.',
+            emptyNote: 'No hold on stock has stood unfinished for longer than ' . $this->agedHoldDays() . ' day(s).',
+            truncated: $held->count() > self::MAX_FINDING_ROWS,
+            caveat: 'Age only: a hold is listed for having stood longer than ' . $this->agedHoldDays() . ' day(s), which is not the same as a hold the order no longer justifies. `monitoring:reconcile-stock` answers that, by joining each hold to its order.',
         );
+    }
+
+    /**
+     * After how many days a hold is called aged. The sales-channel hub's own setting, so this page and that hub cannot
+     * disagree about which holds are old (`config/sales_channels.php`, seven days by default).
+     */
+    private function agedHoldDays(): int
+    {
+        return max(1, (int) config('sales_channels.stock.allocation.aged_hold_days', 7));
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -2265,11 +2342,6 @@ class InventoryIntegrityPanel implements Panel
                     remedy: 'Add a stock_reservations table (product_id, variant, qty, cart_group_id, order_id, expires_at, released_at, status), write it in app/Utils/CartManager.php::add_to_cart and release it on order generation or expiry.',
                     note: 'Nothing reserves stock in this build. Two shoppers can hold the same last unit in their carts, and the loser finds out at checkout.',
                 ),
-                'restock_writes_no_movement' => Metric::notConfigured(
-                    source: self::MOVEMENTS_SOURCE,
-                    remedy: 'Call InventoryService::record(type: StockMovement::TYPE_RETURN, …) inside the $restoring branch of app/Utils/OrderManager.php::getStockUpdateOnOrderStatusChange, and log the floor-at-zero clamp beside it as an adjustment with reason count_correction.',
-                    note: 'A cancelled order puts its stock back by incrementing the product directly and records nothing, so the ledger is missing one of its two largest movement types. That is why a drift between live stock and the ledger is not by itself evidence of missing stock.',
-                ),
                 'warehouse_moves_write_no_movement' => Metric::notConfigured(
                     source: self::MOVEMENTS_SOURCE,
                     remedy: 'Emit StockMovement::TYPE_TRANSFER from app/Services/Marketplace/WarehouseService.php::place, ::remove and ::transfer.',
@@ -2277,17 +2349,17 @@ class InventoryIntegrityPanel implements Panel
                 ),
                 'movement_uniqueness' => Metric::notConfigured(
                     source: self::MOVEMENTS_SOURCE,
-                    remedy: 'ALTER TABLE stock_movements ADD UNIQUE KEY sm_reference_unique (type, reference_type, reference_id, product_id); after clearing the duplicates the check above lists.',
+                    remedy: 'Nothing to run. A unique key on these columns would refuse an honest order that holds two lines of one product. Correct the product through Admin → Inventory, which records the correction, and leave the movement rows as they are.',
                     note: 'There is no unique key on the reference, which is both why a deduction can be written twice and why this page has to look for it afterwards.',
                 ),
                 'movement_time_index' => Metric::notConfigured(
                     source: self::MOVEMENTS_SOURCE,
-                    remedy: 'ALTER TABLE stock_movements ADD INDEX sm_time_idx (created_at);',
+                    remedy: 'php artisan migrate --path=database/prepared/2027_03_13_100200_index_stock_movements_by_time.php',
                     note: 'No index leads with created_at, so the ledger cannot be read by time without scanning it. This page reads the most recent movements off the primary key instead, which is why the range control does not narrow the ledger checks.',
                 ),
                 'variant_stock_index' => Metric::notConfigured(
                     source: 'MySQL product_stocks',
-                    remedy: 'ALTER TABLE product_stocks ADD INDEX ps_product_idx (product_id), ADD UNIQUE KEY ps_product_variant_unique (product_id, variant);',
+                    remedy: 'php artisan migrate --path=database/prepared/2027_03_13_100300_index_product_stocks_by_product.php',
                     note: 'product_stocks has a primary key and nothing else, so a lookup by product reads the whole table. Nothing in app/ writes it either — the live variant quantities are the JSON in products.variation, which is what the variant checks above read.',
                 ),
                 'stored_inventory_history' => Metric::notConfigured(

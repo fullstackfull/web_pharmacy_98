@@ -16,7 +16,7 @@ $(document).on('click', '.price_others_auto_fill', function () {
     const name = $('#' + lang + '_name').val();
 
     if (!name) {
-        toastMagic.error("Product name is required");
+        toastMagic.error(inTheirWords("Product name is required"));
         return;
     }
 
@@ -116,7 +116,7 @@ $(document).on('click', '.price_others_auto_fill', function () {
             if (xhr.responseJSON && xhr.responseJSON.message) {
                 toastMagic.error(xhr.responseJSON.message);
             } else {
-                toastMagic.error('An unexpected error occurred.');
+                toastMagic.error(inTheirWords('An unexpected error occurred.'));
             }
         },
         complete: function () {
@@ -126,7 +126,7 @@ $(document).on('click', '.price_others_auto_fill', function () {
             }, 500);
 
             $button.prop('disabled', false);
-            $button.find('.btn-text').text('Re-generate');
+            $button.find('.btn-text').text(inTheirWords('Re-generate'));
             $aiText.addClass('d-none').removeClass('ai-text-animation-visible');
         }
     });

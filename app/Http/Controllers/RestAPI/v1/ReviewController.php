@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers\RestAPI\v1;
 
-use App\Contracts\Repositories\OrderRepositoryInterface;
 use App\Contracts\Repositories\ReviewRepositoryInterface;
 use App\Http\Controllers\Controller;
 use App\Models\Review;
+use App\Services\Retention\ReviewEligibilityService;
 use App\Traits\FileManagerTrait;
 use App\Utils\Helpers;
 use Illuminate\Http\JsonResponse;
@@ -18,7 +18,7 @@ class ReviewController extends Controller
 
     public function __construct(
         private readonly ReviewRepositoryInterface $reviewRepo,
-        private readonly OrderRepositoryInterface  $orderRepo,
+        private readonly ReviewEligibilityService  $reviewEligibility,
     )
     {
     }
@@ -34,9 +34,14 @@ class ReviewController extends Controller
         }
 
         $user = Helpers::getCustomerInformation($request);
-        $order = $this->orderRepo->getFirstWhere(params: ['id' => $request['order_id'], 'customer_id' => $user['id'], 'payment_status' => 'paid']);
+        if ($user === 'offline') {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        // THEIR OWN paid order (A2-10): read by `customer_id` alone, a guest's paid order of the same id answered as this customer's, and
+        // the courier's review of a stranger's delivery was read back to them.
+        $order = $this->reviewEligibility->customersPaidOrder(customerId: $user['id'], orderId: $request['order_id']);
         if (!isset($order)) {
-            return response()->json(['message' => translate('Invalid_order')], 403);
+            return response()->json(['message' => translate('invalid_order')], 403);
         }
 
         $review = $this->reviewRepo->getFirstWhere(params: [
@@ -61,7 +66,11 @@ class ReviewController extends Controller
         }
 
         $user = Helpers::getCustomerInformation($request);
-        $order = $this->orderRepo->getFirstWhere(params: ['id' => $request['order_id'], 'customer_id' => $user['id'], 'payment_status' => 'paid']);
+        if ($user === 'offline') {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
+        // THEIR OWN paid order (A2-10): the write half of the read above, so a guest's delivery could be rated by whoever held the same id.
+        $order = $this->reviewEligibility->customersPaidOrder(customerId: $user['id'], orderId: $request['order_id']);
         if (!isset($order->delivery_man_id)) {
             return response()->json(['message' => translate('Invalid_review')], 403);
         }

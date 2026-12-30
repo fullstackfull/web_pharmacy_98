@@ -11,6 +11,7 @@ use App\Services\Theme\ExperiencePageService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\ReadsWhatTheRoleFormsOffer;
 use Tests\TestCase;
 
 /**
@@ -28,6 +29,8 @@ use Tests\TestCase;
  */
 class AppBuilderPagesTest extends TestCase
 {
+    use ReadsWhatTheRoleFormsOffer;
+
     private Theme $theme;
 
     protected function setUp(): void
@@ -209,14 +212,8 @@ class AppBuilderPagesTest extends TestCase
             $this->assertArrayHasKey($capability, $offered, "{$capability} is enforced but cannot be granted");
         }
 
-        // And the form that grants them actually reads that list, rather than a copy of it.
-        foreach (['create', 'edit'] as $form) {
-            $this->assertStringContainsString(
-                'ThemePermissionService::all()',
-                file_get_contents(resource_path("views/admin-views/custom-role/{$form}.blade.php")),
-                $form,
-            );
-        }
+        // And the forms that grant them have a box for every one on that list.
+        $this->assertBothRoleFormsOffer(array_keys($offered));
     }
 
     public function test_a_disabled_page_is_not_reachable_from_the_app(): void

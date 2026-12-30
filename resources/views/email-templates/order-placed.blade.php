@@ -1,50 +1,16 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <meta http-equiv="x-ua-compatible" content="ie=edge">
-    <title>{{ translate('Order_Placed') }}</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/back-end/css/email-basic.css') }}">
-</head>
-<body>
-
-<?php
-
-$companyPhone = getWebConfig(name: 'company_phone');
-$companyEmail = getWebConfig(name: 'company_email');
-$companyName = getWebConfig(name: 'company_name');
-$companyLogo = getWebConfig(name: 'company_web_logo');
-?>
-
-<div class="d-flex justify-content-center align-items-center m-auto vh-100">
-    <div class="card">
-        <div class="m-auto bg-white pt-40px pb-40px text-center">
-            <div class="d-block">
-                <div class="d-flex justify-content-center align-items-center gap-1">
-                    <img src="{{ getStorageImages(path: $companyLogo, type: 'backend-logo') }}" alt="{{ $companyName }}"
-                         class="width-100 h-50px">
-                    {{ $companyName }}
-                </div>
-            </div>
-        </div>
-        <div class="card-header mb-3 text-center">
-            <h3 class="pb-20px">{{ translate('Notification mail for order placed') }}</h3>
-            {{ translate('We have sent you this email in response to your order placed. You will be able to see your order status after login to your account') }}.
-            <br/>
-            <h3 class="pt-20px">{{ translate('Your_order_ID') }}</h3>
-        </div>
-        <div class="card-body">
-            <h1 class="text-info text-center pb-20px">{{ $id }}</h1>
-
-            <p class="text-center">
-                {{ translate('If you need help, or you have any other questions, feel free to email us') }}.
-                {{ translate('From') }} {{ getWebConfig(name: 'company_name') }}
-            </p>
-
-        </div>
-    </div>
-</div>
-</body>
-</html>
-
+{{-- The first letter of an order, for a sender that knows only its number. --}}
+@use('App\Services\Notification\LetterLook')
+<x-letter :title="translate('Order_Placed')" :glimpse="translate('order_number') . ': ' . $id">
+    <x-letter.opening scene="parcel" :number="translate('order_number') . ': ' . $id">
+        {{ translate('letter_your_order_reached_us') }}
+        <x-slot:under>
+            <x-letter.road :stations="[translate('letter_road_received'), translate('letter_road_prepared'), translate('letter_road_on_the_way'), translate('letter_road_with_you')]"/>
+        </x-slot:under>
+    </x-letter.opening>
+    <x-letter.body>
+        <p {{ LetterLook::of(part: 'text') }}>{{ translate('letter_follow_your_order_from_your_account') }}</p>
+        <x-letter.press :href="route('track-order.index')">{{ translate('track_your_order') }}</x-letter.press>
+        <x-letter.note/>
+    </x-letter.body>
+    <x-letter.closing/>
+</x-letter>

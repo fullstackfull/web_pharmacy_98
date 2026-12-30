@@ -50,7 +50,7 @@
                                                 <input class="form-check-input radio--input" type="radio" name="inlineRadioOptions"
                                                     id="inlineRadio3" value="option1">
                                                 <label class="form-check-label fs-12"
-                                                    for="inlineRadio3">{{ translate('Last modify') }}</label>
+                                                    for="inlineRadio3">{{ translate('Last_Modify') }}</label>
                                             </div>
 
                                         </div>
@@ -251,7 +251,7 @@
                             <input class="form-check-input radio--input" type="radio" name="inlineRadioOptions"
                                 id="inlineRadio3" value="option1">
                             <label class="form-check-label fs-12"
-                                for="inlineRadio3">{{ translate('Last modify') }}</label>
+                                for="inlineRadio3">{{ translate('Last_Modify') }}</label>
                         </div>
 
                     </div>
@@ -554,12 +554,12 @@
                                                 <div class="swiper-wrapper">
                                                     <div class="swiper-slide">
                                                         <div class="border rounded-10 h-100 d-flex justify-content-center align-items-center">
-                                                            <img class="w-100 rounded-10" src="{{dynamicAsset(path: 'public/assets/new/back-end/img/guideline-slider-demo-1.png')}}" alt="">
+                                                            <img class="w-100 rounded-10" src="{{dynamicAsset(path: 'public/assets/new/back-end/img/guideline-slider-demo-1.webp')}}" alt="">
                                                         </div>
                                                     </div>
                                                     <div class="swiper-slide">
                                                         <div class="border rounded-10 h-100 d-flex justify-content-center align-items-center">
-                                                            <img class="w-100 rounded-10" src="{{dynamicAsset(path: 'public/assets/new/back-end/img/guideline-slider-demo-2.png')}}" alt="">
+                                                            <img class="w-100 rounded-10" src="{{dynamicAsset(path: 'public/assets/new/back-end/img/guideline-slider-demo-2.webp')}}" alt="">
                                                         </div>
                                                     </div>
                                                 </div>
@@ -779,7 +779,7 @@
                                     <div
                                         class="border rounded-10 h-100 d-flex justify-content-center align-items-center">
                                         <img class="w-100 rounded-10"
-                                            src="{{dynamicAsset(path: 'public/assets/new/back-end/img/guideline-slider-demo-1.png')}}"
+                                            src="{{dynamicAsset(path: 'public/assets/new/back-end/img/guideline-slider-demo-1.webp')}}"
                                             alt="">
                                     </div>
                                 </div>
@@ -787,7 +787,7 @@
                                     <div
                                         class="border rounded-10 h-100 d-flex justify-content-center align-items-center">
                                         <img class="w-100 rounded-10"
-                                            src="{{dynamicAsset(path: 'public/assets/new/back-end/img/guideline-slider-demo-2.png')}}"
+                                            src="{{dynamicAsset(path: 'public/assets/new/back-end/img/guideline-slider-demo-2.webp')}}"
                                             alt="">
                                     </div>
                                 </div>

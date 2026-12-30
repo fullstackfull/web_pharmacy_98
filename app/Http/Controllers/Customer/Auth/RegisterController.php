@@ -4,12 +4,12 @@ namespace App\Http\Controllers\Customer\Auth;
 
 use Carbon\Carbon;
 use App\Models\User;
+use App\Services\Identity\OneTimeCodeResendInterval;
 use App\Utils\Helpers;
 use App\Models\Wishlist;
 use App\Utils\SMSModule;
 use App\Enums\SessionKey;
 use App\Utils\CartManager;
-use Carbon\CarbonInterval;
 use Illuminate\Http\Request;
 use App\Utils\CustomerManager;
 use App\Models\BusinessSetting;
@@ -37,6 +37,7 @@ use App\Contracts\Repositories\ReferByEarnCustomerRepositoryInterface;
 use App\Contracts\Repositories\PhoneOrEmailVerificationRepositoryInterface;
 use App\Events\CustomerRegisteredViaReferralEvent;
 use App\Models\ReferralCustomer;
+use App\Services\Marketing\MarketingConsentChoice;
 
 class RegisterController extends Controller
 {
@@ -100,6 +101,9 @@ class RegisterController extends Controller
         $referralConfig = getWebConfig(name: 'ref_earning_customer');
         $referralEarningRate = $this->businessSettingRepo->getFirstWhere(params: ['type' => 'ref_earning_exchange_rate']);
         $user = $this->customerRepo->add(data: $this->customerAuthService->getCustomerRegisterData($request, $referUser));
+        // The answers to the marketing boxes the form showed, a yes or a no per channel (A2-13). It writes nothing while
+        // `marketing.consent.ask_on_the_forms` is off, which is how it ships, so registration is unchanged until it is turned on.
+        app(MarketingConsentChoice::class)->recordAtRegistration(customerId: (int) $user['id'], input: $request->all(), drewTheSentence: true);
         if (!empty($referUser) && isset($referralConfig['ref_earning_discount_status']) && $referralConfig['ref_earning_discount_status'] == 1) {
             $referralCustomer = $this->referByEarnCustomerService->addReferralCustomerData(referralData: $referralConfig, referralEarningRate: $referralEarningRate, referUser: $referUser, userId: $user->id);
             event(new CustomerRegisteredViaReferralEvent($referralCustomer, $referUser));
@@ -112,12 +116,14 @@ class RegisterController extends Controller
             if ($phoneVerification && !$user->is_phone_verified) {
                 $this->phoneOrEmailVerificationRepo->delete(params: ['phone_or_email' => $user?->phone]);
                 $this->getCustomerVerificationCheck($user, 'phone');
+                $this->customerAuthService->rememberPendingVerification(userId: $user['id']);
                 return response()->json([
                     'redirect_url' => route('customer.auth.check-verification', ['identity' => base64_encode($user['phone']), 'type' => base64_encode('phone_verification')]),
                 ]);
             } else if ($emailVerification && !$user->is_email_verified) {
                 $this->phoneOrEmailVerificationRepo->delete(params: ['phone_or_email' => $user?->email]);
                 $this->getCustomerVerificationCheck($user, 'email');
+                $this->customerAuthService->rememberPendingVerification(userId: $user['id']);
                 return response()->json([
                     'redirect_url' => route('customer.auth.check-verification', ['identity' => base64_encode($user['email']), 'type' => base64_encode('email_verification')]),
                 ]);
@@ -134,11 +140,13 @@ class RegisterController extends Controller
             if ($phoneVerification && !$user->is_phone_verified) {
                 $this->phoneOrEmailVerificationRepo->delete(params: ['phone_or_email' => $user?->phone]);
                 $this->getCustomerVerificationCheck($user, 'phone');
+                $this->customerAuthService->rememberPendingVerification(userId: $user['id']);
                 return redirect(route('customer.auth.check-verification', ['identity' => base64_encode($user['phone']), 'type' => base64_encode('phone_verification')]));
             }
             if ($emailVerification && !$user->is_email_verified) {
                 $this->phoneOrEmailVerificationRepo->delete(params: ['phone_or_email' => $user?->email]);
                 $this->getCustomerVerificationCheck($user, 'email');
+                $this->customerAuthService->rememberPendingVerification(userId: $user['id']);
                 return redirect(route('customer.auth.check-verification', ['identity' => base64_encode($user['email']), 'type' => base64_encode('email_verification')]));
             }
             auth('customer')->login($user);
@@ -188,13 +196,18 @@ class RegisterController extends Controller
         return $response ?? [];
     }
 
-    public function verificationCheckView(Request $request): View
+    public function verificationCheckView(Request $request): View|RedirectResponse
     {
+        $identity = $this->customerAuthService->decodeIdentity(encodedIdentity: $request['identity']);
+        $user = $this->customerRepo->getByIdentity(filters: ['identity' => $identity]);
+        if (!$user || !$this->customerAuthService->hasPendingVerification(userId: $user['id'])) {
+            Toastr::error(translate('invalid_request'));
+            return redirect()->route('customer.auth.login');
+        }
+
         $phoneVerification = getLoginConfig(key: 'phone_verification');
         $emailVerification = getLoginConfig(key: 'email_verification');
 
-        $user = $this->customerRepo->getByIdentity(filters: ['identity' => base64_decode($request['identity'])]);
-        $getTime = 0;
         $userVerify = 1;
         $verifyType = '';
         if ($phoneVerification && !$user['is_phone_verified']) {
@@ -207,12 +220,7 @@ class RegisterController extends Controller
 
         $OTPIdentity = $request['type'] && base64_decode($request['type']) == 'phone_verification' ? $user['phone'] : $user['email'];
         $token = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $OTPIdentity]);
-        if ($token) {
-            $otpResendTime = getWebConfig(name: 'otp_resend_time') > 0 ? getWebConfig(name: 'otp_resend_time') : 0;
-            $tokenTime = Carbon::parse($token['created_at']);
-            $convertTime = $tokenTime->addSeconds((int)$otpResendTime);
-            $getTime = $convertTime > Carbon::now() ? Carbon::now()->diffInSeconds($convertTime) : 0;
-        }
+        $getTime = $token ? app(OneTimeCodeResendInterval::class)->remainingSecondsAfter(issuedAt: $token['created_at']) : 0;
 
         return view(VIEW_FILE_NAMES['customer_auth_verify'], [
             'user' => $user,
@@ -242,7 +250,7 @@ class RegisterController extends Controller
         }
 
         $maxOTPHit = getWebConfig(name: 'maximum_otp_hit') ?? 5;
-        $maxOTPHitTime = getWebConfig(name: 'otp_resend_time') ?? 60; // seconds
+        $maxOTPHitTime = app(OneTimeCodeResendInterval::class)->seconds(); // seconds
         $tempBlockTime = getWebConfig(name: 'temporary_block_time') ?? 600; // seconds
         $tempBlockTime = getWebConfig(name: 'temporary_block_time') ?? 5;
         $firebaseOTPVerification = getWebConfig(name: 'firebase_otp_verification') ?? [];
@@ -256,7 +264,7 @@ class RegisterController extends Controller
         if ($getToken) {
             if (isset($getToken->temp_block_time) && Carbon::parse($getToken->temp_block_time)->diffInSeconds() <= $tempBlockTime) {
                 $time = $tempBlockTime - Carbon::parse($getToken->temp_block_time)->diffInSeconds();
-                Toastr::error(translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans());
+                Toastr::error(translate('please_try_again_after_') . waitingTime(seconds: $time));
                 return redirect()->back();
             }
 
@@ -275,7 +283,7 @@ class RegisterController extends Controller
                 ]);
 
                 $time = $tempBlockTime - Carbon::parse($getToken['temp_block_time'])->DiffInSeconds();
-                $errorMsg = translate('Too_many_attempts.') . ' ' . translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                $errorMsg = translate('Too_many_attempts.') . ' ' . translate('please_try_again_after_') . waitingTime(seconds: $time);
                 if (request()->ajax()) {
                     return response()->json([
                         'status' => 0,
@@ -308,6 +316,7 @@ class RegisterController extends Controller
                 $this->customerRepo->updateWhere(params: ['id' => $customer['id']], data: $data);
                 $this->phoneOrEmailVerificationRepo->delete(params: ['phone_or_email' => $identity]);
                 $customer = $this->customerRepo->getFirstWhere(params: ['id' => $customer['id']]);
+                $this->customerAuthService->forgetPendingVerification(userId: $customer['id']);
                 auth('customer')->login($customer);
                 CustomerManager::updateCustomerSessionData(userId: auth('customer')->id());
                 Toastr::success(translate('verification_done_successfully'));
@@ -315,7 +324,7 @@ class RegisterController extends Controller
             } else {
                 if (isset($getToken->temp_block_time) && Carbon::parse($getToken->temp_block_time)->diffInSeconds() <= $tempBlockTime) {
                     $time = $tempBlockTime - Carbon::parse($getToken->temp_block_time)->diffInSeconds();
-                    Toastr::error(translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans());
+                    Toastr::error(translate('please_try_again_after_') . waitingTime(seconds: $time));
                 } elseif ($getToken['is_temp_blocked'] == 1 && isset($getToken->created_at) && Carbon::parse($getToken->created_at)->diffInSeconds() >= $tempBlockTime) {
                     $this->phoneOrEmailVerificationRepo->update(id: $getToken['id'], data: [
                         'otp_hit_count' => 1,
@@ -331,7 +340,7 @@ class RegisterController extends Controller
                     ]);
 
                     $time = $tempBlockTime - Carbon::parse($getToken['temp_block_time'])->diffInSeconds();
-                    Toastr::error(translate('too_many_attempts. please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans());
+                    Toastr::error(translate('too_many_attempts. please_try_again_after_') . waitingTime(seconds: $time));
                 } else {
                     $this->phoneOrEmailVerificationRepo->update(id: $getToken['id'], data: [
                         'otp_hit_count' => $getToken['otp_hit_count'] + 1,
@@ -347,7 +356,7 @@ class RegisterController extends Controller
             if ($verificationData) {
                 if (isset($verificationData->temp_block_time) && Carbon::parse($verificationData->temp_block_time)->DiffInSeconds() <= $tempBlockTime) {
                     $time = $tempBlockTime - Carbon::parse($verificationData->temp_block_time)->DiffInSeconds();
-                    $errorMsg = translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                    $errorMsg = translate('please_try_again_after_') . waitingTime(seconds: $time);
                     if (request()->ajax()) {
                         return response()->json([
                             'status' => 0,
@@ -373,7 +382,7 @@ class RegisterController extends Controller
                     ]);
 
                     $time = $tempBlockTime - Carbon::parse($verificationData['temp_block_time'])->DiffInSeconds();
-                    $errorMsg = translate('Too_many_attempts. please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                    $errorMsg = translate('Too_many_attempts. please_try_again_after_') . waitingTime(seconds: $time);
                     if (request()->ajax()) {
                         return response()->json([
                             'status' => 0,
@@ -414,7 +423,10 @@ class RegisterController extends Controller
         $phone_status = getLoginConfig(key: 'phone_verification');
 
         $user = $this->customerRepo->getFirstWhere(params: ['id' => $request['id']]);
-        $verify = PhoneOrEmailVerification::where(['phone_or_email' => $user['email'], 'token' => $request['token']])->first();
+        if (!$user) {
+            return response()->json(['status' => 'error', 'message' => translate('user_not_found')], 404);
+        }
+        $verify = PhoneOrEmailVerification::where(['phone_or_email' => $user['email']])->holdingToken($request['token'])->withinLifetime()->first();
 
         $maxOTPHit = getWebConfig(name: 'maximum_otp_hit') ?? 5;
         $temp_block_time = getWebConfig(name: 'temporary_block_time') ?? 5; //minute
@@ -424,7 +436,7 @@ class RegisterController extends Controller
                 $time = $temp_block_time - Carbon::parse($verify->temp_block_time)->diffInSeconds();
 
                 $verify_status = 'error';
-                $message = translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                $message = translate('please_try_again_after_') . waitingTime(seconds: $time);
                 return response()->json([
                     'status' => $verify_status,
                     'message' => $message,
@@ -445,7 +457,7 @@ class RegisterController extends Controller
                     $time = $temp_block_time - Carbon::parse($verification->temp_block_time)->diffInSeconds();
 
                     $verify_status = 'error';
-                    $message = translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                    $message = translate('please_try_again_after_') . waitingTime(seconds: $time);
                 } elseif ($verification->is_temp_blocked == 1 && isset($verification->created_at) && Carbon::parse($verification->created_at)->diffInSeconds() >= $temp_block_time) {
                     $verification->otp_hit_count = 1;
                     $verification->is_temp_blocked = 0;
@@ -463,7 +475,7 @@ class RegisterController extends Controller
 
                     $time = $temp_block_time - Carbon::parse($verification->temp_block_time)->diffInSeconds();
                     $verify_status = 'error';
-                    $message = translate('too_many_attempts. please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                    $message = translate('too_many_attempts. please_try_again_after_') . waitingTime(seconds: $time);
                 } else {
                     $verification->otp_hit_count += 1;
                     $verification->save();
@@ -508,7 +520,7 @@ class RegisterController extends Controller
         }
 
         $maxOTPHit = getWebConfig(name: 'maximum_otp_hit') ?? 5;
-        $maxOTPHitTime = getWebConfig(name: 'otp_resend_time') ?? 60; // seconds
+        $maxOTPHitTime = app(OneTimeCodeResendInterval::class)->seconds(); // seconds
         $tempBlockTime = getWebConfig(name: 'temporary_block_time') ?? 600; // seconds
         $tempBlockTime = getWebConfig(name: 'temporary_block_time') ?? 5;
         $phoneVerification = getLoginConfig(key: 'phone_verification');
@@ -541,7 +553,7 @@ class RegisterController extends Controller
         }
 
         if ($timeDifferance > 0) {
-            Toastr::error(translate('please_try_again_after_') . CarbonInterval::seconds($timeDifferance)->cascade()->forHumans());
+            Toastr::error(translate('please_try_again_after_') . waitingTime(seconds: $timeDifferance));
             return redirect()->back();
         } else {
             $this->phoneOrEmailVerificationRepo->delete(params: ['phone_or_email' => $identity]);

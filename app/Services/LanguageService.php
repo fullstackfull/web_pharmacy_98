@@ -2,8 +2,8 @@
 
 namespace App\Services;
 
-use Exception;
-use stdClass;
+use App\Services\Localization\HowFarALanguageIs;
+use App\Utils\AtomicFile;
 use RecursiveIteratorIterator;
 use RecursiveDirectoryIterator;
 use Illuminate\Support\Facades\File;
@@ -11,11 +11,11 @@ use Illuminate\Support\Facades\File;
 class LanguageService
 {
 
-    public function getAddData(object $request, object $language): array
+    public function getAddData(object $request, object|null $language): array
     {
         $languageArray = [];
         $codes = [];
-        foreach (json_decode($language['value'], true) as $key => $data) {
+        foreach (settingRowList($language) as $data) {
             if ($data['code'] != $request['code']) {
                 if (!array_key_exists('default', $data)) {
                     $default = array('default' => $data['code'] == 'en');
@@ -28,7 +28,7 @@ class LanguageService
         $codes[] = $request['code'];
 
         if (!file_exists(base_path('resources/lang/' . $request['code']))) {
-            mkdir(base_path('resources/lang/' . $request['code']), 0777, true);
+            mkdir(base_path('resources/lang/' . $request['code']), 0755, true);
         }
 
         $messagesNewFile = fopen(base_path('resources/lang/' . $request['code'] . '/' . 'new-messages.php'), "w") or die("Unable to open file!");
@@ -49,28 +49,8 @@ class LanguageService
         $string = "<?php return " . var_export($dataFiltered, true) . ";";
         file_put_contents(base_path('resources/lang/' . $request['code'] . '/new-messages.php'), $string);
 
-
-        try {
-            // For advance search
-            $eng = public_path('json/admin/lang/en.json');
-            $filename = public_path('json/admin/lang/' . $request['code'] . '.json');
-            if (!file_exists($filename)) {
-                if (!file_exists(dirname($filename))) {
-                    File::makeDirectory(public_path('json/admin/lang'), 0777, true, true);
-                }
-                if (file_exists($eng)) {
-                    $content = file_get_contents($eng);
-                    file_put_contents($filename, $content);
-                } else {
-                    file_put_contents($filename, json_encode(new stdClass(), JSON_PRETTY_PRINT));
-                }
-            }
-        } catch (Exception $e) {
-        }
-
-        $languageValue = json_decode($language['value'], true);
-        $languageCount = count($languageValue);
-        $id = $languageValue[$languageCount - 1]['id'] + 1;
+        $existingIds = array_column(settingRowList($language), 'id');
+        $id = ($existingIds ? (int) end($existingIds) : 0) + 1;
 
         $languageArray[] = [
             'id' => $id,
@@ -87,10 +67,10 @@ class LanguageService
         ];
     }
 
-    public function getStatusData(object $request, object $language): array
+    public function getStatusData(object $request, object|null $language): array
     {
         $languageArray = [];
-        foreach (json_decode($language['value'], true) as $data) {
+        foreach (settingRowList($language) as $data) {
             if ($data['code'] == $request['code']) {
                 $lang = [
                     'id' => $data['id'],
@@ -116,10 +96,10 @@ class LanguageService
         return $languageArray;
     }
 
-    public function getDefaultData(object $request, object $language): array
+    public function getDefaultData(object $request, object|null $language): array
     {
         $languageArray = [];
-        foreach (json_decode($language['value'], true) as $data) {
+        foreach (settingRowList($language) as $data) {
             if ($data['code'] == $request['code']) {
                 $lang = [
                     'id' => $data['id'],
@@ -145,17 +125,17 @@ class LanguageService
     }
 
 
-    public function getUpdateData(object $request, object $language): array
+    public function getUpdateData(object $request, object|null $language): array
     {
         $languageArray = [];
-        foreach (json_decode($language['value'], true) as $data) {
+        foreach (settingRowList($language) as $data) {
             if ($data['code'] == $request['code']) {
                 $lang = [
                     'id' => $data['id'],
                     'name' => $request['name'],
                     'direction' => $request['direction'] ?? 'ltr',
                     'code' => $data['code'],
-                    'status' => 0,
+                    'status' => $data['status'],
                     'default' => (array_key_exists('default', $data) ? $data['default'] : (($data['code'] == 'en') ? true : false)),
                 ];
             } else {
@@ -174,17 +154,25 @@ class LanguageService
         return $languageArray;
     }
 
-    public function getLangDelete(object $language, string $code): array
+    /** Only a language the store lists can be deleted, and never the base language `en`: the request names a directory of resources/lang. */
+    public function canBeDeleted(object|null $language, string $code): bool
+    {
+        $listedCodes = array_column(settingRowList($language), 'code');
+
+        return $code !== 'en' && in_array($code, $listedCodes, true);
+    }
+
+    public function getLangDelete(object|null $language, string $code): array
     {
         $del_default = false;
-        foreach (json_decode($language['value'], true) as $data) {
+        foreach (settingRowList($language) as $data) {
             if ($data['code'] == $code && array_key_exists('default', $data) && $data['default']) {
                 $del_default = true;
             }
         }
 
         $languageArray = [];
-        foreach (json_decode($language['value'], true) as $data) {
+        foreach (settingRowList($language) as $data) {
             if ($data['code'] != $code) {
                 $lang_data = [
                     'id' => $data['id'],
@@ -225,24 +213,20 @@ class LanguageService
             $oldMessagesData = include(base_path('resources/lang/' . $language . '/messages.php'));
             ksort($newMessagesData);
             ksort($oldMessagesData);
+            $english = $language === 'en' ? [] : HowFarALanguageIs::textsOf(code: 'en');
 
             $index = 1;
-            foreach ($newMessagesData as $key => $value) {
-                $data[] = [
-                    'index' => $index++,
-                    'key' => $key,
-                    'value' => $value,
-                    'encode' => !empty($key) ? base64_encode($key) : '',
-                ];
-            }
-
-            foreach ($oldMessagesData as $key => $value) {
-                $data[] = [
-                    'index' => $index++,
-                    'key' => $key,
-                    'value' => $value,
-                    'encode' => !empty($key) ? base64_encode($key) : '',
-                ];
+            foreach ([$newMessagesData, $oldMessagesData] as $messages) {
+                foreach ($messages as $key => $value) {
+                    $data[] = [
+                        'index' => $index++,
+                        'key' => $key,
+                        'value' => $value,
+                        'encode' => !empty($key) ? base64_encode($key) : '',
+                        'original' => $english[$key] ?? null,
+                        'waits' => isset($english[$key]) && HowFarALanguageIs::isStillEnglish(english: $english[$key], text: $value),
+                    ];
+                }
             }
         }
         return $data;
@@ -266,12 +250,7 @@ class LanguageService
         }
         ksort($newMessagesArray);
 
-        $remainingMessagesFileContents = "<?php\n\nreturn [\n";
-        foreach ($newMessagesArray as $newMsgKey => $newMsgValue) {
-            $remainingMessagesFileContents .= "\t\"" . $newMsgKey . "\" => \"" . $newMsgValue . "\",\n";
-        }
-        $remainingMessagesFileContents .= "];\n";
-        file_put_contents(base_path('resources/lang/' . $language . '/new-messages.php'), $remainingMessagesFileContents);
+        $this->writeMessagesFile(path: base_path('resources/lang/' . $language . '/new-messages.php'), messages: $newMessagesArray);
 
         $getNewMessagesArray = include(base_path('resources/lang/' . $language . '/new-messages.php'));
 
@@ -279,6 +258,7 @@ class LanguageService
             'status' => 0,
             'message' => translate("Cannot_translate_now"),
             'due_message' => count($newMessagesArray),
+            'translateCountSuccess' => 0,
         ];
 
         $translateCountSuccess = 0;
@@ -297,7 +277,11 @@ class LanguageService
             }
 
             $translatedLines = autoTranslatorBatchedMode(implode("\n", $cleanStrings), 'en', getLanguageCode($language));
-            $translatedArray = array_combine($cleanStrings, explode("\n", $translatedLines));
+            $translatedLines = explode("\n", $translatedLines);
+            if (count($translatedLines) !== count($cleanStrings)) {
+                return $response;
+            }
+            $translatedArray = array_combine($cleanStrings, $translatedLines);
 
             $translatedVersion = [];
             foreach ($translatedArray as $key => $value) {
@@ -310,7 +294,6 @@ class LanguageService
                 if (isset($translatedVersion[base64_encode($cleanKey)])) {
                     $cleanKeys[] = base64_encode($cleanKey);
                     $translated = $translatedVersion[base64_encode($cleanKey)];
-                    $this->updateAdvancedSearchKeyWords($language, $key, removeSpecialCharacters($translated));
                     $translatedMessagesArray[$cleanKey] = removeSpecialCharacters($translated);
                     $translateCountSuccess++;
                     $translateCount++;
@@ -323,12 +306,7 @@ class LanguageService
                 $cleanKeys
             );
 
-            $messagesFileContents = "<?php\n\nreturn [\n";
-            foreach ($translatedMessagesArray as $k => $tmaValue) {
-                $messagesFileContents .= "\t\"" . $k . "\" => \"" . $tmaValue . "\",\n";
-            }
-            $messagesFileContents .= "];\n";
-            file_put_contents(base_path('resources/lang/' . $language . '/messages.php'), $messagesFileContents);
+            $this->writeMessagesFile(path: base_path('resources/lang/' . $language . '/messages.php'), messages: $translatedMessagesArray);
 
             $response = [
                 'status' => 1,
@@ -352,85 +330,25 @@ class LanguageService
     {
         $getNewMessagesArray = include($sourcePath);
         ksort($getNewMessagesArray);
-        $remainingMessagesFileContents = "<?php\n\nreturn [\n";
-        foreach ($getNewMessagesArray as $newMsgKey => $newMsgValue) {
-            if (!in_array(base64_encode($newMsgKey), $cleanKeys)) {
-                $remainingMessagesFileContents .= "\t\"" . $newMsgKey . "\" => \"" . $newMsgValue . "\",\n";
-            }
-        }
-        $remainingMessagesFileContents .= "];\n";
-        file_put_contents($targetPath, $remainingMessagesFileContents);
+        $remainingMessages = array_filter($getNewMessagesArray, static fn ($newMsgKey): bool => !in_array(base64_encode($newMsgKey), $cleanKeys), ARRAY_FILTER_USE_KEY);
+        $this->writeMessagesFile(path: $targetPath, messages: $remainingMessages);
     }
 
-    public function updateAdvancedSearchKeyWords($lang, $key, $result): void
+    /**
+     * A language file is PHP that every request in that language includes, and a translation is text an admin (or a translation service)
+     * wrote: it is written with var_export so that a `${...}`, a quote or a backslash in a value stays a string and is never code, and in one
+     * step (see AtomicFile) so that a request which includes the file meanwhile never reads it empty.
+     */
+    public function writeMessagesFile(string $path, array $messages): void
     {
-        try {
-            if ($lang !== 'en') {
-                $normalizedKey = strtolower(preg_replace('/\s+/', ' ', str_replace(['_', '-', '.', ' '], ' ', $key)));
-
-                $eng = public_path('json/admin/lang/en.json');
-                $filename = public_path('json/admin/lang/' . $lang . '.json');
-
-
-                if (!file_exists($filename)) {
-                    if (!file_exists(dirname($filename))) {
-                        File::makeDirectory(dirname($filename), 0777, true, true);
-                    }
-
-                    if (file_exists($eng)) {
-                        file_put_contents($filename, file_get_contents($eng));
-                    } else {
-                        file_put_contents($filename, json_encode([], JSON_PRETTY_PRINT));
-                    }
-                }
-
-                $content = file_get_contents($filename);
-
-                $content = preg_replace_callback(
-                    '/\{\s*"key"\s*:\s*"[^"]*",\s*"page_title"\s*:\s*"([^"]+)",\s*"page_title_value"\s*:\s*"([^"]*)",\s*"keywords"\s*:\s*\{[^}]*\}\s*\}/',
-                    function ($matches) use ($normalizedKey, $result) {
-                        $pageTitle = $matches[1];
-                        $pageTitleValue = $matches[2];
-
-                        $normalizedPageTitle = strtolower(preg_replace('/\s+/', ' ', str_replace(['_', '-', '.', ' '], ' ', $pageTitle)));
-
-                        if ($normalizedPageTitle === $normalizedKey) {
-                            return str_replace(
-                                '"page_title_value": "' . $pageTitleValue . '"',
-                                '"page_title_value": "' . $result . '"',
-                                $matches[0]
-                            );
-                        }
-
-                        return $matches[0];
-                    },
-                    $content
-                );
-
-                $content = preg_replace_callback(
-                    '/"([^"]+)"\s*:\s*"([^"]*)"/',
-                    function ($matches) use ($normalizedKey, $result) {
-                        $field = $matches[1];
-                        $value = $matches[2];
-
-                        $normalizedValue = strtolower(preg_replace('/\s+/', ' ', str_replace(['_', '-', '.', ' '], ' ', $value)));
-
-                        if ($normalizedValue === $normalizedKey && $field !== 'page_title' && $field !== 'page_title_value') {
-                            return '"' . $field . '": "' . $result . '"';
-                        }
-
-                        return $matches[0];
-                    },
-                    $content
-                );
-                $json = json_decode($content, true);
-                if (json_last_error() === JSON_ERROR_NONE) {
-                    file_put_contents($filename, json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
-                } else {
-                    throw new Exception("Failed to update JSON. Malformed after replacement.");
-                }
-            }
-        } catch (Exception $e) {
+        AtomicFile::rewrite(
+            path: $path,
+            change: static fn (): string => getLanguageFileContents(messages: $messages),
+            createWhenMissing: true,
+            lockIsRequired: false,
+        );
+        if (function_exists('opcache_invalidate')) {
+            @opcache_invalidate($path, true);
         }
     }
 }

@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Admin\Marketplace;
 
 use App\Http\Controllers\BaseController;
+use App\Http\Middleware\ScopeMarketplaceToStaffCountries;
 use App\Models\Seller;
 use App\Services\Marketplace\SellerScorecardService;
+use App\Services\Marketplace\ShopsByName;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
@@ -21,6 +23,10 @@ class SellerScorecardController extends BaseController
 {
     public function __construct(private readonly SellerScorecardService $scorecards)
     {
+        // Slice 5 of the staff country scopes (GCC-14c): every figure on this page is a seller's across the whole platform, read with the
+        // query builder, and which market's orders count towards a seller's tier is nobody's decision yet -- so a restricted employee is
+        // answered like for a page that does not exist rather than shown a platform total. Inert while the switch is off.
+        $this->middleware(ScopeMarketplaceToStaffCountries::class);
     }
 
     public function index(Request|null $request, ?string $type = null): View
@@ -43,6 +49,9 @@ class SellerScorecardController extends BaseController
             'paginator' => $paginator,
             'sellers' => $sellers,
             'cards' => $cards,
+            'crossed' => array_map(fn (array $card): array => $this->scorecards->crossed(m: $card), $cards),
+            'lines' => $this->scorecards->lines(),
+            'shops' => ShopsByName::of(sellerIds: $sellers->pluck('id')),
         ]);
     }
 }

@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\ShippingAddress;
+use App\Models\User;
 use App\Services\OrderDetailsService;
 use App\Services\OrderService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\SystemTaxSetupsTable;
 use Tests\TestCase;
 
 /**
@@ -43,17 +45,18 @@ class POSFulfillmentTest extends TestCase
         );
 
         // getTaxSystemType() (VatTaxManagement) looks up the active tax setup.
-        if (!Schema::hasTable('system_tax_setups')) {
-            Schema::create('system_tax_setups', function (Blueprint $table) {
+        SystemTaxSetupsTable::createOnceAndWiden();
+
+        // A sale with a customer reads their account for the address where they saved none.
+        if (!Schema::hasTable('users')) {
+            Schema::create('users', function (Blueprint $table) {
                 $table->id();
-                $table->string('tax_payer')->nullable();
-                $table->boolean('is_active')->default(0);
-                $table->boolean('is_default')->default(0);
-                $table->string('tax_type')->nullable();
-                $table->boolean('is_included')->default(0);
+                $table->string('f_name')->nullable();
+                $table->string('l_name')->nullable();
                 $table->timestamps();
             });
         }
+        User::query()->delete();
 
         if (!Schema::hasTable('shipping_addresses')) {
             Schema::create('shipping_addresses', function (Blueprint $table) {
@@ -66,11 +69,17 @@ class POSFulfillmentTest extends TestCase
                 $table->string('zip')->nullable();
                 $table->string('phone')->nullable();
                 $table->string('country')->nullable();
-                $table->boolean('is_billing')->default(0);
+                $table->boolean('is_billing')->default(0)->nullable();
+                $table->boolean('is_guest')->default(0);
                 $table->timestamps();
             });
         }
         ShippingAddress::query()->delete();
+    }
+
+    private function theCustomerIsKnown(): void
+    {
+        User::query()->forceCreate(['id' => 21, 'f_name' => 'Till', 'l_name' => 'Customer']);
     }
 
     private function makeOrder(string $fulfillment, string $paymentType, int $userId = 21): array
@@ -90,9 +99,13 @@ class POSFulfillmentTest extends TestCase
 
     public function test_instant_sale_keeps_the_pre_feature_contract(): void
     {
+        // Even of a customer who has an address: the goods are in their hand.
+        $this->theCustomerIsKnown();
+        ShippingAddress::create(['customer_id' => 21, 'address' => 'Salmiya Block 10']);
+
         $order = $this->makeOrder('instant', 'cash');
 
-        $this->assertSame('delivered', $order['order_status']);
+        $this->assertSame('pending', $order['order_status'], 'a person says when it was handed over: the owner\'s word of 2026-12-30');
         $this->assertSame('paid', $order['payment_status']);
         $this->assertSame('cash', $order['payment_method']);
         $this->assertNull($order['shipping_address_data']);
@@ -137,6 +150,7 @@ class POSFulfillmentTest extends TestCase
 
     public function test_delivery_captures_the_customers_latest_shipping_address(): void
     {
+        $this->theCustomerIsKnown();
         ShippingAddress::create(['customer_id' => 21, 'address' => 'Old address']);
         $latest = ShippingAddress::create(['customer_id' => 21, 'address' => 'Salmiya Block 10']);
         ShippingAddress::create(['customer_id' => 99, 'address' => 'Someone else']);
@@ -144,8 +158,8 @@ class POSFulfillmentTest extends TestCase
         $order = $this->makeOrder('delivery', 'cash');
 
         $this->assertNotNull($order['shipping_address_data']);
-        $this->assertSame($latest->id, $order['shipping_address_data']->id);
-        $this->assertSame('Salmiya Block 10', $order['shipping_address_data']->address);
+        $this->assertSame($latest->id, $order['shipping_address_data']['id']);
+        $this->assertSame('Salmiya Block 10', $order['shipping_address_data']['address']);
         // The FK must be set too — the delivery-man app reads the shippingAddress
         // relation, not the JSON snapshot.
         $this->assertSame($latest->id, $order['shipping_address']);
@@ -165,20 +179,20 @@ class POSFulfillmentTest extends TestCase
         $product = ['id' => 20, 'user_id' => 1, 'name' => 'QA'];
 
         $instant = $service->getPOSOrderDetailsData(
-            orderId: 900001, item: $item, product: $product, price: 50.0, tax: 0.0,
+            orderId: 900001, item: $item, product: $product, price: 50.0, tax: 0.0, discount: 0.0,
         );
         $this->assertSame('delivered', $instant['delivery_status']);
         $this->assertSame('paid', $instant['payment_status']);
 
         $deliveryCash = $service->getPOSOrderDetailsData(
-            orderId: 900001, item: $item, product: $product, price: 50.0, tax: 0.0,
+            orderId: 900001, item: $item, product: $product, price: 50.0, tax: 0.0, discount: 0.0,
             fulfillment: 'delivery', paymentType: 'cash',
         );
         $this->assertSame('pending', $deliveryCash['delivery_status']);
         $this->assertSame('unpaid', $deliveryCash['payment_status']);
 
         $deliveryCard = $service->getPOSOrderDetailsData(
-            orderId: 900001, item: $item, product: $product, price: 50.0, tax: 0.0,
+            orderId: 900001, item: $item, product: $product, price: 50.0, tax: 0.0, discount: 0.0,
             fulfillment: 'delivery', paymentType: 'card',
         );
         $this->assertSame('pending', $deliveryCard['delivery_status']);

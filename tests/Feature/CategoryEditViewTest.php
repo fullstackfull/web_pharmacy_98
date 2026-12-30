@@ -5,9 +5,12 @@ namespace Tests\Feature;
 use App\Http\Controllers\Admin\Product\CategoryController;
 use App\Models\BusinessSetting;
 use App\Models\Category;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 use Tests\Concerns\CreatesCatalogueSchema;
+use Tests\Support\SystemTaxSetupsTable;
 use Tests\TestCase;
 
 /**
@@ -28,6 +31,19 @@ class CategoryEditViewTest extends TestCase
         parent::setUp();
         Cache::flush();
         $this->createCatalogueSchema();
+        (require database_path('migrations/2025_11_06_185319_create_seo_meta_table.php'))->up();
+        SystemTaxSetupsTable::createOnceAndWiden();
+        // A category may carry a tax of its own, which its page asks for. This one has none.
+        Schema::dropIfExists('taxables');
+        Schema::create('taxables', static function (Blueprint $table): void {
+            $table->id();
+            $table->string('taxable_type');
+            $table->unsignedBigInteger('taxable_id');
+            $table->unsignedBigInteger('system_tax_setup_id')->nullable();
+            $table->unsignedBigInteger('tax_id');
+            $table->string('tax_for')->nullable();
+            $table->timestamps();
+        });
 
         BusinessSetting::updateOrCreate(
             ['type' => 'pnc_language'],
@@ -75,6 +91,8 @@ class CategoryEditViewTest extends TestCase
     public function test_the_form_still_renders_that_select_so_the_data_is_required(): void
     {
         $source = file_get_contents(resource_path('views/admin-views/category/category-edit.blade.php'));
+        $this->assertStringContainsString('category.partials._fields', $source);
+        $source = file_get_contents(resource_path('views/admin-views/category/partials/_fields.blade.php'));
 
         $this->assertStringContainsString('$parentCategories', $source);
         $this->assertStringContainsString('name="parent_id"', $source);

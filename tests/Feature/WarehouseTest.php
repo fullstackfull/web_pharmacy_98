@@ -7,6 +7,8 @@ use App\Services\Marketplace\WarehouseService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\BuildsTheSettingsTable;
+use Tests\Support\BuildsTheTranslationsTable;
 use Tests\TestCase;
 
 /**
@@ -18,11 +20,16 @@ use Tests\TestCase;
  */
 class WarehouseTest extends TestCase
 {
+    use BuildsTheSettingsTable;
+    use BuildsTheTranslationsTable;
+
     private WarehouseService $svc;
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->buildTheSettingsTable();
+        $this->buildTheTranslationsTable();
 
         foreach (['warehouse_stock', 'warehouses', 'products'] as $t) {
             Schema::dropIfExists($t);
@@ -30,6 +37,10 @@ class WarehouseTest extends TestCase
 
         Schema::create('products', function (Blueprint $t) {
             $t->id(); $t->integer('current_stock')->default(0); $t->timestamps();
+        });
+        Schema::dropIfExists('reviews');
+        Schema::create('reviews', function (Blueprint $t) {
+            $t->id(); $t->unsignedBigInteger('product_id'); $t->unsignedBigInteger('delivery_man_id')->nullable(); $t->integer('rating')->default(0); $t->integer('status')->default(1); $t->timestamps();
         });
         Schema::create('warehouses', function (Blueprint $t) {
             $t->id(); $t->unsignedBigInteger('seller_id')->nullable(); $t->string('name'); $t->string('code')->nullable();
@@ -41,7 +52,7 @@ class WarehouseTest extends TestCase
             $t->unique(['warehouse_id', 'product_id']);
         });
 
-        $this->svc = new WarehouseService();
+        $this->svc = app(WarehouseService::class);
     }
 
     private function product(int $stock = 100): int

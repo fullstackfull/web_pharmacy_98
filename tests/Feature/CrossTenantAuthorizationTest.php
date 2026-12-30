@@ -55,19 +55,20 @@ class CrossTenantAuthorizationTest extends TestCase
             $t->unsignedBigInteger('customer_id')->nullable();
             $t->unsignedBigInteger('seller_id')->nullable();
             $t->string('seller_is')->nullable();
-            $t->string('order_status')->nullable();
+            $t->string('order_status');
             $t->string('payment_status')->nullable();
-            $t->string('payment_method')->nullable();
+            $t->string('payment_method');
             $t->decimal('order_amount', 24, 2)->default(0);
             $t->decimal('deliveryman_charge', 24, 2)->default(0);
             $t->date('expected_delivery_date')->nullable();
+            $t->tinyInteger('is_guest')->default(0);
             $t->timestamps();
         });
         Schema::create('order_expected_delivery_histories', function (Blueprint $t) {
             $t->id();
-            $t->unsignedBigInteger('order_id')->nullable();
-            $t->unsignedBigInteger('user_id')->nullable();
-            $t->string('user_type')->nullable();
+            $t->unsignedBigInteger('order_id');
+            $t->unsignedBigInteger('user_id');
+            $t->string('user_type');
             $t->date('expected_delivery_date')->nullable();
             $t->string('cause')->nullable();
             $t->timestamps();
@@ -76,7 +77,7 @@ class CrossTenantAuthorizationTest extends TestCase
             $t->unsignedBigInteger('id')->primary();
             $t->unsignedBigInteger('customer_id')->nullable();
             $t->unsignedBigInteger('product_id')->nullable();
-            $t->text('attachment')->nullable();
+            $t->json('attachment')->nullable();
             $t->timestamps();
         });
     }
@@ -129,7 +130,7 @@ class CrossTenantAuthorizationTest extends TestCase
 
     public function test_amount_date_update_rejects_a_non_whitelisted_field(): void
     {
-        Order::create(['id' => 8001, 'seller_id' => 100, 'seller_is' => 'seller', 'payment_status' => 'unpaid', 'order_amount' => 500]);
+        Order::create(['id' => 8001, 'seller_id' => 100, 'seller_is' => 'seller', 'order_status' => 'pending', 'payment_method' => 'cash_on_delivery', 'payment_status' => 'unpaid', 'order_amount' => 500]);
 
         // field_name is attacker-controlled: try to flip payment_status to paid via the amount/date hook.
         $ok = $this->orderRepo()->updateAmountDate(
@@ -144,7 +145,7 @@ class CrossTenantAuthorizationTest extends TestCase
     public function test_amount_date_update_refuses_another_sellers_order(): void
     {
         // Order belongs to seller 200; seller 100 tries to set its expected_delivery_date.
-        Order::create(['id' => 8002, 'seller_id' => 200, 'seller_is' => 'seller', 'order_amount' => 500]);
+        Order::create(['id' => 8002, 'seller_id' => 200, 'seller_is' => 'seller', 'order_status' => 'pending', 'payment_method' => 'cash_on_delivery', 'order_amount' => 500]);
 
         $ok = $this->orderRepo()->updateAmountDate(
             $this->amountDateRequest(['order_id' => 8002, 'field_name' => 'expected_delivery_date', 'field_val' => '2030-01-01']),
@@ -157,7 +158,7 @@ class CrossTenantAuthorizationTest extends TestCase
 
     public function test_amount_date_update_allows_a_seller_to_edit_their_own_order(): void
     {
-        Order::create(['id' => 8003, 'seller_id' => 100, 'seller_is' => 'seller', 'order_amount' => 500]);
+        Order::create(['id' => 8003, 'seller_id' => 100, 'seller_is' => 'seller', 'order_status' => 'pending', 'payment_method' => 'cash_on_delivery', 'order_amount' => 500]);
 
         $ok = $this->orderRepo()->updateAmountDate(
             $this->amountDateRequest(['order_id' => 8003, 'field_name' => 'expected_delivery_date', 'field_val' => '2030-01-01', 'cause' => 'restock']),

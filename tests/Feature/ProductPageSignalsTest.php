@@ -40,7 +40,7 @@ class ProductPageSignalsTest extends TestCase
     private function product(array $overrides = []): Product
     {
         return Product::create(array_merge([
-            'name' => 'Serum', 'status' => 1, 'request_status' => 1,
+            'name' => 'Serum', 'details' => '', 'status' => 1, 'request_status' => 1,
             'product_type' => 'physical', 'current_stock' => 10,
             'unit_price' => 100, 'discount' => 0, 'discount_type' => 'flat',
         ], $overrides));

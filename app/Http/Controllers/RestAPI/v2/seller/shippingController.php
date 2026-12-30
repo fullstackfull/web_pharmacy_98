@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\CategoryShippingCost;
 use App\Models\ShippingType;
+use App\Traits\SellerOwnedRecords;
 use App\Utils\Convert;
+use App\Services\Money\TheStoresExchangeRate;
 use App\Utils\Helpers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,6 +17,8 @@ use Illuminate\Support\Facades\Validator;
 
 class shippingController extends Controller
 {
+    use SellerOwnedRecords;
+
     public function get_shipping_type(Request $request): JsonResponse
     {
         $data = Helpers::get_seller_by_token($request);
@@ -63,7 +67,7 @@ class shippingController extends Controller
         }
 
         return response()->json([
-            'message' => translate('successfully updated')
+            'message' => translate('successfully_updated')
         ]);
     }
 
@@ -115,18 +119,31 @@ class shippingController extends Controller
         $seller_id = $seller['id'];
 
         $validator = Validator::make($request->all(), [
-            'ids' => 'required',
-            'cost' => 'required',
-            'multiply_qty' => 'required',
+            'ids' => ['required', 'array'],
+            'cost' => ['required', 'array'],
+            'multiply_qty' => ['required', 'array'],
+            // The figure is money, and this route asked only that the field be there: CategoryShippingCost::COST_RULES. `array` is part of
+            // the check -- without it the element rules match nothing and `$request->cost[$key]` reads a scalar "50" as its first character.
+            'cost.*' => CategoryShippingCost::COST_RULES,
+            'multiply_qty.*' => CategoryShippingCost::MULTIPLY_QUANTITY_RULES,
         ]);
 
         if ($validator->errors()->count() > 0) {
             return response()->json(['errors' => Helpers::validationErrorProcessor($validator)]);
         }
+
+        if (!TheStoresExchangeRate::isUsable()) {
+            return response()->json(['message' => translate('no_exchange_rate_is_recorded_for_this_store')], 403);
+        }
         if (isset($request->ids)) {
+            $categoryShippingCosts = CategoryShippingCost::where('seller_id', $seller_id)->whereIn('id', $request->ids)->get()->keyBy('id');
+            if ($categoryShippingCosts->count() < count(array_unique($request->ids))) {
+                return $this->recordNotFound(code: 'category_shipping_cost', message: 'category_shipping_cost_not_found');
+            }
+
             foreach ($request->ids as $key => $id) {
 
-                $category_shipping_cost = CategoryShippingCost::find($id);
+                $category_shipping_cost = $categoryShippingCosts[$id];
                 $category_shipping_cost->cost = Convert::usd($request->cost[$key]);
                 $category_shipping_cost->multiply_qty = $request->multiply_qty[$key];
                 $category_shipping_cost->save();

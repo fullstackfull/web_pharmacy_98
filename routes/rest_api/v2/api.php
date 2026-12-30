@@ -24,7 +24,8 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::group(['namespace' => 'RestAPI\v2', 'prefix' => 'v2', 'middleware' => ['api_lang']], function () {
-    Route::group(['prefix' => 'seller', 'namespace' => 'seller'], function () {
+    // Signing in and registering, at the end of this group, stay open to every shop: v3 is where a limited one goes on.
+    Route::group(['prefix' => 'seller', 'namespace' => 'seller', 'middleware' => ['legacy_seller_market']], function () {
 
         Route::controller(SellerController::class)->group(function () {
             Route::get('seller-info', 'seller_info');
@@ -60,15 +61,20 @@ Route::group(['namespace' => 'RestAPI\v2', 'prefix' => 'v2', 'middleware' => ['a
                 Route::get('stock-out-list', 'stock_out_list');
                 Route::get('status-update', 'status_update');
                 Route::get('edit/{id}', 'edit');
-                Route::put('update/{id}', 'update');
+                // A price is stored in the money of its product's own market (b:52), and this route names the product. `add` names none:
+                // what it saves is the default storefront's, whose money is the platform's own.
+                Route::put('update/{id}', 'update')->middleware('money.market:seller-product');
                 Route::delete('delete/{id}', 'delete');
                 Route::get('barcode/generate', 'barcode_generate');
+                Route::get('digital-file/{id}/{fileName?}', 'downloadDigitalFile')->name('seller-api.v2.products.digital-file');
+                Route::get('digital-variation-file/{id}/{fileName?}', 'downloadDigitalVariationFile')->name('seller-api.v2.products.digital-variation-file');
             });
         });
 
         Route::group(['prefix' => 'orders'], function () {
             Route::controller(OrderController::class)->group(function () {
                 Route::get('list', 'list');
+                Route::get('digital-file/{id}/{fileName?}', 'downloadDigitalFile')->name('seller-api.v2.orders.digital-file');
                 Route::get('/{id}', 'details');
                 Route::put('order-detail-status/{id}', 'order_detail_status');
                 Route::put('assign-delivery-man', 'assign_delivery_man');
@@ -79,7 +85,7 @@ Route::group(['namespace' => 'RestAPI\v2', 'prefix' => 'v2', 'middleware' => ['a
             });
         });
 
-        Route::controller(RefundController::class)->prefix('refund')->group(function () {
+        Route::controller(RefundController::class)->prefix('refund')->middleware('legacy_seller_approved')->group(function () {
             Route::get('list', 'list');
             Route::get('refund-details', 'refund_details');
             Route::post('refund-status-update', 'refund_status_update');
@@ -115,7 +121,7 @@ Route::group(['namespace' => 'RestAPI\v2', 'prefix' => 'v2', 'middleware' => ['a
         });
 
         // Rate limited: brute-force target (seller + delivery-man auth).
-        Route::group(['prefix' => 'auth', 'namespace' => 'auth', 'middleware' => ['throttle:auth']], function () {
+        Route::group(['prefix' => 'auth', 'namespace' => 'auth', 'middleware' => ['throttle:auth'], 'excluded_middleware' => ['legacy_seller_market']], function () {
             Route::post('login', [LoginController::class,'login']);
             Route::controller(ForgotPasswordController::class)->group(function () {
                 Route::post('forgot-password', 'reset_password_request');
@@ -124,7 +130,9 @@ Route::group(['namespace' => 'RestAPI\v2', 'prefix' => 'v2', 'middleware' => ['a
             });
         });
 
-        Route::group(['prefix' => 'registration', 'namespace' => 'auth'], function () {
+        // Rate limited like its v3 twin and like the website's own registration door: the group above calls itself a
+        // brute-force target, and creating accounts in bulk is the same kind of attack on the same door.
+        Route::group(['prefix' => 'registration', 'namespace' => 'auth', 'middleware' => ['throttle:auth'], 'excluded_middleware' => ['legacy_seller_market']], function () {
             Route::post('/', [RegisterController::class, 'store']);
         });
     });

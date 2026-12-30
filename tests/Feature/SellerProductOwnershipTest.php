@@ -29,7 +29,7 @@ class SellerProductOwnershipTest extends TestCase
     {
         parent::setUp();
 
-        foreach (['products', 'sellers', 'reviews', 'translations', 'order_details', 'business_settings'] as $table) {
+        foreach (['products', 'sellers', 'reviews', 'translations', 'orders', 'order_details', 'business_settings'] as $table) {
             Schema::dropIfExists($table);
         }
 
@@ -41,16 +41,17 @@ class SellerProductOwnershipTest extends TestCase
         });
         Schema::create('translations', function (Blueprint $table) {
             $table->id();
-            $table->string('translationable_type')->nullable();
-            $table->unsignedBigInteger('translationable_id')->nullable();
-            $table->string('locale', 10)->nullable();
+            $table->string('translationable_type');
+            $table->unsignedBigInteger('translationable_id');
+            $table->string('locale', 10);
             $table->string('key')->nullable();
-            $table->text('value')->nullable();
+            $table->longText('value');
             $table->timestamps();
         });
         Schema::create('reviews', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('product_id')->nullable();
+            $table->unsignedBigInteger('delivery_man_id')->nullable();
             $table->integer('rating')->default(0);
             $table->boolean('status')->default(1);
             $table->timestamps();
@@ -60,8 +61,15 @@ class SellerProductOwnershipTest extends TestCase
             $table->string('f_name')->nullable();
             $table->string('email')->nullable();
             $table->string('status', 20)->default('approved');
-            $table->string('auth_token')->nullable();
+            $table->text('auth_token')->nullable();
             $table->integer('stock_limit')->default(0);
+            $table->timestamp('deleted_at')->nullable();
+            $table->timestamps();
+        });
+        Schema::create('orders', function (Blueprint $table) {
+            $table->id();
+            $table->unsignedBigInteger('seller_id')->nullable();
+            $table->string('seller_is')->nullable();
             $table->timestamps();
         });
         Schema::create('order_details', function (Blueprint $table) {
@@ -74,11 +82,11 @@ class SellerProductOwnershipTest extends TestCase
         });
         Schema::create('products', function (Blueprint $table) {
             $table->id();
-            $table->string('name')->nullable();
+            $table->string('name');
             $table->string('added_by', 20)->nullable();
             $table->unsignedBigInteger('user_id')->nullable();
-            $table->text('images')->nullable();
-            $table->text('color_image')->nullable();
+            $table->longText('images');
+            $table->text('color_image');
             $table->text('colors')->nullable();
             $table->string('preview_file')->nullable();
             $table->timestamps();

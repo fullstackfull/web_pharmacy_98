@@ -6,9 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Http\Middleware\SellerApiAuthMiddleware;
 use App\Models\Product;
 use App\Models\ReturnShipment;
-use App\Models\VendorLedgerEntry;
 use App\Services\DeveloperPortal\ApiDoc;
 use App\Services\Marketplace\ReturnLogisticsService;
+use App\Services\Marketplace\SellerLedgerStatementService;
+use App\Services\Marketplace\SellerMarketScope;
 use App\Services\Marketplace\SellerPrincipal;
 use App\Utils\Helpers;
 use Illuminate\Http\JsonResponse;
@@ -31,8 +32,11 @@ use Illuminate\Support\Facades\Validator;
  */
 class SellerReturnController extends Controller
 {
-    public function __construct(private readonly ReturnLogisticsService $returns)
-    {
+    public function __construct(
+        private readonly ReturnLogisticsService $returns,
+        private readonly SellerLedgerStatementService $statements,
+        private readonly SellerMarketScope $markets,
+    ) {
     }
 
     #[ApiDoc(
@@ -52,8 +56,10 @@ class SellerReturnController extends Controller
             return response()->json(['total_size' => 0, 'limit' => 25, 'offset' => 1, 'returns' => [], 'statuses' => $this->statuses()], 200);
         }
 
-        $returns = ReturnShipment::where('seller_id', $request->seller->id)
-            ->when($this->statusFilter($request), fn ($query, $status) => $query->where('status', $status))
+        $returns = $this->markets->narrowByOrder(
+            ReturnShipment::where('seller_id', $request->seller->id)
+                ->when($this->statusFilter($request), fn ($query, $status) => $query->where('status', $status))
+        )
             ->orderByDesc('id')
             ->paginate(perPage: $this->limit($request), page: $this->page($request));
 
@@ -99,7 +105,7 @@ class SellerReturnController extends Controller
                 'order_id' => $rma->order_id,
                 'refund_request_id' => $rma->refund_request_id,
             ],
-            'ledger' => $this->ledgerFor($rma, $request->seller->id),
+            'ledger' => $this->statements->linesOfTheRefundBehind($rma),
         ], 200);
     }
 
@@ -223,6 +229,10 @@ class SellerReturnController extends Controller
             'return' => $rma ? $this->summary($rma, $names) : null,
             'restocked' => $result['restocked'] ?? null,
             'balance_after' => $result['balance_after'] ?? null,
+            // What actually went on the shelf, and — when the return asked for more units than the
+            // order line held — both figures, so the app can say so instead of silently correcting it.
+            'restocked_units' => $result['restocked_units'] ?? null,
+            'clamped' => $result['clamped'] ?? null,
         ], 200);
     }
 
@@ -232,38 +242,10 @@ class SellerReturnController extends Controller
             return null;
         }
 
-        // Scoped on the seller, so another shop's return is not found rather than actionable.
-        return ReturnShipment::where('seller_id', $request->seller->id)->find($id);
-    }
-
-    /**
-     * The ledger lines the refund produced.
-     *
-     * The commission credit is the one sellers never see: a refund used to leave the marketplace's
-     * cut of a sale it gave back still charged. Showing it is how a seller can tell it happened.
-     *
-     * @return array<int, array<string, mixed>>
-     */
-    private function ledgerFor(ReturnShipment $rma, int|string $sellerId): array
-    {
-        if (!Schema::hasTable('vendor_ledger_entries') || !$rma->order_details_id) {
-            return [];
-        }
-
-        return VendorLedgerEntry::where('seller_id', $sellerId)
-            ->where('reference_type', 'order_details')
-            ->where('reference_id', $rma->order_details_id)
-            ->whereIn('entry_type', [VendorLedgerEntry::TYPE_REFUND, VendorLedgerEntry::TYPE_COMMISSION_CHARGE])
-            ->orderBy('id')
-            ->get()
-            ->map(fn (VendorLedgerEntry $entry) => [
-                'entry_type' => $entry->entry_type,
-                'credit' => round((float) $entry->credit, 2),
-                'debit' => round((float) $entry->debit, 2),
-                'status' => $entry->status,
-                'description' => $entry->description,
-                'created_at' => $entry->created_at,
-            ])->values()->all();
+        // Scoped on the seller, so another shop's return is not found rather than actionable, and on the markets the token was
+        // granted (K-09): a return carries no market of its own, so it is held to the market of the sale it reverses. The one
+        // finder behind reading a return and behind advancing, receiving and rejecting it.
+        return $this->markets->narrowByOrder(ReturnShipment::where('seller_id', $request->seller->id))->find($id);
     }
 
     /**
@@ -283,9 +265,7 @@ class SellerReturnController extends Controller
             return [];
         }
 
-        return Product::withoutGlobalScope('translate')
-            ->where('added_by', 'seller')
-            ->where('user_id', $sellerId)
+        return $this->markets->narrowQuery(Product::withoutGlobalScope('translate')->ofSeller(sellerId: $sellerId))
             ->whereIn('id', $productIds)
             ->pluck('name', 'id')
             ->all();

@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Traits\HidesCustomerBalances;
+use App\Models\Scopes\StaffCountryMarketRowScope;
 use App\Traits\StorageTrait;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -28,6 +30,7 @@ use Illuminate\Support\Carbon;
 
 class SupportTicket extends Model
 {
+    use HidesCustomerBalances;
     use StorageTrait;
     protected $fillable = [
         'customer_id',
@@ -51,6 +54,22 @@ class SupportTicket extends Model
         'updated_at' => 'datetime',
         'attachment' => 'array'
     ];
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope(new StaffCountryMarketRowScope());
+    }
+
+    /** Where the matter stands, as its customer reads it: closed, answered by the desk, being worked on, or waiting for the desk. */
+    public function stateForItsCustomer(): string
+    {
+        return match (true) {
+            $this->status === 'close' => 'close',
+            (bool) $this->conversations->sortBy('id')->last()?->admin_id => 'answered',
+            $this->status === 'pending' => 'pending',
+            default => 'open',
+        };
+    }
 
     public function conversations(): HasMany
     {

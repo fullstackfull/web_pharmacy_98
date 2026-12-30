@@ -2,6 +2,20 @@
 
 namespace App\Traits;
 
+use App\Enums\SellerPushSubject;
+use App\Services\Localization\LanguageOfAFolder;
+use App\Services\Marketplace\SellerDevices;
+use App\Services\Notification\NotificationAttemptLog;
+use App\Services\Notification\NotificationProfiles;
+use App\Services\Notification\MarketNotificationText;
+use App\Services\Notification\MessageIdentity;
+use App\Services\Notification\PartForBrowsers;
+use App\Services\Notification\SellerPhone;
+use App\Services\Notification\SellerPhones;
+use App\Services\Notification\SendsWithinABudget;
+use App\Services\Notification\WhatAMessageSays;
+use App\Services\Storefront\OrderNotificationContext;
+use App\Services\Storefront\StorefrontCurrency;
 use App\Models\NotificationMessage;
 use App\Models\Order;
 use App\Models\ReferralCustomer;
@@ -14,6 +28,16 @@ use Throwable;
 trait PushNotificationTrait
 {
     use CommonTrait;
+
+    /**
+     * The two keys `config('gcc.notifications.vendor_due_payment_and_refund_request')` adds to the map, each reading the
+     * `notification_messages` row the admin's push screen writes under that same name: the due payment of an edited order, and a vendor's
+     * notice of a new refund request.
+     */
+    private const THE_VENDOR_MESSAGES_THAT_WAIT_ON_A_DECISION = [
+        'order_edit_due_payment_message' => 'order_edit_due_payment_message',
+        'refund_request_message' => 'refund_request_message',
+    ];
 
     /**
      * @param string $key
@@ -33,7 +57,7 @@ trait PushNotificationTrait
                 $lang = $order->customer?->app_language ?? $lang;
                 $value = $this->pushNotificationMessage($key, 'customer', $lang);
                 if ($fcmToken && $value) {
-                    $value = $this->textVariableDataFormat(value: $value, key: $key, userName: "{$order->customer?->f_name} {$order->customer?->l_name}", shopName: $order->seller?->shop?->name, deliveryManName: "{$order->deliveryMan?->f_name} {$order->deliveryMan?->l_name}", time: now()->diffForHumans(), orderId: $order->id);
+                    $value = $this->textVariableDataFormat(value: $value, key: $key, userName: "{$order->customer?->f_name} {$order->customer?->l_name}", shopName: $order->seller?->shop?->name, deliveryManName: "{$order->deliveryMan?->f_name} {$order->deliveryMan?->l_name}", time: $this->theMomentOfSending(), orderId: $order->id);
                     $postData = [
                         'title' => translate('order'),
                         'description' => $value,
@@ -42,7 +66,7 @@ trait PushNotificationTrait
                         'image' => '',
                         'type' => 'order',
                         'message_key' => $key,
-                    ];
+                    ] + OrderNotificationContext::marketOf(order: $order);
                     $this->sendPushNotificationToDevice($fcmToken, $postData);
                 }
             }
@@ -54,7 +78,7 @@ trait PushNotificationTrait
                 $lang = $getPromoter?->app_language ?? $lang;
                 $value = $this->pushNotificationMessage(key: $key, userType: 'customer', lang: $lang);
                 if ($fcmToken && $value) {
-                    $value = $this->textVariableDataFormat(value: $value, key: $key, userName: "{$getPromoter?->f_name} {$getPromoter?->l_name}", shopName: $order->seller?->shop?->name, deliveryManName: "{$order->deliveryMan?->f_name} {$order->deliveryMan?->l_name}", time: now()->diffForHumans(), orderId: $order->id);
+                    $value = $this->textVariableDataFormat(value: $value, key: $key, userName: "{$getPromoter?->f_name} {$getPromoter?->l_name}", shopName: $order->seller?->shop?->name, deliveryManName: "{$order->deliveryMan?->f_name} {$order->deliveryMan?->l_name}", time: $this->theMomentOfSending(), orderId: $order->id);
                     $postData = [
                         'title' => translate('Referral_Reward_Updates'),
                         'description' => $value,
@@ -71,29 +95,13 @@ trait PushNotificationTrait
 
             /**for seller */
             if ($type == 'seller') {
-                $sellerFcmToken = $order->seller?->cm_firebase_token;
-                if ($sellerFcmToken) {
-                    $lang = $order->seller?->app_language ?? $lang;
-                    $value_seller = $this->pushNotificationMessage($key, 'seller', $lang);
+                $subject = isset($data['refund']) ? SellerPushSubject::Refunds : SellerPushSubject::Orders;
 
-                    if ($value_seller) {
-                        $value_seller = $this->textVariableDataFormat(value: $value_seller, key: $key, userName: "{$order->customer?->f_name} {$order->customer?->l_name}", shopName: $order->seller?->shop?->name, deliveryManName: "{$order->deliveryMan?->f_name} {$order->deliveryMan?->l_name}", time: now()->diffForHumans(), orderId: $order->id);
-                        $postData = [
-                            'title' => translate('order'),
-                            'description' => $value_seller,
-                            'order_id' => $order['id'],
-                            'order_details_id' => $data['order_details_id'] ?? '',
-                            'image' => '',
-                            'type' => 'order',
-                            'message_key' => $key,
-                        ];
-                        if (isset($data['refund'])) {
-                            $postData['type'] = 'refund';
-                            $postData['refund_id'] = $data['refund']['id'];
-                        }
-
-                        $this->sendPushNotificationToDevice($sellerFcmToken, $postData);
-                    }
+                foreach (app(SellerPhones::class)->ofOrder(order: $order, subject: $subject) as $phone) {
+                    app(SellerPhones::class)->inTheLanguageOf(
+                        phone: $phone,
+                        send: fn () => $this->tellAPhoneOfTheShop(phone: $phone, key: $key, lang: $phone->language ?? $lang, order: $order, data: $data),
+                    );
                 }
             }
             /**end for seller */
@@ -105,7 +113,7 @@ trait PushNotificationTrait
                 $value_delivery_man = $this->pushNotificationMessage($key, 'delivery_man', $lang);
 
                 if ($value_delivery_man) {
-                    $value_delivery_man = $this->textVariableDataFormat(value: $value_delivery_man, key: $key, userName: "{$order->customer?->f_name} {$order->customer?->l_name}", shopName: $order->seller?->shop?->name, deliveryManName: "{$order->deliveryMan?->f_name} {$order->deliveryMan?->l_name}", time: now()->diffForHumans(), orderId: $order->id);
+                    $value_delivery_man = $this->textVariableDataFormat(value: $value_delivery_man, key: $key, userName: "{$order->customer?->f_name} {$order->customer?->l_name}", shopName: $order->seller?->shop?->name, deliveryManName: "{$order->deliveryMan?->f_name} {$order->deliveryMan?->l_name}", time: $this->theMomentOfSending(), orderId: $order->id);
                     $postData = [
                         'title' => translate('order'),
                         'description' => $value_delivery_man,
@@ -114,7 +122,7 @@ trait PushNotificationTrait
                         'expected_delivery_date' => $order['expected_delivery_date'] ?? '',
                         'image' => '',
                         'type' => 'order'
-                    ];
+                    ] + OrderNotificationContext::marketOf(order: $order);
                     if ($order->delivery_man_id) {
                         self::add_deliveryman_push_notification($postData, $order->delivery_man_id);
                     }
@@ -125,6 +133,36 @@ trait PushNotificationTrait
             }
         } catch (Exception $e) {
         }
+    }
+
+    /** One push about an order, or about a refund of one, to one phone of the shop that sold it. */
+    private function tellAPhoneOfTheShop(SellerPhone $phone, string $key, string $lang, object $order, object|array $data): void
+    {
+        $value = $this->pushNotificationMessage($key, 'seller', $lang);
+
+        if (!$value) {
+            return;
+        }
+
+        $value = $this->textVariableDataFormat(value: $value, key: $key, userName: "{$order->customer?->f_name} {$order->customer?->l_name}", shopName: $order->seller?->shop?->name, deliveryManName: "{$order->deliveryMan?->f_name} {$order->deliveryMan?->l_name}", time: $this->theMomentOfSending(), orderId: $order->id);
+        $postData = [
+            'title' => translate('order'),
+            'description' => $value,
+            'order_id' => $order['id'],
+            'order_details_id' => $data['order_details_id'] ?? '',
+            'image' => '',
+            'type' => 'order',
+            'message_key' => $key,
+            'page' => route('vendor.orders.details', $order['id']),
+        ] + OrderNotificationContext::marketOf(order: $order);
+
+        if (isset($data['refund'])) {
+            $postData['type'] = 'refund';
+            $postData['refund_id'] = $data['refund']['id'];
+            $postData['page'] = route('vendor.refund.details', $data['refund']['id']);
+        }
+
+        $this->sendPushNotificationToDevice($phone->token, $postData);
     }
 
     /**
@@ -138,9 +176,30 @@ trait PushNotificationTrait
     protected function chattingNotification(string $key, string $type, object $userData, object $messageForm): void
     {
         try {
+            if ($type == 'seller') {
+                foreach (app(SellerPhones::class)->of(seller: $userData, subject: SellerPushSubject::Chat) as $phone) {
+                    app(SellerPhones::class)->inTheLanguageOf(
+                        phone: $phone,
+                        send: fn () => $this->chattingNotificationToDevice($key, $type, $phone->token, $phone->language, $messageForm),
+                    );
+                }
+
+                return;
+            }
+
             $fcm_token = $type == 'delivery_man' ? $userData?->fcm_token : $userData?->cm_firebase_token;
+            $this->chattingNotificationToDevice($key, $type, $fcm_token, $userData?->app_language, $messageForm);
+        } catch (Exception $exception) {
+            // As below: a message that cannot be told to a phone is still a message that was sent.
+        }
+    }
+
+    /** One chat push to one device, in the language its holder reads. What stops one device does not stop the next. */
+    private function chattingNotificationToDevice(string $key, string $type, ?string $fcm_token, ?string $language, object $messageForm): void
+    {
+        try {
             if ($fcm_token) {
-                $lang = $userData?->app_language ?? getDefaultLanguage();
+                $lang = $language ?? getDefaultLanguage();
                 $value = $this->pushNotificationMessage($key, $type, $lang);
                 if ($value) {
                     $value = $this->textVariableDataFormat(
@@ -149,7 +208,7 @@ trait PushNotificationTrait
                         userName: "{$messageForm?->f_name} ",
                         shopName: "{$messageForm?->shop?->name}",
                         deliveryManName: "{$messageForm?->f_name}",
-                        time: now()->diffForHumans()
+                        time: $this->theMomentOfSending()
                     );
                     if ($key == 'message_from_admin') {
                         $messageFromType = 'admin';
@@ -171,6 +230,7 @@ trait PushNotificationTrait
                         'message_key' => $key,
                         'notification_key' => $key,
                         'notification_from' => $messageFromType,
+                        'page' => $type === 'seller' ? route('vendor.messages.index', $messageFromType === 'delivery_man' ? 'delivery-man' : 'customer') : null,
                     ];
                     $this->sendChattingPushNotificationToDevice($fcm_token, $data);
                 }
@@ -191,6 +251,7 @@ trait PushNotificationTrait
                 'image' => '',
                 'type' => 'wallet_withdraw',
                 'message_key' => $key,
+                'page' => $type === 'seller' ? route('vendor.business-settings.withdraw.index') : null,
             ];
             $this->sendPushNotificationToDevice($fcmToken, $data);
         }
@@ -221,18 +282,25 @@ trait PushNotificationTrait
                 'image' => '',
                 'type' => 'product_request_approved_message',
                 'message_key' => $key,
+                'page' => route('vendor.products.list', $key === 'product_request_approved_message' ? 'approved' : 'denied'),
             ];
             $this->sendPushNotificationToDevice($fcmToken, $data);
         }
     }
 
-    protected function cashCollectNotification(string $key, string $type, string $lang, float $amount, string $fcmToken): void
-    {
+    /** What a rider reads when cash is taken off them: the sign and the decimals of the currency they handed over. */
+    protected function cashCollectNotification(
+        string $key,
+        string $type,
+        string $lang,
+        float $amount,
+        string $fcmToken,
+        ?string $currencyCode = null,
+    ): void {
         $value = $this->pushNotificationMessage($key, $type, $lang);
         if ($value) {
-            $formattedAmount = setCurrencySymbol(amount: usdToDefaultCurrency(amount: $amount), currencyCode: getCurrencyCode());
             $data = [
-                'title' => $formattedAmount . ' ' . translate('_cash_deposit'),
+                'title' => riderMoney(currencyCode: $currencyCode, amount: $amount) . ' ' . translate('_cash_deposit'),
                 'description' => $value,
                 'image' => '',
                 'type' => 'wallet',
@@ -240,6 +308,14 @@ trait PushNotificationTrait
             ];
             $this->sendPushNotificationToDevice($fcmToken, $data);
         }
+    }
+
+    /** "A moment ago" as the reader says it. The app's Arabic is called `sa`, which is Sanskrit to the library that writes the times. */
+    private function theMomentOfSending(): string
+    {
+        $language = app()->getLocale();
+
+        return now()->locale(LanguageOfAFolder::of($language))->diffForHumans();
     }
 
     /**
@@ -304,17 +380,37 @@ trait PushNotificationTrait
                 'your_referred_customer_has_been_place_order' => 'your_referred_customer_has_been_place_order',
                 'your_referred_customer_order_has_been_delivered' => 'your_referred_customer_order_has_been_delivered',
             ];
-            $data = NotificationMessage::with(['translations' => function ($query) use ($lang) {
-                $query->where('locale', $lang);
-            }])->where(['key' => $notificationKey[$key], 'user_type' => $userType])->first() ?? ["status" => 0, "message" => "", "translations" => []];
-            if ($data) {
-                if ($data['status'] == 0) {
-                    return false;
-                }
-                return count($data->translations) > 0 ? $data->translations[0]->value : $data['message'];
-            } else {
-                return false;
+
+            // Two keys the application PASSES and this map has never carried, so each read no row, found no message and sent nothing
+            // while the admin's push screen offered both for editing (owner-decisions item 18). They are added only when the operator
+            // switches them on, because turning them on starts sending two messages a real vendor does not receive today; off, this
+            // method answers exactly the 33 keys it has always answered. The operator's own row still decides each one.
+            if (config('gcc.notifications.vendor_due_payment_and_refund_request')) {
+                $notificationKey += self::THE_VENDOR_MESSAGES_THAT_WAIT_ON_A_DECISION;
             }
+            // A market's own wording for this message, where it has written one (I1-03). It answers null for the default market, for a
+            // market with no override, and for every market while `gcc.notifications.market_templates` is off or its migration has not
+            // run -- and on null this reads the one global row exactly as it always has. `false` is the market having switched the
+            // message off for itself, which is a decision and is not the same as having none.
+            $forThisMarket = app(MarketNotificationText::class)->of(
+                key: $notificationKey[$key],
+                userType: $userType,
+                language: $lang,
+            );
+
+            if ($forThisMarket !== null) {
+                return $forThisMarket;
+            }
+
+            // The PLATFORM's own row, and not whichever row the planner returns first: a market's override shares `(user_type, key)` with
+            // it and this table has no unique key, so without the narrowing an override could be sent WHILE THE SWITCH IS OFF. The filter
+            // is empty until the column exists, so this is the query it has always been on an installation without the migration.
+            $message = NotificationMessage::with(['translations' => fn ($texts) => $texts->where('locale', $lang)])->where(array_merge(
+                ['key' => $notificationKey[$key], 'user_type' => $userType],
+                app(MarketNotificationText::class)->thePlatformsOwnRow(),
+            ))->first();
+
+            return $message?->status ? app(WhatAMessageSays::class)->to(language: $lang, message: $message) : false;
         } catch (Exception $exception) {
 
         }
@@ -352,33 +448,95 @@ trait PushNotificationTrait
      * @return bool|string
      */
 
+    /**
+     * The data a device receives, which is a FIXED set of keys: anything a caller adds that is not named here is dropped.
+     *
+     * That is why the market is added HERE rather than only at the senders -- the payload each sender builds is filtered through this list,
+     * so a key put in a payload and not in this list never leaves the server. It cost the first version of K-11 a test run to find out.
+     *
+     * The market key is present only when the sender HAS one (K-11). A platform with storefronts off sends the data it always sent, with no
+     * extra key: an app that reads no key cannot tell "no market" from "a server too old to say", and omitting it keeps those two answers
+     * apart instead of sending an empty string for both.
+     *
+     * @param array<string, mixed> $data
+     * @return array<string, string>
+     */
+    private function deviceData(array $data): array
+    {
+        $deviceData = [
+            'title' => (string)$data['title'],
+            'body' => (string)$data['description'],
+            'image' => $data['image'],
+            'order_id' => (string)($data['order_id'] ?? ''),
+            'order_details_id' => (string)($data['order_details_id'] ?? ''),
+            'refund_id' => (string)($data['refund_id'] ?? ''),
+            'deliveryman_charge' => (string)($data['deliveryman_charge'] ?? ''),
+            'expected_delivery_date' => (string)($data['expected_delivery_date'] ?? ''),
+            'type' => (string)$data['type'],
+            'is_read' => '0',
+            'message_key' => (string)($data['message_key'] ?? ''),
+            'notification_key' => (string)($data['notification_key'] ?? ''),
+            'notification_from' => (string)($data['notification_from'] ?? ''),
+            'auction_id' => (string)($data['auction_id'] ?? ''),
+            'auction_slug' => (string)($data['auction_slug'] ?? ''),
+            'auction_product_name' => (string)($data['auction_product_name'] ?? ''),
+            'auction_product_thumbnail_full_url' => (string)($data['auction_product_thumbnail_full_url'] ?? ''),
+            'excluded_user_id' => (string)($data['excluded_user_id'] ?? ''),
+            'recipient_user_id' => (string)($data['recipient_user_id'] ?? ''),
+            'recipient_type' => (string)($data['recipient_type'] ?? ''),
+        ];
+
+        if (isset($data['storefront']) && (string) $data['storefront'] !== '') {
+            $deviceData['storefront'] = (string) $data['storefront'];
+        }
+
+        return $deviceData + $this->theMoneyTheAmountInThisPayloadIsWrittenIn(deviceData: $deviceData);
+    }
+
+    /**
+     * The money the amount in this payload is written in: the currency's code, its symbol and the decimals it is written with (I1-06).
+     *
+     * The payload carries ONE amount of money -- `deliveryman_charge`, the figure a rider is told a delivery pays -- and it carries it as a
+     * bare number. The number is already the money the ORDER holds, because the senders build the payload inside
+     * {@see OrderNotificationContext::within()}; what it has never carried is what that number MEANS. An app serving six markets cannot
+     * tell 30 dinars from 30 riyals, and the market key beside it does not answer that either: a market's currency is an operator's setting,
+     * not a property of its ISO code.
+     *
+     * So the label is read from the SAME money that converted the number -- the currency in force at the moment this payload is built --
+     * rather than resolved a second time. A second reading is how a figure and its label come to disagree about one order: the number would
+     * be the order's and the label whatever the sending process happened to be serving, which for a queue worker is the market of whichever
+     * order it handled before this one.
+     *
+     * Nothing is added in two cases, and both are deliberate. While no storefront currency is in force -- storefronts off, or an order of a
+     * market that trades in the platform's own money -- the payload is byte for byte the one the platform sends today: an app that reads no
+     * key cannot tell "no currency" from "a server too old to say", and omitting it keeps those two apart. And a payload carrying NO amount
+     * gets no label, because a currency field beside no figure is a field an app has to learn to ignore.
+     *
+     * @param array<string, string> $deviceData
+     * @return array<string, string>
+     */
+    private function theMoneyTheAmountInThisPayloadIsWrittenIn(array $deviceData): array
+    {
+        $currency = app(StorefrontCurrency::class);
+        $code = $currency->currencyCodeInForce();
+
+        if ($code === null || ($deviceData['deliveryman_charge'] ?? '') === '') {
+            return [];
+        }
+
+        return [
+            'currency' => $code,
+            'currency_symbol' => (string) $currency->symbolInForce(),
+            'currency_decimals' => (string) $currency->decimalsInForce(),
+        ];
+    }
+
     protected function sendPushNotificationToDevice(string $fcmToken, array $data): bool|string
     {
         $postData = [
             'message' => [
                 'token' => $fcmToken,
-                'data' => [
-                    'title' => (string)$data['title'],
-                    'body' => (string)$data['description'],
-                    'image' => $data['image'],
-                    'order_id' => (string)($data['order_id'] ?? ''),
-                    'order_details_id' => (string)($data['order_details_id'] ?? ''),
-                    'refund_id' => (string)($data['refund_id'] ?? ''),
-                    'deliveryman_charge' => (string)($data['deliveryman_charge'] ?? ''),
-                    'expected_delivery_date' => (string)($data['expected_delivery_date'] ?? ''),
-                    'type' => (string)$data['type'],
-                    'is_read' => '0',
-                    'message_key' => (string)($data['message_key'] ?? ''),
-                    'notification_key' => (string)($data['notification_key'] ?? ''),
-                    'notification_from' => (string)($data['notification_from'] ?? ''),
-                    'auction_id' => (string)($data['auction_id'] ?? ''),
-                    'auction_slug' => (string)($data['auction_slug'] ?? ''),
-                    'auction_product_name' => (string)($data['auction_product_name'] ?? ''),
-                    'auction_product_thumbnail_full_url' => (string)($data['auction_product_thumbnail_full_url'] ?? ''),
-                    'excluded_user_id' => (string)($data['excluded_user_id'] ?? ''),
-                    'recipient_user_id' => (string)($data['recipient_user_id'] ?? ''),
-                    'recipient_type' => (string)($data['recipient_type'] ?? ''),
-                ],
+                'data' => $this->deviceData($data),
                 'notification' => [
                     'title' => (string)$data['title'],
                     'body' => (string)$data['description'],
@@ -390,7 +548,7 @@ trait PushNotificationTrait
                         ]
                     ]
                 ]
-            ]
+            ] + app(PartForBrowsers::class)->opening(page: $data['page'] ?? null)
         ];
         return $this->sendNotificationToHttp($postData);
     }
@@ -434,19 +592,21 @@ trait PushNotificationTrait
                         ]
                     ]
                 ]
-            ]
+            ] + app(PartForBrowsers::class)->opening(page: $data['page'] ?? null)
         ];
         return $this->sendNotificationToHttp($postData);
     }
 
 
     /**
-     * Device wise notification send
+     * One push to the holders of a topic, or of the combination of topics a condition names.
+     *
      * @param array|object $data
      * @param string $topic
+     * @param string|null $condition an expression over at most five topics ({@see \App\Services\Notification\OnePushPerDevice}), instead of the topic
      * @return bool|string
      */
-    protected function sendPushNotificationToTopic(array|object $data, string $topic = 'sixvalley'): bool|string
+    protected function sendPushNotificationToTopic(array|object $data, string $topic = 'sixvalley', ?string $condition = null): bool|string
     {
         $postData = [
             'message' => [
@@ -476,15 +636,99 @@ trait PushNotificationTrait
                         ]
                     ]
                 ]
-            ]
+            ] + app(PartForBrowsers::class)->openingTheShopOf(audience: $condition ?? $topic)
         ];
+
+        // One message has one address: the push service refuses a message that names both.
+        if ($condition !== null) {
+            unset($postData['message']['topic']);
+            $postData['message']['condition'] = $condition;
+        }
+
         return $this->sendNotificationToHttp($postData);
     }
 
+    /**
+     * Sends one push through the Firebase credentials of the market this message belongs to (I1-02), and otherwise through the one shared
+     * `push_notification_key`, exactly as before.
+     *
+     * The market is the one in force, so a push about an order goes out with the credentials of the market the order was sold in. The access
+     * token is already cached per `client_email`, so a second credential gets a token of its own without anything else changing.
+     *
+     * **What a second credential does NOT buy, and it has to be said here:** an FCM device token belongs to the Firebase PROJECT of the app
+     * build that registered it, so a market's own credentials reach that market's devices only where that market's app build uses that
+     * market's project. Until the owner decides that (A1-17, Q-18 and Q-32), a per-market credential for the same project is the same
+     * project with a second service account -- useful for separating quota and audit, not for separating devices.
+     *
+     * **That is also why push falls back where the SMS and WhatsApp accounts deliberately do not.** A market whose profile names no service
+     * account is sent on the platform's project, because a device token only works with the project it was registered in: refusing would
+     * silence that market's pushes and gain nothing, since the safer account does not exist. A shared SMS gateway or WhatsApp inbox is the
+     * opposite case -- it really would send, from another company's sender number -- so those refuse instead of falling back.
+     */
     protected function sendNotificationToHttp(array|null $data): bool|string|null
     {
+        // Every attempt is stored and, where the operator has raised the budget, retried (I1-09). This method used to catch `Exception`
+        // and return false, so a market whose Firebase service account had been revoked sent nothing and told nobody: there was no row,
+        // no screen and no counter, and the only way to find out was for a customer to say the push never arrived. What FAILED is this
+        // channel's own judgement rather than an exception -- FCM answers an HTTP 401 for a revoked account without throwing anything --
+        // so the predicate below is what decides, and whatever it calls a failure is logged and retried as one.
+        [$recipientType, $sentTo] = is_array($data) ? $this->addressOfAPush((array) ($data['message'] ?? [])) : [null, null];
+
+        $answer = app(SendsWithinABudget::class)->send(
+            channel: NotificationAttemptLog::CHANNEL_PUSH,
+            templateKey: is_array($data) ? (string) ($data['message']['data']['type'] ?? 'push') : 'push',
+            recipientType: $recipientType,
+            sentTo: $sentTo,
+            send: fn (): mixed => $this->postOnePush($data),
+            succeeded: static fn (mixed $answer): bool => is_object($answer) && method_exists($answer, 'successful')
+                ? (bool) $answer->successful()
+                : $answer !== false && $answer !== null,
+            // What this push is ABOUT, read out of the payload the caller has already built, so no sender had to be changed to gain a
+            // message identity (I1-09). A payload that names no order, refund or auction names no business event, and such a push -- a
+            // marketing blast, a broadcast -- is a replay of nothing and is never suppressed.
+            about: MessageIdentity::subjectOf(is_array($data) ? (array) ($data['message']['data'] ?? []) : []),
+        );
+
+        // A phone whose app is gone is let go of here, once for every sender, because this is the last place that sees the push service's own
+        // answer: what it returns is that answer's text.
+        if ($recipientType === 'device') {
+            app(SellerDevices::class)->letGoIfDead(pushToken: (string) $sentTo, answer: $answer);
+        }
+
+        return $answer;
+    }
+
+    /**
+     * What a push is addressed to, as the attempt log files it: a topic, a condition over several topics, or one device.
+     *
+     * @param array<string, mixed> $message
+     * @return array{string, string}
+     */
+    private function addressOfAPush(array $message): array
+    {
+        foreach (['topic', 'condition'] as $kind) {
+            if (isset($message[$kind])) {
+                return [$kind, (string) $message[$kind]];
+            }
+        }
+
+        return ['device', (string) ($message['token'] ?? '')];
+    }
+
+    /**
+     * One attempt at the FCM call, exactly as it was before the budget was put in front of it -- except that it hands back the RESPONSE.
+     *
+     * `sendNotificationToHttp()` is declared `bool|string|null`, and PHP honours that by coercing the `Response` through `__toString()`
+     * into its body. So the status code of an FCM refusal has never left this trait: every caller has been handed a body string, and a 401
+     * for a revoked service account arrived looking exactly like a successful send. That is why the predicate above could not judge
+     * anything until this method's own return type stopped throwing the answer away. The public method keeps its declared type, so every
+     * existing caller is handed the same string it has always been handed.
+     */
+    private function postOnePush(array|null $data): mixed
+    {
         try {
-            $key = (array)getWebConfig('push_notification_key');
+            $market = app(NotificationProfiles::class)->for(channel: NotificationProfiles::PUSH)?->credential('service_account');
+            $key = is_array($market) ? $market : (array) getWebConfig('push_notification_key');
             if (isset($key['project_id'])) {
                 $url = 'https://fcm.googleapis.com/v1/projects/' . $key['project_id'] . '/messages:send';
                 $headers = [

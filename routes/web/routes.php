@@ -2,6 +2,7 @@
 
 use App\Enums\ViewPaths\Web\ProductCompare;
 use App\Enums\ViewPaths\Web\ShopFollower;
+use App\Http\Controllers\Address\AddressCatalogController;
 use App\Http\Controllers\Customer\Auth\CustomerAuthController;
 use App\Http\Controllers\Customer\Auth\ForgotPasswordController;
 use App\Http\Controllers\Customer\Auth\LoginController;
@@ -11,9 +12,11 @@ use App\Http\Controllers\Customer\PaymentController;
 use App\Http\Controllers\Customer\RewardPointController;
 use App\Http\Controllers\Customer\SystemController;
 use App\Http\Controllers\Payment_Methods\BkashPaymentController;
+use App\Http\Controllers\Payment_Methods\BnplPaymentController;
 use App\Http\Controllers\Payment_Methods\FlutterwaveV3Controller;
 use App\Http\Controllers\Payment_Methods\LiqPayController;
 use App\Http\Controllers\Payment_Methods\MercadoPagoController;
+use App\Http\Controllers\Payment_Methods\MyFatoorahController;
 use App\Http\Controllers\Payment_Methods\PaymobController;
 use App\Http\Controllers\Payment_Methods\PaypalPaymentController;
 use App\Http\Controllers\Payment_Methods\PaystackController;
@@ -28,6 +31,7 @@ use App\Http\Controllers\Web\CartController;
 use App\Http\Controllers\Web\ChattingController;
 use App\Http\Controllers\Web\CouponController;
 use App\Http\Controllers\Web\CurrencyController;
+use App\Http\Controllers\Web\StorefrontChoiceController;
 use App\Http\Controllers\Web\DigitalProductDownloadController;
 use App\Http\Controllers\Web\HomeController;
 use App\Http\Controllers\Web\PageController;
@@ -44,6 +48,7 @@ use App\Http\Controllers\Web\WebController;
 use App\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
+use App\Http\Middleware\EnsureGatewayTakesThisPayment;
 
 /*
 |--------------------------------------------------------------------------
@@ -65,6 +70,7 @@ use Illuminate\Support\Facades\Route;
  * addresses only), redirects disabled (a 302 to 169.254.169.254 would bypass the check),
  * image content-types only, a response-size cap, no wildcard CORS, and rate limited.
  */
+
 Route::get('/image-proxy', function (\App\Services\Security\OutboundUrlGuard $guard) {
     $url = request('url');
     if (!$url) {
@@ -89,8 +95,11 @@ Route::get('/image-proxy', function (\App\Services\Security\OutboundUrlGuard $gu
         abort(502, 'Upstream fetch failed');
     }
 
-    $contentType = (string) $response->header('Content-Type');
-    if (!str_starts_with(strtolower($contentType), 'image/')) {
+    // The upstream chooses its own Content-Type, and what is answered here is on the shop's own origin: an SVG is a page that runs script, so only
+    // raster images are proxied, and the answer says it is not to be sniffed into anything else or to run anything.
+    $contentType = strtolower(trim(explode(';', (string) $response->header('Content-Type'))[0]));
+    $rasterImageTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif', 'image/bmp', 'image/x-icon', 'image/vnd.microsoft.icon'];
+    if (!in_array($contentType, $rasterImageTypes, true)) {
         abort(415, 'Only image responses are proxied');
     }
 
@@ -99,7 +108,12 @@ Route::get('/image-proxy', function (\App\Services\Security\OutboundUrlGuard $gu
         abort(413, 'Image too large');
     }
 
-    return response($body, 200)->header('Content-Type', $contentType);
+    return response($body, 200)->withHeaders([
+        'Content-Type' => $contentType,
+        'X-Content-Type-Options' => 'nosniff',
+        'Content-Security-Policy' => "default-src 'none'; sandbox",
+        'Content-Disposition' => 'inline',
+    ]);
 })->middleware('throttle:30,1');
 
 /*
@@ -139,13 +153,18 @@ Route::controller(WebController::class)->group(function () {
     Route::get('maintenance-mode', 'maintenance_mode')->name('maintenance-mode');
 });
 
+Route::group(['prefix' => 'address', 'as' => 'address.', 'middleware' => ['throttle:120,1,address-catalog']], function () {
+    Route::get('regions', [AddressCatalogController::class, 'regions'])->name('regions');
+    Route::get('cities', [AddressCatalogController::class, 'cities'])->name('cities');
+});
+
 Route::group(['namespace' => 'Web', 'middleware' => ['maintenance_mode', 'guestCheck']], function () {
-    Route::group(['prefix' => 'product-compare', 'as' => 'product-compare.'], function () {
+    Route::group(['prefix' => 'product-compare', 'as' => 'product-compare.', 'middleware' => ['storefront.available']], function () {
         Route::controller(ProductCompareController::class)->group(function () {
-            Route::get(ProductCompare::INDEX[URI], 'index')->name('index')->middleware('customer');
+            Route::get(ProductCompare::INDEX[URI], 'index')->name('index')->middleware(['customer', 'theme.has:account_compare_list']);
             Route::post(ProductCompare::INDEX[URI], 'add');
-            Route::get(ProductCompare::DELETE[URI], 'delete')->name('delete');
-            Route::get(ProductCompare::DELETE_ALL[URI], 'deleteAllCompareProduct')->name('delete-all');
+            Route::post(ProductCompare::DELETE[URI], 'delete')->name('delete');
+            Route::post(ProductCompare::DELETE_ALL[URI], 'deleteAllCompareProduct')->name('delete-all');
         });
     });
     Route::post(ShopFollower::SHOP_FOLLOW[URI], [ShopFollowerController::class, 'followOrUnfollowShop'])->name('shop-follow');
@@ -153,11 +172,11 @@ Route::group(['namespace' => 'Web', 'middleware' => ['maintenance_mode', 'guestC
 
 Route::group(['namespace' => 'Web', 'middleware' => ['maintenance_mode', 'guestCheck']], function () {
 
-    Route::controller(HomeController::class)->group(function () {
+    Route::controller(HomeController::class)->middleware('storefront.available')->group(function () {
         Route::get('/', 'index')->name('home');
     });
 
-    Route::controller(WebController::class)->group(function () {
+    Route::controller(WebController::class)->middleware('storefront.available')->group(function () {
         Route::get('quick-view', 'getQuickView')->name('quick-view');
         Route::get('searched-products', 'getSearchedProducts')->name('searched-products');
     });
@@ -171,34 +190,36 @@ Route::group(['namespace' => 'Web', 'middleware' => ['maintenance_mode', 'guestC
     });
 
     Route::controller(WebController::class)->group(function () {
-        Route::get('checkout-details', 'checkout_details')->name('checkout-details');
-        Route::get('checkout-payment', 'checkout_payment')->name('checkout-payment');
+        Route::get('checkout-details', 'checkout_details')->name('checkout-details')->middleware('storefront.available');
+        Route::get('checkout-payment', 'checkout_payment')->name('checkout-payment')->middleware('storefront.available');
         // POST, not GET: these two place orders. As GETs they were CSRF-exposed
         // and a link prefetch could create an order.
-        Route::post('checkout-complete', 'getCashOnDeliveryCheckoutComplete')->name('checkout-complete');
-        Route::post('offline-payment-checkout-complete', 'getOfflinePaymentCheckoutComplete')->name('offline-payment-checkout-complete');
+        Route::post('checkout-complete', 'getCashOnDeliveryCheckoutComplete')->name('checkout-complete')->middleware(['storefront.sellable', 'storefront.method:cash_on_delivery']);
+        Route::post('offline-payment-checkout-complete', 'getOfflinePaymentCheckoutComplete')->name('offline-payment-checkout-complete')->middleware(['storefront.sellable', 'storefront.method:offline_payment']);
         Route::get('order-placed', 'order_placed')->name('order-placed');
         Route::get('order-placed-success', 'getOrderPlaceView')->name('order-placed-success');
-        Route::get('shop-cart', 'shop_cart')->name('shop-cart');
+        Route::get('shop-cart', 'shop_cart')->name('shop-cart')->middleware('storefront.available');
         Route::post('order_note', 'order_note')->name('order_note');
         Route::get('digital-product-download/{id}', 'getDigitalProductDownload')->name('digital-product-download');
-        Route::post('digital-product-download-otp-verify', 'getDigitalProductDownloadOtpVerify')->name('digital-product-download-otp-verify');
+        // The address is signed (relative, so a proxy that changes the scheme or the host cannot break it) and the file's name is its last part, which is what the browser saves it under.
+        Route::get('digital-product-download-file/{id}/{fileName?}', 'getDigitalProductDownloadFile')->middleware('signed:relative')->name('digital-product-download-file');
+        Route::post('digital-product-download-otp-verify', 'getDigitalProductDownloadOtpVerify')->name('digital-product-download-otp-verify')->middleware('throttle:10,1,digital-download-code');
         Route::post('digital-product-download-otp-reset', 'getDigitalProductDownloadOtpReset')->name('digital-product-download-otp-reset');
         Route::get('pay-offline-method-list', 'pay_offline_method_list')->name('pay-offline-method-list')->middleware('guestCheck');
-        Route::post('checkout-complete-wallet', 'checkout_complete_wallet')->name('checkout-complete-wallet');
+        Route::post('checkout-complete-wallet', 'checkout_complete_wallet')->name('checkout-complete-wallet')->middleware(['storefront.sellable', 'storefront.wallet']);
 
         Route::post('subscription', 'subscription')->name('subscription');
         // The all-vendors action, which already filters on shop_name. It used to point at a
         // search_shop() that handed the store list a `$sellers` variable the view stopped reading —
         // so this URL was a 500 for every visitor and every input, not only a malformed one.
-        Route::get('search-shop', 'getAllVendorsView')->name('search-shop');
+        Route::get('search-shop', 'getAllVendorsView')->name('search-shop')->middleware('storefront.available');
 
-        Route::get('categories', 'getAllCategoriesView')->name('categories');
-        Route::get('category-ajax/{id}', 'categories_by_category')->name('category-ajax');
+        Route::get('categories', 'getAllCategoriesView')->name('categories')->middleware('storefront.available');
+        Route::get('category-ajax/{id}', 'categories_by_category')->name('category-ajax')->middleware('storefront.available');
 
-        Route::get('brands', 'getAllBrandsView')->name('brands');
-        Route::get('vendors', 'getAllVendorsView')->name('vendors');
-        Route::get('seller-profile/{id}', 'seller_profile')->name('seller-profile');
+        Route::get('brands', 'getAllBrandsView')->name('brands')->middleware('storefront.available');
+        Route::get('vendors', 'getAllVendorsView')->name('vendors')->middleware('storefront.available');
+        Route::get('seller-profile/{id}', 'seller_profile')->name('seller-profile')->middleware(['storefront.available', 'theme.has:web-views.seller-profile']);
     });
 
     Route::controller(PageController::class)->group(function () {
@@ -214,16 +235,17 @@ Route::group(['namespace' => 'Web', 'middleware' => ['maintenance_mode', 'guestC
      */
     Route::get('p/{slug}', [\App\Http\Controllers\Web\ExperiencePageController::class, 'show'])
         ->where('slug', '[a-z0-9\-]+')
+        ->middleware('storefront.available')
         ->name('experience-page');
 
-    Route::controller(ProductDetailsController::class)->group(function () {
+    Route::controller(ProductDetailsController::class)->middleware('storefront.available')->group(function () {
         Route::get('/product/{slug}', 'index')->name('product');
     });
 
-    Route::controller(ProductListController::class)->group(function () {
+    Route::controller(ProductListController::class)->middleware('storefront.available')->group(function () {
         Route::get('products', 'products')->name('products');
         Route::get('flash-deals/{id}', 'getFlashDealsView')->name('flash-deals');
-        Route::post('flash-deals/{id}', 'getFlashDealsProducts');
+        Route::post('flash-deals/{id}', 'getFlashDealsProducts')->middleware('theme.has:theme-views.product._ajax-products');
 
         Route::get('brand/{slug}', 'getBrandProductsView')->name('brand-products');
         Route::get('category/{slug}', 'getCategoryProductsView')->name('category-products');
@@ -238,7 +260,7 @@ Route::group(['namespace' => 'Web', 'middleware' => ['maintenance_mode', 'guestC
     });
 
     Route::controller(ShopViewController::class)->group(function () {
-        Route::post('ajax-filter-products', 'filterProductsAjaxResponse')->name('ajax-filter-products');
+        Route::post('ajax-filter-products', 'filterProductsAjaxResponse')->name('ajax-filter-products')->middleware('storefront.available');
     });
 
     Route::controller(WebController::class)->group(function () {
@@ -248,20 +270,26 @@ Route::group(['namespace' => 'Web', 'middleware' => ['maintenance_mode', 'guestC
         Route::get('wishlists', 'viewWishlist')->name('wishlists')->middleware('customer');
         Route::post('store-wishlist', 'storeWishlist')->name('store-wishlist');
         Route::post('delete-wishlist', 'deleteWishlist')->name('delete-wishlist');
-        Route::get('delete-wishlist-all', 'deleteAllWishListItems')->name('delete-wishlist-all')->middleware('customer');
-        Route::get('searched-products-for-compare', 'getSearchedProductsForCompareList')->name('searched-products-compare'); // theme fashion compare list
+        Route::post('delete-wishlist-all', 'deleteAllWishListItems')->name('delete-wishlist-all')->middleware('customer');
+        Route::get('searched-products-for-compare', 'getSearchedProductsForCompareList')->name('searched-products-compare')->middleware(['storefront.available', 'theme.has:product_search_result_for_compare_list']); // theme fashion compare list
     });
 
     Route::controller(CurrencyController::class)->group(function () {
         Route::post('/currency', 'changeCurrency')->name('currency.change');
     });
 
+    // The visitor's choice of market (A1-06). POST, because it changes what the site serves them and a GET could be done to them by a link,
+    // an image or a prefetch. It answers 404 while storefronts are off or only one market is served, so nothing is reachable that is not offered.
+    Route::controller(StorefrontChoiceController::class)->group(function () {
+        Route::post('/storefront', 'choose')->name('storefront.choose');
+    });
+
     Route::controller(UserProfileController::class)->group(function () {
         Route::group(['prefix' => 'support-ticket', 'as' => 'support-ticket.', 'middleware' => 'customer'], function () {
             Route::get('{id}', 'single_ticket')->name('index');
             Route::post('{id}', 'comment_submit')->name('comment');
-            Route::get('delete/{id}', 'support_ticket_delete')->name('delete');
-            Route::get('close/{id}', 'support_ticket_close')->name('close');
+            Route::post('delete/{id}', 'support_ticket_delete')->name('delete');
+            Route::post('close/{id}', 'support_ticket_close')->name('close');
         });
     });
 
@@ -277,15 +305,16 @@ Route::group(['namespace' => 'Web', 'middleware' => ['maintenance_mode', 'guestC
 
     Route::controller(UserProfileController::class)->group(function () {
         Route::redirect('user-profile', '/user-account')->name('user-profile');
+        Route::get('my-account', 'accountHall')->name('my-account')->middleware('customer');
         Route::get('user-account', 'user_account')->name('user-account')->middleware('customer');
         Route::post('user-account-update', 'getUserProfileUpdate')->name('user-update')->middleware('customer');
-        Route::get('account-address-add', 'account_address_add')->name('account-address-add');
+        Route::get('account-address-add', 'account_address_add')->name('account-address-add')->middleware('theme.has:account_address_add');
         Route::get('account-address', 'account_address')->name('account-address');
         Route::post('account-address-store', 'address_store')->name('address-store');
-        Route::get('account-address-delete', 'address_delete')->name('address-delete');
+        Route::post('account-address-delete', 'address_delete')->name('address-delete');
         ROute::get('account-address-edit/{id}', 'address_edit')->name('address-edit');
         Route::post('account-address-update', 'address_update')->name('address-update');
-        Route::get('account-payment', 'account_payment')->name('account-payment');
+        Route::get('account-payment', 'account_payment')->name('account-payment')->middleware('theme.has:web-views.users-profile.account-payment');
         Route::get('account-oder', 'account_order')->name('account-oder')->middleware('customer');
         Route::get('account-order-details', 'account_order_details')->name('account-order-details')->middleware('customer');
         Route::get('account-order-details-vendor-info', 'account_order_details_seller_info')->name('account-order-details-vendor-info')->middleware('customer');
@@ -295,28 +324,29 @@ Route::group(['namespace' => 'Web', 'middleware' => ['maintenance_mode', 'guestC
         // must stay reachable without a customer login. generate_invoice() enforces owner-only access
         // itself (logged-in customer by customer_id, guest by their session guest_id).
         Route::get('generate-invoice/{id}', 'generate_invoice')->name('generate-invoice');
-        Route::get('account-wishlist', 'account_wishlist')->name('account-wishlist'); //add to card not work
+        Route::get('account-wishlist', 'account_wishlist')->name('account-wishlist')->middleware('theme.has:web-views.products.wishlist'); //add to card not work
         Route::get('refund-request/{id}', 'refund_request')->name('refund-request')->middleware('customer');
         Route::get('refund-details/{id}', 'refund_details')->name('refund-details')->middleware('customer');
         Route::post('refund-store', 'store_refund')->name('refund-store')->middleware('customer');
         Route::get('account-tickets', 'account_tickets')->name('account-tickets');
-        Route::get('order-cancel/{id}', 'order_cancel')->name('order-cancel')->middleware('customer');
+        Route::post('order-cancel/{id}', 'order_cancel')->name('order-cancel')->middleware('customer');
         Route::post('ticket-submit', 'submitSupportTicket')->name('ticket-submit');
-        Route::get('account-delete/{id}', 'account_delete')->name('account-delete')->middleware('customer');
+        Route::post('account-delete/{id}', 'account_delete')->name('account-delete')->middleware('customer');
         Route::get('refer-earn', 'refer_earn')->name('refer-earn')->middleware('customer');
         Route::get('user-coupons', 'user_coupons')->name('user-coupons')->middleware('customer');
         Route::get('user-restock-requests', 'restockRequestsView')->name('user-restock-requests')->middleware('customer');
-        Route::get('user-restock-request-delete', 'deleteRestockRequest')->name('user-restock-request-delete')->middleware('customer');
+        Route::post('user-restock-request-delete', 'deleteRestockRequest')->name('user-restock-request-delete')->middleware('customer');
     });
 
     Route::controller(ChattingController::class)->group(function () {
         Route::get('chat/{type}', 'index')->name('chat')->middleware('customer');
-        Route::get('message', 'getMessageByUser')->name('messages');
-        Route::post('message', 'addMessage');
+        // Without a customer the conversation was asked for by the shop alone, and everybody's messages to it were the answer.
+        Route::get('message', 'getMessageByUser')->name('messages')->middleware('customer');
+        Route::post('message', 'addMessage')->middleware('customer');
     });
 
     Route::controller(UserWalletController::class)->group(function () {
-        Route::get('wallet-account', 'myWalletAccount')->name('wallet-account'); //theme fashion
+        Route::get('wallet-account', 'myWalletAccount')->name('wallet-account')->middleware('theme.has:wallet_account'); //theme fashion
         Route::get('wallet', 'index')->name('wallet')->middleware('customer');
     });
 
@@ -333,12 +363,12 @@ Route::group(['namespace' => 'Web', 'middleware' => ['maintenance_mode', 'guestC
     });
 
     Route::controller(ShopViewController::class)->group(function () {
-        Route::get('vendor-shop/{slug}', 'seller_shop')->name('vendor-shop');
+        Route::get('vendor-shop/{slug}', 'seller_shop')->name('vendor-shop')->middleware('storefront.available');
         Route::get('ajax-shop-vacation-check', 'ajax_shop_vacation_check')->name('ajax-shop-vacation-check');
     });
 
     Route::controller(WebController::class)->group(function () {
-        Route::post('vendor-shop/{id}', 'seller_shop_product');
+        Route::post('vendor-shop/{id}', 'seller_shop_product')->middleware('storefront.available');
     });
 
     Route::group(['prefix' => 'contact', 'as' => 'contact.'], function () {
@@ -349,18 +379,18 @@ Route::group(['namespace' => 'Web', 'middleware' => ['maintenance_mode', 'guestC
 });
 
 Route::group(['prefix' => 'cart', 'as' => 'cart.', 'namespace' => 'Web'], function () {
-    Route::controller(CartController::class)->group(function () {
+    Route::controller(CartController::class)->middleware('storefront.available')->group(function () {
         Route::post('variant_price', 'getVariantPrice')->name('variant_price');
         Route::post('add', 'addToCart')->name('add');
         Route::post('add-all-to-cart', 'addAllToCartFromWishtList')->name('add-all-to-cart');
         Route::post('update-variation', 'update_variation')->name('update-variation'); //theme fashion
         Route::post('remove', 'removeFromCart')->name('remove');
-        Route::get('remove-all', 'remove_all_cart')->name('remove-all'); //theme fashion
+        Route::post('remove-all', 'remove_all_cart')->name('remove-all'); //theme fashion
         Route::post('nav-cart-items', 'updateNavCart')->name('nav-cart');
-        Route::post('floating-nav-cart-items', 'update_floating_nav')->name('floating-nav-cart-items'); // theme fashion floating nav
+        Route::post('floating-nav-cart-items', 'update_floating_nav')->name('floating-nav-cart-items')->middleware('theme.has:products_floating_nav_partials'); // theme fashion floating nav
         Route::post('updateQuantity', 'updateQuantity')->name('updateQuantity');
         Route::post('updateQuantity-guest', 'updateQuantity_guest')->name('updateQuantity.guest');
-        Route::post('order-again', 'orderAgain')->name('order-again')->middleware('customer');
+        Route::post('order-again', 'orderAgain')->name('order-again')->middleware(['customer', 'storefront.sellable']);
         Route::post('select-cart-items', 'updateCheckedCartItems')->name('select-cart-items');
         Route::post('product-restock-request', 'addProductRestockRequest')->name('product-restock-request');
     });
@@ -371,6 +401,13 @@ Route::group(['prefix' => 'cart', 'as' => 'cart.', 'namespace' => 'Web'], functi
         ->name('recover')
         ->middleware('signed');
 });
+
+// The unsubscribe link inside a marketing e-mail. Outside every auth group on purpose: it is opened from a mail client by
+// somebody who is not signed in. `signed` is what makes the token safe to act on, and the token itself carries no account id
+// and no address — see App\Services\Marketing\MarketingUnsubscribeLink.
+Route::get('marketing/unsubscribe/{token}', [\App\Http\Controllers\Web\MarketingUnsubscribeController::class, 'unsubscribe'])
+    ->name('marketing.unsubscribe')
+    ->middleware('signed');
 
 Route::group(['prefix' => 'coupon', 'as' => 'coupon.', 'namespace' => 'Web'], function () {
     Route::controller(CouponController::class)->group(function () {
@@ -403,7 +440,7 @@ Route::group(['namespace' => 'Customer', 'prefix' => 'customer', 'as' => 'custom
 
         Route::controller(LoginController::class)->group(function () {
             Route::get('logout', 'logout')->name('logout');
-            Route::get('get-login-modal-data', 'getLoginModalView')->name('get-login-modal-data');
+            Route::get('get-login-modal-data', 'getLoginModalView')->name('get-login-modal-data')->middleware('theme.has:get_login_modal_data');
         });
 
         Route::controller(RegisterController::class)->group(function () {
@@ -416,7 +453,7 @@ Route::group(['namespace' => 'Customer', 'prefix' => 'customer', 'as' => 'custom
         });
 
         Route::controller(SocialAuthController::class)->group(function () {
-            Route::get('login/{service}', 'redirectToProvider')->name('service-login');
+            Route::get('login/{service}', 'redirectToProvider')->where('service', 'google|facebook')->name('service-login');
             Route::get('login/{service}/callback', 'handleProviderCallback')->name('service-callback');
             Route::get('login/social/confirmation', 'socialLoginConfirmation')->name('social-login-confirmation');
             Route::post('login/social/confirmation/update', 'updateSocialLoginConfirmation')->name('social-login-confirmation.update');
@@ -443,14 +480,14 @@ Route::group(['namespace' => 'Customer', 'prefix' => 'customer', 'as' => 'custom
     });
 
     Route::group(['prefix' => 'reward-points', 'as' => 'reward-points.', 'middleware' => ['auth:customer']], function () {
-        Route::get('convert', [RewardPointController::class, 'convert'])->name('convert');
+        Route::post('convert', [RewardPointController::class, 'convert'])->name('convert');
     });
 });
 
 Route::group(['namespace' => 'Customer', 'prefix' => 'customer', 'as' => 'customer.'], function () {
     Route::controller(PaymentController::class)->group(function () {
-        Route::post('web-payment-request', 'payment')->name('web-payment-request');
-        Route::post('customer-add-fund-request', 'customer_add_to_fund_request')->name('add-fund-request');
+        Route::post('web-payment-request', 'payment')->name('web-payment-request')->middleware(['storefront.sellable', 'storefront.method:digital_payment']);
+        Route::post('customer-add-fund-request', 'customer_add_to_fund_request')->name('add-fund-request')->middleware(['storefront.sellable', 'storefront.method:digital_payment']);
         Route::post('customer-order-edit-pay-amount', 'customerOrderEditPayDueAmount')->name('customer-order-edit-pay-amount');
     });
 });
@@ -459,6 +496,13 @@ Route::controller(PaymentController::class)->group(function () {
     Route::get('web-payment', 'web_payment_success')->name('web-payment-success');
     Route::get('payment-success', 'success')->name('payment-success');
     Route::get('payment-fail', 'fail')->name('payment-fail');
+});
+
+// Paying later (D2-09), the same two pages for every provider. Outside the group of gateways below because those are this platform's own and give
+// way to the Gateways add-on, which brings none of these. Both are a 404 while `gcc.payments.bnpl.mode` is off, which is how it ships.
+Route::group(['prefix' => 'payment/bnpl', 'as' => 'bnpl.', 'middleware' => ['throttle:public-payment-endpoints', EnsureGatewayTakesThisPayment::class]], function () {
+    Route::get('pay', [BnplPaymentController::class, 'pay'])->name('pay');
+    Route::get('return', [BnplPaymentController::class, 'comeBack'])->name('return');
 });
 
 $isGatewayPublished = 0;
@@ -471,7 +515,16 @@ try {
 }
 
 if (!$isGatewayPublished) {
-    Route::group(['prefix' => 'payment'], function () {
+    // Every gateway return and callback below is public: a gateway, not a browser with a session, is
+    // what calls it, and fourteen of them stand the CSRF check down for that reason. None of them
+    // carried a limit, so the whole group is throttled per source address here rather than route by
+    // route, where the next gateway added would be forgotten. The limiter and its reasoning are in
+    // RouteServiceProvider::configureRateLimiting().
+    //
+    // The two guards are independent and both apply: the throttle bounds how often an unknown caller
+    // may knock, and EnsureGatewayTakesThisPayment refuses a gateway's address for a gateway this shop
+    // has not switched on, and for a payment that is not that gateway's own.
+    Route::group(['prefix' => 'payment', 'middleware' => ['throttle:public-payment-endpoints', EnsureGatewayTakesThisPayment::class]], function () {
 
         //SSLCOMMERZ
         Route::group(['prefix' => 'sslcommerz', 'as' => 'sslcommerz.'], function () {
@@ -519,7 +572,9 @@ if (!$isGatewayPublished) {
         //SENANG-PAY
         Route::group(['prefix' => 'senang-pay', 'as' => 'senang-pay.'], function () {
             Route::get('pay', [SenangPayController::class, 'index']);
-            Route::any('callback', [SenangPayController::class, 'return_senang_pay']);
+            // The customer comes back here with a GET, and senangPay's own server posts the same signed fields.
+            Route::any('callback', [SenangPayController::class, 'return_senang_pay'])
+                ->withoutMiddleware([VerifyCsrfToken::class]);
         });
 
         //PAYTM
@@ -551,8 +606,11 @@ if (!$isGatewayPublished) {
 
         //Liqpay
         Route::group(['prefix' => 'liqpay', 'as' => 'liqpay.'], function () {
+            // `pay` is where the shop sends a customer, as for every other gateway.
+            Route::get('pay', [LiqPayController::class, 'payment'])->name('pay');
             Route::get('payment', [LiqPayController::class, 'payment'])->name('payment');
-            Route::any('callback', [LiqPayController::class, 'callback'])->name('callback');
+            Route::any('callback', [LiqPayController::class, 'callback'])->name('callback')
+                ->withoutMiddleware([VerifyCsrfToken::class]);
         });
 
         //MERCADOPAGO
@@ -574,6 +632,55 @@ if (!$isGatewayPublished) {
             Route::any('callback', [PaytabsController::class, 'callback'])->name('callback');
             Route::any('response', [PaytabsController::class, 'response'])->name('response');
         });
+
+        /*
+         * MYFATOORAH (Saudi Arabia)
+         *
+         * `pay` reads the amount from the payment_requests row — never from the request — and redirects
+         * to MyFatoorah's hosted page. `callback` is where the customer comes back; it carries only our
+         * own reference and MyFatoorah's paymentId, and the controller verifies the outcome
+         * server-to-server before showing anything. Nothing here is CSRF-exempt because both are GETs
+         * from an external redirect, and neither changes state on the strength of its parameters.
+         *
+         * The `fatoorah` prefix is kept as an alias: it is the path the Payment trait has always
+         * generated, so an old link, a queued job or an installed app build that still points at it
+         * keeps working.
+         */
+        Route::group(['prefix' => 'myfatoorah', 'as' => 'myfatoorah.'], function () {
+            Route::get('pay', [MyFatoorahController::class, 'pay'])->name('pay');
+            Route::get('callback', [MyFatoorahController::class, 'callback'])->name('callback');
+            // "We are confirming your payment". Its own page because the shared success/fail helper
+            // cannot express "we do not know yet", and guessing either way is how a paid customer is
+            // told their payment failed.
+            Route::get('pending', [MyFatoorahController::class, 'pending'])->name('pending');
+        });
+
+        Route::group(['prefix' => 'fatoorah', 'as' => 'fatoorah.'], function () {
+            Route::get('pay', [MyFatoorahController::class, 'pay'])->name('pay');
+            Route::get('callback', [MyFatoorahController::class, 'callback'])->name('callback');
+            Route::get('pending', [MyFatoorahController::class, 'pending'])->name('pending');
+        });
+
+
+
+// MTN CASH
+Route::group(['prefix' => 'mtn-cash', 'as' => 'mtn-cash.'], function () {
+    Route::get('pay', [
+        \App\Http\Controllers\Payment_Methods\MtnCashPaymentController::class,
+        'payment'
+    ])->name('pay');
+
+    Route::post('initiate', [
+        \App\Http\Controllers\Payment_Methods\MtnCashPaymentController::class,
+        'initiate'
+    ])->name('initiate');
+
+    Route::post('confirm', [
+        \App\Http\Controllers\Payment_Methods\MtnCashPaymentController::class,
+        'confirm'
+    ])->name('confirm');
+});
+
 
         //PAYMERA
         Route::group(['prefix' => 'paymera', 'as' => 'paymera.'], function () {

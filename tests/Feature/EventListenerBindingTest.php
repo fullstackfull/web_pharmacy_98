@@ -2,8 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Providers\EventServiceProvider;
-use ReflectionClass;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Str;
 use ReflectionMethod;
 use ReflectionNamedType;
 use Tests\TestCase;
@@ -11,9 +11,8 @@ use Tests\TestCase;
 /**
  * Every listener must accept the event it is registered for.
  *
- * Automatic listener discovery is off in this application, so `EventServiceProvider::$listen` is the
- * only thing binding an event to a listener — and nothing checks that the listener's `handle()`
- * actually accepts what it will be handed. PHP enforces the parameter type at call time, so a
+ * Most listeners are found by the type their `handle()` asks for, and others are bound by hand — and
+ * nothing checks that the listener's `handle()` actually accepts what it will be handed. PHP enforces the parameter type at call time, so a
  * mismatch is not a warning: dispatching that event throws a TypeError, and the request that
  * dispatched it returns a 500.
  *
@@ -27,8 +26,7 @@ class EventListenerBindingTest extends TestCase
 {
     public function test_every_listener_accepts_the_event_it_is_registered_for(): void
     {
-        $listen = (new ReflectionClass(EventServiceProvider::class))
-            ->getDefaultProperties()['listen'] ?? [];
+        $listen = $this->whatListensToWhat();
 
         $this->assertNotEmpty($listen, 'the event map should not be empty');
 
@@ -56,6 +54,18 @@ class EventListenerBindingTest extends TestCase
                 );
             }
         }
+    }
+
+    /** @return array<string, list<string>> the listeners the running application calls through `handle()`, by event */
+    private function whatListensToWhat(): array
+    {
+        $classOf = static fn (mixed $listener): string => is_string($listener) ? Str::before($listener, '@') : '';
+        $callsHandle = static fn (mixed $listener): bool => is_string($listener) && in_array(Str::after($listener, '@'), [$listener, 'handle'], true);
+
+        return array_filter(array_map(
+            static fn (array $listeners): array => array_map($classOf, array_values(array_filter($listeners, $callsHandle))),
+            Event::getRawListeners(),
+        ));
     }
 
     /** The class a listener's `handle()` will accept, or null when it is untyped. */

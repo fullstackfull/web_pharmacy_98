@@ -8,6 +8,7 @@ use App\Enums\SessionKey;
 use Illuminate\Http\Request;
 use App\Services\AdminService;
 use App\Services\RecaptchaService;
+use App\Services\Staff\AdminSecondFactor;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use App\Http\Controllers\BaseController;
@@ -17,7 +18,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 
 class LoginController extends BaseController
 {
-    public function __construct(private readonly Admin $admin, private readonly AdminService $adminService)
+    public function __construct(private readonly Admin $admin, private readonly AdminService $adminService, private readonly AdminSecondFactor $secondFactor)
     {
         $this->middleware('guest:admin', ['except' => ['logout']]);
     }
@@ -33,7 +34,7 @@ class LoginController extends BaseController
         $userType = array_search($type, $loginTypes);
         abort_if(!$userType, 404);
 
-        return view('admin-views.auth.login')->with(['role' => $userType]);
+        return view('admin-views.auth.login')->with(['role' => $userType, 'asksForACode' => $this->secondFactor->isRequired()]);
     }
 
     public function login(Request $request): RedirectResponse
@@ -57,12 +58,20 @@ class LoginController extends BaseController
                     ->withInput($request->only('email', 'remember'))
                     ->withErrors([translate('Please_login_from_the_employee_login_page')]);
             }
-            if ($this->adminService->isLoginSuccessful($request['email'], $request['password'], $request['remember'])) {
+            $signedIn = $this->adminService->isLoginSuccessful(
+                email: $request['email'],
+                password: $request['password'],
+                rememberToken: $this->secondFactor->isRequiredOf(admin: $admin) ? null : $request['remember'],
+                alsoProven: fn (Admin $proven): bool => $this->secondFactor->letsIn(admin: $proven, request: $request),
+            );
+            if ($signedIn) {
                 return redirect()->route('admin.dashboard.index');
             }
         }
 
-        ToastMagic::error(translate('credentials_does_not_match_or_your_account_has_been_suspended'));
+        ToastMagic::error($this->secondFactor->isRequired()
+            ? translate('the_e_mail_the_password_or_the_code_is_not_right_or_too_many_codes_were_tried_or_the_account_is_suspended')
+            : translate('credentials_does_not_match_or_your_account_has_been_suspended'));
         return redirect()->back()->withInput($request->only('email', 'remember'));
     }
 
@@ -70,7 +79,13 @@ class LoginController extends BaseController
     {
         $authType = auth('admin')->id() == 1 ? 'admin' : 'employee';
         $this->adminService->logout();
-        session()->flash('success', translate('logged out successfully'));
+        // The key the vendor panel's own logout names, and the one the language files hold a translation for. This line named
+        // `'logged out successfully'` -- the same sentence written as prose rather than as a key -- and the two are different keys:
+        // `resources/lang/sa/messages.php` translates `logged_out_successfully` and holds no spaced spelling at all, so an operator
+        // reading Saudi Arabic was shown the humanised key while a seller logging out of the other panel was shown Arabic. In `ae` the
+        // spaced spelling exists and its text is ENGLISH, which is the same gap one step further on. See
+        // `Tests\Unit\Localization\BothPanelsSayGoodbyeInTheReadersLanguageTest`.
+        session()->flash('success', translate('logged_out_successfully'));
         if ($authType == 'employee') {
             return redirect('login/' . getWebConfig(name: 'employee_login_url'));
         } else {

@@ -86,7 +86,7 @@ class DynamicCollectionsTest extends TestCase
     private function product(array $attributes = []): Product
     {
         return Product::query()->create($attributes + [
-            'name' => 'Product', 'added_by' => 'admin', 'product_type' => 'physical',
+            'name' => 'Product', 'details' => '', 'added_by' => 'admin', 'product_type' => 'physical',
             'status' => 1, 'request_status' => 1, 'current_stock' => 10, 'unit_price' => 10,
         ]);
     }

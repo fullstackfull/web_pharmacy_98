@@ -4,6 +4,7 @@ use App\Models\FlashDeal;
 use App\Models\FlashDealProduct;
 use App\Models\Product;
 use App\Models\Review;
+use App\Services\Checkout\WholeCoins;
 use App\Utils\ProductManager;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -108,11 +109,11 @@ if (!function_exists('getPriceRangeWithDiscount')) {
         } else {
             if (isset($product['clearanceSale']) && $product['clearanceSale']) {
                 $discountAmount = getProductPriceByType(product: $product, type: 'discounted_amount', result: 'value', price: $productUnitPrice);
-                $productDiscountedPrice = webCurrencyConverter(amount: $productUnitPrice - $discountAmount);
+                $productDiscountedPrice = webCurrencyConverter(amount: $productUnitPrice - WholeCoins::of(amount: $discountAmount));
                 return '<del class="product-total-unit-price align-middle text-muted opacity-75 fs-20 fw-semibold lh-1">' . webCurrencyConverter(amount: $productUnitPrice) . '</del>' . '<span class="discounted-unit-price text-primary fs-30 fw-bold lh-1">' . $productDiscountedPrice . '</span>';
 
             } elseif ($product->discount > 0) {
-                $productDiscountedPrice = webCurrencyConverter(amount: $productUnitPrice - getProductDiscount(product: $product, price: $productUnitPrice));
+                $productDiscountedPrice = webCurrencyConverter(amount: $productUnitPrice - WholeCoins::of(amount: getProductDiscount(product: $product, price: $productUnitPrice)));
                 return '<del class="product-total-unit-price align-middle text-muted opacity-75 fs-20 fw-semibold lh-1">' . webCurrencyConverter(amount: $productUnitPrice) . '</del>' . '<span class="discounted-unit-price text-primary fs-30 fw-bold lh-1">' . $productDiscountedPrice . '</span>';
             } else {
                 return '<span class="discounted-unit-price text-primary fs-30 fw-bold lh-1">' . webCurrencyConverter(amount: $productUnitPrice) . '</span>';
@@ -221,8 +222,8 @@ if (!function_exists('isProductInCompareList')) {
 if (!function_exists('getProductMaxUnitPriceRange')) {
     function getProductMaxUnitPriceRange($type = null): int
     {
-        $maxUnitPrice = Cache::remember(CACHE_FOR_PRODUCTS_MAX_UNIT_PRICE, CACHE_FOR_3_HOURS, function () {
-            return Product::all()->max('unit_price');
+        $maxUnitPrice = Cache::remember(storefrontCacheKey(key: CACHE_FOR_PRODUCTS_MAX_UNIT_PRICE), CACHE_FOR_3_HOURS, function () {
+            return Product::inCurrentStorefront()->get()->max('unit_price');
         });
 
         if ($type == 'web') {
@@ -249,8 +250,8 @@ if (!function_exists('getProductMaxUnitPriceRange')) {
 if (!function_exists('getProductMinUnitPriceRange')) {
     function getProductMinUnitPriceRange($type = null): int
     {
-        $minUnitPrice = Cache::remember(CACHE_FOR_PRODUCTS_MIN_UNIT_PRICE, CACHE_FOR_3_HOURS, function () {
-            return Product::all()->min('unit_price');
+        $minUnitPrice = Cache::remember(storefrontCacheKey(key: CACHE_FOR_PRODUCTS_MIN_UNIT_PRICE), CACHE_FOR_3_HOURS, function () {
+            return Product::inCurrentStorefront()->get()->min('unit_price');
         });
 
         if ($type == 'web') {
@@ -282,7 +283,7 @@ if (!function_exists('getProductMinUnitPriceRange')) {
 if (!function_exists('getFeaturedDealsProductList')) {
     function getFeaturedDealsProductList()
     {
-        $cacheKey = 'cache_for_Featured_deals_products_list_' . getDefaultLanguage();
+        $cacheKey = storefrontCacheKey(key: 'cache_for_Featured_deals_products_list_' . getDefaultLanguage());
         $cacheKeys = Cache::get(CACHE_FOR_FEATURED_DEAL_PRODUCTS_LIST, []);
         if (!in_array($cacheKey, $cacheKeys)) {
             $cacheKeys[] = $cacheKey;

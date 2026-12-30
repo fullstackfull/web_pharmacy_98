@@ -36,19 +36,19 @@ class LinkComposerTest extends TestCase
         // Category and Brand eager-load translations through a global scope.
         Schema::create('translations', function (Blueprint $table) {
             $table->id(); $table->string('translationable_type'); $table->unsignedBigInteger('translationable_id');
-            $table->string('locale', 10); $table->string('key'); $table->text('value')->nullable();
+            $table->string('locale', 10); $table->string('key')->nullable(); $table->longText('value');
         });
         Schema::create('categories', function (Blueprint $table) {
             $table->id(); $table->string('name'); $table->string('slug')->nullable();
             $table->unsignedBigInteger('parent_id')->default(0); $table->integer('position')->default(0);
-            $table->integer('priority')->default(0); $table->timestamps();
+            $table->integer('priority')->default(0)->nullable(); $table->timestamps();
         });
         Schema::create('brands', function (Blueprint $table) {
             $table->id(); $table->string('name'); $table->string('slug')->nullable();
             $table->boolean('status')->default(1); $table->timestamps();
         });
         Schema::create('products', function (Blueprint $table) {
-            $table->id(); $table->string('name'); $table->string('slug')->nullable();
+            $table->id(); $table->string('name'); $table->string('slug');
             $table->timestamps();
         });
         // A product's global scope eager-loads its reviews; without the table, reading one throws.
@@ -115,7 +115,7 @@ class LinkComposerTest extends TestCase
     {
         // A URL that 404s is worse than an empty field: the merchant would have to open the shop to
         // discover the link they just made does not work.
-        $product = Product::create(['name' => 'Unlisted', 'slug' => null]);
+        $product = Product::create(['name' => 'Unlisted', 'slug' => '']);
 
         $this->assertNull(app(LinkComposer::class)->compose('product', $product->id));
         $this->assertNull(app(LinkComposer::class)->compose('product', 9999));

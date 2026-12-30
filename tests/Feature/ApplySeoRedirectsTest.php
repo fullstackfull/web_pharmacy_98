@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Http\Middleware\ApplySeoRedirects;
 use App\Services\Seo\RedirectResolverService;
+use App\Services\Storefront\StorefrontPathPrefix;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\RedirectResponse;
@@ -22,15 +23,15 @@ class ApplySeoRedirectsTest extends TestCase
             /** @param array<int, array<string, mixed>> $stubRules */
             public function __construct(RedirectResolverService $resolver, private array $stubRules)
             {
-                parent::__construct($resolver);
+                parent::__construct($resolver, app(StorefrontPathPrefix::class));
             }
 
-            protected function loadRules(): array
+            protected function activeRules(): array
             {
                 return $this->stubRules;
             }
 
-            protected function recordHit(string $path): void
+            protected function recordHit(string $path, ?string $market = null): void
             {
                 // no DB in tests
             }

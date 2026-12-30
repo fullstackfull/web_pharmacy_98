@@ -31,7 +31,7 @@
                         <div class="card bs-border rounded overflow-hidden shadow-sm mb-20">
                             <div class="cards-title fs-18 border-bottom d-flex align-items-center gap-5px fw-semibold light-box py-12px px-xxl-20 px-3">
                                 <img src="{{ dynamicAsset(path: 'public/assets/front-end/auction/images/vallery-shop.png') }}" alt="" class="">
-                                6valley
+                                {{ getWebConfig(name: 'company_name') }}
                             </div>
                             <div class="card-body p-0">
                                 <div class="table-responsive">
@@ -188,7 +188,7 @@
                                 <div class="d-flex align-items-center gap-2 justify-content-between w-100">
                                     <div class="d-flex align-items-center justify-content-between">
                                         <div class="fs-14 title-semidark">
-                                            {{ translate('Paid by Wallet ') }}
+                                            {{ translate('Paid_By_Wallet') }}
                                         </div>
                                         <span class="title-semidark">:</span>
                                     </div>
@@ -218,7 +218,7 @@
                                 <div class="d-flex align-items-center gap-2 justify-content-between w-100">
                                     <div class="d-flex align-items-center justify-content-between">
                                         <div class="fs-14 title-semidark">
-                                            {{ translate('Sub total ') }}
+                                            {{ translate('sub_total') }}
                                         </div>
                                         <span class="title-semidark">:</span>
                                     </div>
@@ -229,7 +229,7 @@
                                 <div class="d-flex align-items-center gap-2 justify-content-between w-100">
                                     <div class="d-flex align-items-center justify-content-between">
                                         <div class="fs-14 title-semidark">
-                                            {{ translate('Shipping Fee') }}
+                                            {{ translate('shipping_Fee') }}
                                         </div>
                                         <span class="title-semidark">:</span>
                                     </div>

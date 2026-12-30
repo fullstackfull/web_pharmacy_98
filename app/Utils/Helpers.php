@@ -2,6 +2,8 @@
 
 namespace App\Utils;
 
+use App\Enums\GlobalConstant;
+use App\Enums\PagedList;
 use App\Models\AddFundBonusCategories;
 use App\Models\OrderStatusHistory;
 use App\Models\ShippingMethod;
@@ -16,16 +18,23 @@ use App\Models\NotificationMessage;
 use App\Models\Order;
 use App\Models\Seller;
 use App\Models\Setting;
+use App\Services\Documents\Paper;
 use App\Traits\CommonTrait;
 use App\Models\User;
+use App\Services\Catalog\ProductAsOthersReadIt;
+use App\Services\Money\MoneyRules;
+use App\Services\Notification\WhatAMessageSays;
+use App\Services\Payments\PaymentSettlementScope;
+use App\Services\Staff\StaffModuleAccess;
+use App\Services\Storefront\HomeCountry;
+use App\Services\Storefront\StorefrontCurrency;
 use App\Utils\CartManager;
 use App\Utils\OrderManager;
 use Carbon\Carbon;
 use Exception;
-use Illuminate\Support\Facades\App;
-use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Throwable;
 
 class Helpers
 {
@@ -33,23 +42,20 @@ class Helpers
 
     public static function getCustomerInformation($request = null)
     {
+        $settlement = PaymentSettlementScope::current();
+        if ($settlement !== null) {
+            return $settlement->registeredPayer ?? 'offline';
+        }
+
         $user = null;
         if (auth('customer')->check()) {
             $user = auth('customer')->user();
 
         } elseif (is_object($request) && method_exists($request, 'user')) {
-            $user = $request->user() ?? $request->user;
-
-        } elseif (isset($request['payment_request_from']) && in_array($request['payment_request_from'], ['app']) && !isset($request->user)) {
-            $user = $request['is_guest'] ? 'offline' : User::find($request['customer_id']);
+            $user = $request->user();
 
         } elseif (session()->has('customer_id') && !session('is_guest')) {
             $user = User::find(session('customer_id'));
-
-        } elseif (isset($request->user)) {
-            $user = $request->user;
-        } elseif (isset($request['payment_request_from']) && $request['payment_request_from'] == 'app' && isset($request->customer_id) && $request->is_guest != 1) {
-            $user = User::find($request['customer_id']);
         }
 
         if ($user == null) {
@@ -59,29 +65,10 @@ class Helpers
         return $user;
     }
 
-    public static function default_lang()
+    /** The same question getDefaultLanguage() answers, and it was the same twenty-six lines, minus the guard against a language list with no row. */
+    public static function default_lang(): string
     {
-        if (strpos(url()->current(), '/api')) {
-            $lang = App::getLocale();
-        } elseif (session()->has('local')) {
-            $lang = session('local');
-        } else {
-            $data = getWebConfig(name: 'language');
-            $code = 'en';
-            $direction = 'ltr';
-            foreach ($data as $ln) {
-                if (array_key_exists('default', $ln) && $ln['default']) {
-                    $code = $ln['code'];
-                    if (array_key_exists('direction', $ln)) {
-                        $direction = $ln['direction'];
-                    }
-                }
-            }
-            session()->put('local', $code);
-            Session::put('direction', $direction);
-            $lang = $code;
-        }
-        return $lang;
+        return getDefaultLanguage();
     }
 
     public static function get_settings($object, $type)
@@ -95,18 +82,26 @@ class Helpers
         return $config;
     }
 
+    /**
+     * The shipping methods on offer, narrowed to the storefront being served (H1-14).
+     *
+     * `forStorefront` narrows nothing while storefronts are off or before the migration has run, so a one-market
+     * platform is offered exactly what it was offered before, by the same query.
+     */
     public static function getShippingMethods($seller_id, $type)
     {
         if ($type == 'admin') {
-            return ShippingMethod::where(['status' => 1])->where(['creator_type' => 'admin'])->get();
+            return ShippingMethod::where(['status' => 1])->where(['creator_type' => 'admin'])->forStorefront()->get();
         } else {
-            return ShippingMethod::where(['status' => 1])->where(['creator_id' => $seller_id, 'creator_type' => $type])->get();
+            return ShippingMethod::where(['status' => 1])->where(['creator_id' => $seller_id, 'creator_type' => $type])->forStorefront()->get();
         }
     }
 
 
     public static function set_data_format($data)
     {
+        $data = self::asTheReaderMayReadIt(product: $data);
+
         // json_decode(null) and json_decode('bad') both return null, and whereIn() rejects null —
         // so ONE product with no colours took the whole listing endpoint down with a 500. A product
         // without colours has no colours, not no listing.
@@ -170,6 +165,8 @@ class Helpers
 
     public static function setDataFormatForJsonData($data): mixed
     {
+        $data = self::asTheReaderMayReadIt(product: $data);
+
         $colors = [0];
         if (isset($data['colors'])) {
             $colors = is_array($data['colors']) ? $data['colors'] : json_decode($data['colors']);
@@ -230,6 +227,12 @@ class Helpers
         return $data;
     }
 
+    /** The copy of a product an order line keeps reaches an answer as an array; a product itself is narrowed when it is serialised. */
+    private static function asTheReaderMayReadIt(mixed $product): mixed
+    {
+        return is_array($product) ? app(ProductAsOthersReadIt::class)->copyForTheReader(product: $product) : $product;
+    }
+
     public static function product_data_formatting($data, $multi_data = false)
     {
         if ($data) {
@@ -272,10 +275,18 @@ class Helpers
 
     public static function getDefaultPaymentGateways(): array
     {
-        return [
-            'ssl_commerz', 'paypal', 'stripe', 'razor_pay', 'paystack', 'senang_pay', 'paymob_accept',
-            'flutterwave', 'paytm', 'paytabs', 'liqpay', 'mercadopago', 'bkash', 'paymera'
-        ];
+        /*
+         * ONE list, not two. This used to repeat GlobalConstant::DEFAULT_PAYMENT_GATEWAYS key for key,
+         * and the two copies were read by different code: the constant by AppServiceProvider and by
+         * every admin gateway and currency screen, this method by payment_gateways() -- which governs
+         * BOTH the web checkout and the `payment_methods` array the mobile app reads from
+         * /api/v1/config. They agreed, but nothing made them agree, so a gateway added to one would
+         * have been offered on one surface and hidden on the other.
+         *
+         * Being listed only makes a gateway eligible: it still has to be switched on in the admin
+         * panel and hold credentials before it is offered to anyone.
+         */
+        return GlobalConstant::DEFAULT_PAYMENT_GATEWAYS;
     }
 
     public static function getDefaultSMSGateways(): array
@@ -348,9 +359,27 @@ class Helpers
         return $language;
     }
 
+    /**
+     * What one line's tax comes to.
+     *
+     * `$tax_type` is the product's own `products.tax_type`, which is `percent` or `flat`, and it was accepted here and never read: the body
+     * was `($price / 100) * $tax` from the first commit, so a product carrying a FLAT tax of 15 was charged 15 per cent -- 30 on a price of
+     * 200. Its sibling {@see getProductDiscount()} asks the same question of `discount_type` and answers it, which is what made this
+     * visible. The amount reading is behind `gcc.tax.a_flat_product_tax_is_an_amount`, off as it ships, because turning it on changes the
+     * tax charged on a cart line of such a product and what the live rows hold cannot be read from a branch. config/gcc.php says why.
+     *
+     * Anything other than the word `flat` -- `percent`, an empty string, or the null a legacy row may hold, the column being nullable since
+     * `2025_08_23_235027` -- is a percentage, with the switch either way. `$product` is still accepted and still unread: the four callers
+     * have always passed it, and the row's tax and type are what this needs.
+     */
     public static function tax_calculation($product, $price, $tax, $tax_type)
     {
-        return ($price / 100) * $tax;
+        return self::aFlatTaxIsAnAmount() && $tax_type === 'flat' ? (float) $tax : ($price / 100) * $tax;
+    }
+
+    private static function aFlatTaxIsAnAmount(): bool
+    {
+        return (bool) config('gcc.tax.a_flat_product_tax_is_an_amount');
     }
 
     public static function getProductDiscount($product, $price): float
@@ -365,22 +394,13 @@ class Helpers
         return floatval($discount);
     }
 
+    /**
+     * Whether the signed-in employee holds a permission in at least one of their countries, which is what a menu asks. What is about one
+     * country's row asks `StaffModuleAccess::inCountry()`, and a screen is opened by the `module:` middleware (g:254).
+     */
     public static function module_permission_check($mod_name): bool
     {
-        if (!auth('admin')->check() || !auth('admin')->user()) {
-            return false;
-        }
-
-        $user_role = auth('admin')->user()?->role;
-        $permission = $user_role?->module_access ?? '';
-        if (isset($permission) && $user_role?->status == 1 && in_array($mod_name, (array)json_decode($permission)) == true) {
-            return true;
-        }
-
-        if (auth('admin')->user()->admin_role_id == 1) {
-            return true;
-        }
-        return false;
+        return app(StaffModuleAccess::class)->somewhere(admin: auth('admin')->user(), permissions: [$mod_name]);
     }
 
     public static function convert_currency_to_usd($price)
@@ -448,17 +468,9 @@ class Helpers
                 'fund_added_by_admin_message' => 'fund_added_by_admin_message',
                 'delivery_man_charge' => 'delivery_man_charge',
             ];
-            $data = NotificationMessage::with(['translations' => function ($query) use ($lang) {
-                $query->where('locale', $lang);
-            }])->where(['key' => $notification_key[$key], 'user_type' => $user_type])->first() ?? ["status" => 0, "message" => "", "translations" => []];
-            if ($data) {
-                if ($data['status'] == 0) {
-                    return 0;
-                }
-                return count($data->translations) > 0 ? $data->translations[0]->value : $data['message'];
-            } else {
-                return false;
-            }
+            $message = NotificationMessage::with(['translations' => fn ($texts) => $texts->where('locale', $lang)])->where(['key' => $notification_key[$key], 'user_type' => $user_type])->first();
+
+            return $message?->status ? app(WhatAMessageSays::class)->to(language: $lang, message: $message) : 0;
         } catch (Exception $exception) {
         }
     }
@@ -469,7 +481,12 @@ class Helpers
      */
     public static function send_push_notif_to_device($fcm_token, $data)
     {
-        $key = BusinessSetting::where(['type' => 'push_notification_key'])->first()->value;
+        // The one of four readers of this key that read the table directly: `FirebaseServiceProvider:20` and
+        // `PushNotificationTrait::postOnePush` both use `getWebConfig`, and `PushNotificationSettingsController:181` guards with `?? ''`.
+        // Read this way, an installation whose row was deleted gives `->value` on null, which `HandleExceptions` raises as an
+        // ErrorException -- a 500 on a path that has just collected a courier's cash. A credential is not a gate on money, so the
+        // accessor's three-hour cache is the right trade here, unlike `CustomerWalletWriter`, which says at its own call site why it is not.
+        $key = getWebConfig(name: 'push_notification_key');
         $url = "https://fcm.googleapis.com/fcm/send";
         $header = array("authorization: key=" . $key . "",
             "content-type: application/json"
@@ -522,21 +539,11 @@ class Helpers
 
     public static function get_seller_by_token($request)
     {
-        $data = '';
-        $success = 0;
-
-        $token = explode(' ', $request->header('authorization'));
-        if (count($token) > 1 && strlen($token[1]) > 30) {
-            $seller = Seller::where(['auth_token' => $token['1']])->first();
-            if (isset($seller)) {
-                $data = $seller;
-                $success = 1;
-            }
-        }
+        $seller = self::getSellerByToken($request);
 
         return [
-            'success' => $success,
-            'data' => $data
+            'success' => $seller ? 1 : 0,
+            'data' => $seller ?? ''
         ];
     }
 
@@ -545,7 +552,7 @@ class Helpers
     {
         $token = explode(' ', $request->header('authorization'));
         if (count($token) > 1 && strlen($token[1]) > 30) {
-            return Seller::where(['auth_token' => $token['1']])->first();
+            return Seller::approved()->where(['auth_token' => $token['1']])->first();
         }
         return null;
     }
@@ -579,8 +586,7 @@ class Helpers
 
     public static function get_language_name($key)
     {
-        $values = getWebConfig(name: 'language');
-        foreach ($values as $value) {
+        foreach (webConfigList(name: 'language') as $value) {
             if ($value['code'] == $key) {
                 $key = $value['name'];
             }
@@ -591,36 +597,7 @@ class Helpers
 
     public static function setEnvironmentValue($envKey, $envValue)
     {
-        $envFile = app()->environmentFilePath();
-        $lines = file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-
-        if (preg_match('/[^a-zA-Z0-9]/', $envValue)) {
-            $formattedValue = "\"{$envValue}\"";
-        } else {
-            $formattedValue = $envValue;
-        }
-
-        $replacement = "{$envKey}={$formattedValue}";
-        $keyFound = false;
-        $newLines = [];
-
-        foreach ($lines as $line) {
-            if (trim($line) === '') {
-                continue;
-            }
-            if (preg_match("/^{$envKey}\s*=/i", trim($line))) {
-                $newLines[] = $replacement;
-                $keyFound = true;
-            } else {
-                $newLines[] = $line;
-            }
-        }
-
-        if (!$keyFound) {
-            $newLines[] = $replacement;
-        }
-        file_put_contents($envFile, implode(PHP_EOL, $newLines) . PHP_EOL);
-        return $formattedValue;
+        return EnvironmentFile::set(path: app()->environmentFilePath(), key: $envKey, value: $envValue);
     }
 
     public static function sales_commission_before_order($cart_group_id, $coupon_discount): int|string
@@ -640,38 +617,63 @@ class Helpers
             } else {
                 $commission = getWebConfig(name: 'sales_commission');
             }
-            $commissionAmount = number_format(($order_total / 100) * $commission, 2);
+            $commissionAmount = number_format(($order_total / 100) * $commission, self::commissionDecimals());
         }
         return $commissionAmount;
     }
 
-    public static function set_symbol($amount): string
+    /**
+     * How many decimals a commission figure keeps: the decimals of the currency the order is priced in, and never fewer than the two this
+     * has always kept (C-15, E09-F10).
+     *
+     * A commission is a share of an amount of money, so it is an amount of money: a tenth of a Kuwaiti dinar order of 12.345 is 1.2345, and
+     * rounding that to two decimals throws away four fils of every dinar the platform is owed. `CommissionEngine`, which prices each line
+     * when rules are configured, already keeps four decimals, and the column holds twenty -- this one function was the only place that cut
+     * the figure to two.
+     *
+     * The decimals come from the CURRENCY, not from `decimal_point_settings`: that setting is an operator's display preference, and an
+     * operator who chose to print no decimals must not thereby change what a seller is charged. The floor of two is what keeps every Saudi
+     * figure the figure it is today.
+     */
+    private static function commissionDecimals(): int
     {
-        $decimal_point_settings = getWebConfig(name: 'decimal_point_settings');
-        $position = getWebConfig(name: 'currency_symbol_position');
-        if (!is_null($position) && $position == 'left') {
-            $string = currency_symbol() . '' . number_format($amount, (!empty($decimal_point_settings) ? $decimal_point_settings : 0));
-        } else {
-            $string = number_format($amount, !empty($decimal_point_settings) ? $decimal_point_settings : 0) . currency_symbol();
+        try {
+            $currency = app(StorefrontCurrency::class);
+
+            // A request that no storefront serves answers no code. The platform's own two decimals stand there until the owner wants the shop's smallest coin.
+            $code = $currency->currencyCodeInForce()
+                ?? (MoneyRules::isOn(rule: MoneyRules::COMMISSION_IS_COUNTED_TO_THE_COIN) ? HomeCountry::currency() : null);
+
+            return $currency->decimalsKeptIn($code);
+        } catch (Throwable) {
+            return 2;
         }
-        return $string;
     }
 
-    public static function pagination_limit()
+    public static function set_symbol($amount): string
     {
-        $pagination_limit = BusinessSetting::where('type', 'pagination_limit')->first();
-        if ($pagination_limit != null) {
-            return $pagination_limit->value;
-        } else {
-            return 25;
-        }
+        $written = number_format($amount, moneyDecimals(type: 'web'));
+
+        return getWebConfig(name: 'currency_symbol_position') == 'left' ? currency_symbol() . $written : $written . currency_symbol();
+    }
+
+    /**
+     * How many rows one page of a report holds.
+     *
+     * Kept under the name twelve `->paginate()` calls already ask by, but the answer is the one owner's. It used to read
+     * `business_settings` itself and fall back to a 25 written here, which was the SAME answer the shop's setting gives by a
+     * second route -- and `Admin/Settings/DeliveryRestrictionController` had a third, `(int)(getWebConfig(...) ? ... : 20)`,
+     * which floored at TWENTY while the read three lines below it in the same method floored at nothing at all. One reader
+     * means a shop that has configured no page size is answered the same figure on every screen it has.
+     */
+    public static function pagination_limit(): int
+    {
+        return PagedList::sizeOrTheShopsDefault();
     }
 
     public static function gen_mpdf($view, $file_prefix, $file_postfix)
     {
-        $mpdf = new \Mpdf\Mpdf(['default_font' => 'FreeSerif', 'mode' => 'utf-8', 'format' => [190, 250]]);
-        $mpdf->autoScriptToLang = true;
-        $mpdf->autoLangToFont = true;
+        $mpdf = Paper::sheet();
 
         $mpdf_view = $view;
         $mpdf_view = $mpdf_view->render();
@@ -690,7 +692,7 @@ class Helpers
 
     public static function add_fund_to_wallet_bonus($amount)
     {
-        $bonuses = AddFundBonusCategories::where('is_active', 1)
+        $bonuses = AddFundBonusCategories::inTheMoneyInForce()->where('is_active', 1)
             ->whereDate('start_date_time', '<=', now())
             ->whereDate('end_date_time', '>=', now())
             ->where('min_add_money_amount', '<=', $amount)
@@ -833,10 +835,30 @@ if (!function_exists('payment_gateways')) {
             $paymentGatewaysList = $paymentGatewaysQuery->whereIn('key_name', Helpers::getDefaultPaymentGateways())->get();
         }
 
-        return $paymentGatewaysList;
+        /*
+         * MyFatoorah is additionally dropped unless it can actually take a payment right now.
+         *
+         * Being switched on is not the same as being usable: the environment kill switch may be off, or
+         * no API key may be saved for the selected mode. Offering it in that state means a customer
+         * picks it, waits, and gets an error they can do nothing about — and on the mobile app they
+         * would have to guess that another method exists. The server refuses such a payment either way;
+         * this stops it being offered in the first place.
+         *
+         * Scoped to this one gateway deliberately: the others have no equivalent readiness check and
+         * their behaviour is left exactly as it was.
+         */
+        return $paymentGatewaysList->reject(function ($gateway): bool {
+            if (($gateway->key_name ?? null) !== \App\Services\MyFatoorah\GatewayConfigRepository::KEY) {
+                return false;
+            }
+
+            try {
+                return !app(\App\Services\MyFatoorah\GatewayAvailability::class)->isReady();
+            } catch (\Throwable) {
+                // If readiness cannot be determined, keep the previous behaviour rather than letting
+                // one gateway's check empty the whole payment list.
+                return false;
+            }
+        })->values();
     }
 }
-
-
-
-

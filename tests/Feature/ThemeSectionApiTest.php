@@ -34,8 +34,8 @@ class ThemeSectionApiTest extends TestCase
         }
         // Banner::saved() records which disk each photo lives on; without the table the save throws.
         Schema::create('storages', function (Blueprint $table) {
-            $table->id(); $table->string('data_type')->nullable(); $table->unsignedBigInteger('data_id')->nullable();
-            $table->string('key')->nullable(); $table->string('value')->nullable(); $table->timestamps();
+            $table->id(); $table->string('data_type'); $table->string('data_id');
+            $table->string('key')->nullable(); $table->string('value'); $table->timestamps();
         });
         Schema::create('business_settings', function (Blueprint $table) {
             $table->id(); $table->string('type')->nullable(); $table->text('value')->nullable(); $table->timestamps();
@@ -66,8 +66,8 @@ class ThemeSectionApiTest extends TestCase
         // Category's global scope eager-loads its translations on EVERY query; without the table
         // the target lookup throws (and safely() would turn a real category into a url fallback).
         Schema::create('translations', function (Blueprint $table) {
-            $table->id(); $table->string('translationable_type')->nullable(); $table->unsignedBigInteger('translationable_id')->nullable();
-            $table->string('locale')->nullable(); $table->string('key')->nullable(); $table->text('value')->nullable(); $table->timestamps();
+            $table->id(); $table->string('translationable_type'); $table->unsignedBigInteger('translationable_id');
+            $table->string('locale'); $table->string('key')->nullable(); $table->longText('value'); $table->timestamps();
         });
         Schema::create('categories', function (Blueprint $table) {
             $table->id(); $table->string('name')->nullable(); $table->string('slug')->nullable(); $table->timestamps();
@@ -75,7 +75,7 @@ class ThemeSectionApiTest extends TestCase
         Schema::create('banners', function (Blueprint $table) {
             $table->id(); $table->string('photo')->nullable(); $table->string('mobile_photo')->nullable();
             $table->string('banner_type')->nullable(); $table->string('layout')->nullable();
-            $table->integer('priority')->nullable(); $table->string('theme')->nullable();
+            $table->integer('priority')->nullable(); $table->string('theme')->default('default');
             $table->boolean('published')->default(0); $table->string('url', 2048)->nullable();
             $table->string('resource_type')->nullable(); $table->unsignedBigInteger('resource_id')->nullable();
             $table->string('title')->nullable(); $table->string('sub_title')->nullable();

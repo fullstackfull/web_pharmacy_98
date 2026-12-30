@@ -308,7 +308,7 @@
                                                         <li class="p-0">
                                                             <a class="dropdown-item py-2 d-flex align-items-center justify-content-between gap-1"
                                                                 href="{{ route('auction.auction-update-product', ['id' => $product->id]) }}">
-                                                                {{ translate('Edit Details') }}
+                                                                {{ translate('edit_details') }}
                                                                 <i class="fi fi-sr-pen-circle text-primary"></i>
                                                             </a>
                                                         </li>
@@ -388,7 +388,7 @@
                     const auctionId = this.dataset.auctionId;
                     Swal.fire({
                         title: '{{ translate('Cancel_Auction') }}',
-                        text: '{{ translate('Are_you_sure_you_want_to_cancel_this_auction?_This_action_cannot_be_undone.') }}',
+                        text: '{{ asked(translate('Are_you_sure_you_want_to_cancel_this_auction?_This_action_cannot_be_undone.')) }}',
                         icon: 'warning',
                         showCancelButton: true,
                         confirmButtonColor: '#d33',

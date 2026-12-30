@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\UpdatePurchaseCodeRequest;
+use App\Services\Theme\AuraIdentity;
 use App\Utils\Helpers;
 use App\Traits\ActivationClass;
 use App\Traits\UpdateClass;
@@ -36,7 +37,7 @@ class UpdateController extends Controller
         Helpers::setEnvironmentValue('PURCHASE_CODE', $purchaseKey);
         Helpers::setEnvironmentValue('SOFTWARE_VERSION', SOFTWARE_VERSION);
         Helpers::setEnvironmentValue('APP_MODE', 'live');
-        Helpers::setEnvironmentValue('APP_NAME', '6valley' . time());
+        Helpers::setEnvironmentValue('APP_NAME', AuraIdentity::NAME . time());
         Helpers::setEnvironmentValue('SESSION_LIFETIME', '60');
 
         $response = $this->getRequestConfig(

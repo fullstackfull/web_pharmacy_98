@@ -2,43 +2,61 @@
 
 namespace App\Http\Controllers\Admin\Order;
 
-use App\Contracts\Repositories\AdminWalletRepositoryInterface;
 use App\Contracts\Repositories\AuthorRepositoryInterface;
-use App\Contracts\Repositories\OrderDetailsRewardsRepositoryInterface;
 use App\Contracts\Repositories\OrderEditHistoryRepositoryInterface;
 use App\Contracts\Repositories\ProductRepositoryInterface;
 use App\Contracts\Repositories\PublishingHouseRepositoryInterface;
 use App\Contracts\Repositories\VendorWalletRepositoryInterface;
 use App\Contracts\Repositories\WalletTransactionRepositoryInterface;
+use App\Enums\LedgerActor;
+use App\Enums\PagedList;
 use App\Events\AddFundToWalletEvent;
 use App\Events\OrderEditReturnPaymentEvent;
 use App\Events\RefundEvent;
 use App\Http\Requests\Admin\RefundStatusRequest;
+use App\Http\Middleware\ScopeOrdersToStaffCountries;
+use App\Models\Order;
 use App\Models\OrderEditHistory;
+use App\Services\Approvals\RefundApproval;
+use App\Services\Approvals\SecondApprover;
 use App\Services\CustomerWalletService;
+use App\Services\DigitalProductFileService;
+use App\Services\Loyalty\PointsOfADelivery;
+use App\Services\Loyalty\WhenADeliveryEarnsPoints;
+use App\Services\Money\DecimalAmount;
+use App\Services\Payments\Bnpl\BnplOrderDesk;
+use App\Services\Refund\RefundClaims;
+use App\Services\Staff\PickerChoices;
+use App\Services\Staff\StaffCustomerPickers;
+use App\Services\Storefront\LedgerOrigin;
+use App\Services\Storefront\MarketOfASettingsRow;
+use App\Services\Wallet\WalletCreditRefused;
+use App\Services\Fulfillment\FulfillmentOrderGuard;
+use App\Services\Fulfillment\OrderPaymentStatusByHand;
+use App\Services\OrderAddressUpdateService;
 use App\Services\OrderEditReturnAmountService;
 use App\Services\OrderEditService;
+use App\Services\Panel\MarketsOfTheReader;
+use App\Services\Panel\OrderOfAList;
 use App\Services\ProductService;
 use App\Services\RefundStatusService;
 use App\Services\RefundTransactionService;
 use App\Traits\OrderEditManager;
-use App\Utils\CustomerManager;
-use App\Utils\Helpers;
 use Carbon\Carbon;
-use App\Enums\WebConfigKey;
 use App\Utils\OrderManager;
 use App\Exports\OrderExport;
 use App\Traits\PdfGenerator;
-use Exception;
 use Illuminate\Http\Request;
 use App\Enums\GlobalConstant;
 use App\Traits\CustomerTrait;
+use App\Services\Orders\OrderAtAGlance;
+use App\Services\Orders\OrdersByTheirWait;
 use App\Services\OrderService;
 use App\Events\OrderStatusEvent;
 use App\Models\ReferralCustomer;
-use App\Traits\FileManagerTrait;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Session;
 use Maatwebsite\Excel\Facades\Excel;
@@ -50,9 +68,10 @@ use App\Services\OrderStatusHistoryService;
 use App\Services\DeliveryCountryCodeService;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Database\Eloquent\Collection;
-use App\Services\DeliveryManTransactionService;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\View as PdfView;
+use Illuminate\Support\Facades\Validator;
 use App\Repositories\OrderTransactionRepository;
 use App\Contracts\Repositories\OrderRepositoryInterface;
 use App\Http\Requests\UploadDigitalFileAfterSellRequest;
@@ -63,12 +82,18 @@ use App\Contracts\Repositories\OrderDetailRepositoryInterface;
 use App\Contracts\Repositories\BusinessSettingRepositoryInterface;
 use App\Contracts\Repositories\DeliveryZipCodeRepositoryInterface;
 use App\Contracts\Repositories\ShippingAddressRepositoryInterface;
-use App\Contracts\Repositories\DeliveryManWalletRepositoryInterface;
 use App\Contracts\Repositories\OrderStatusHistoryRepositoryInterface;
 use App\Contracts\Repositories\DeliveryCountryCodeRepositoryInterface;
-use App\Contracts\Repositories\DeliveryManTransactionRepositoryInterface;
-use App\Contracts\Repositories\LoyaltyPointTransactionRepositoryInterface;
 use App\Contracts\Repositories\OrderExpectedDeliveryHistoryRepositoryInterface;
+use App\Services\Storefront\StorefrontCurrency;
+use App\Services\Customer\CustomerWalletWriter;
+use App\Services\Refund\CancellationRefund;
+use App\Services\Refund\CancellationRefundOutcome;
+use App\Services\Refund\ThePaymentsCannotGiveThisBack;
+use App\Services\Refund\WhatAnEditGivesBack;
+use App\Services\Settlement\MoneyHeldUntilDelivery;
+use App\Services\Payments\DeliveryMoneyFacts;
+use App\Services\Payments\WhenADeliveryNeedsItsMoneyFirst;
 
 class OrderController extends BaseController
 {
@@ -81,12 +106,9 @@ class OrderController extends BaseController
     use CustomerTrait;
     use PdfGenerator;
     use OrderEditManager;
-    use FileManagerTrait {
-        delete as deleteFile;
-        update as updateFile;
-    }
 
     public function __construct(
+        private readonly PickerChoices $pickerChoices,
         private readonly AuthorRepositoryInterface                       $authorRepo,
         private readonly OrderRepositoryInterface                        $orderRepo,
         private readonly CustomerRepositoryInterface                     $customerRepo,
@@ -98,22 +120,25 @@ class OrderController extends BaseController
         private readonly ShippingAddressRepositoryInterface              $shippingAddressRepo,
         private readonly OrderExpectedDeliveryHistoryRepositoryInterface $orderExpectedDeliveryHistoryRepo,
         private readonly OrderDetailRepositoryInterface                  $orderDetailRepo,
-        private readonly DeliveryManWalletRepositoryInterface            $deliveryManWalletRepo,
         private readonly ProductRepositoryInterface                      $productRepo,
         private readonly ProductService                                  $productService,
         private readonly OrderEditService                                $orderEditService,
         private readonly PublishingHouseRepositoryInterface              $publishingHouseRepo,
-        private readonly DeliveryManTransactionRepositoryInterface       $deliveryManTransactionRepo,
         private readonly OrderStatusHistoryRepositoryInterface           $orderStatusHistoryRepo,
         private readonly OrderTransactionRepository                      $orderTransactionRepo,
-        private readonly LoyaltyPointTransactionRepositoryInterface      $loyaltyPointTransactionRepo,
-        private readonly OrderDetailsRewardsRepositoryInterface          $orderDetailsRewardsRepo,
-        private readonly AdminWalletRepositoryInterface                  $adminWalletRepo,
         private readonly VendorWalletRepositoryInterface                 $vendorWalletRepo,
         private readonly WalletTransactionRepositoryInterface            $walletTransactionRepo,
         private readonly OrderEditHistoryRepositoryInterface             $orderEditHistoryRepo,
+        private readonly DigitalProductFileService                       $digitalFiles,
+        private readonly StaffCustomerPickers                            $customerPickers,
+        private readonly CancellationRefund                              $cancellationRefund,
+        private readonly WhatAnEditGivesBack                             $editReturn,
+        private readonly MoneyHeldUntilDelivery                          $moneyHeld,
+        private readonly MarketsOfTheReader                              $marketsOfTheReader,
+        private readonly OrdersByTheirWait                               $ordersByTheirWait,
     )
     {
+        $this->middleware(ScopeOrdersToStaffCountries::class);
     }
 
     /**
@@ -145,8 +170,9 @@ class OrderController extends BaseController
         }
 
         $dateType = $request['date_type'];
-        $paymentPaidStatus = $request['payment_status'] ?? [];
-        $orderStatus = $request['order_current_status'] ?? [];
+        $paymentPaidStatus = Arr::wrap($request['payment_status']);
+        $orderStatus = Arr::wrap($request['order_current_status']);
+        [$markets, $market, $sorting] = $this->marketAndOrderAsked(request: $request);
 
         $filters = [
             'order_status' => $status === 'all' ? $orderStatus : $status,
@@ -158,6 +184,7 @@ class OrderController extends BaseController
             'customer_id' => $request['customer_id'],
             'seller_id' => $vendorId,
             'seller_is' => $vendorIs,
+            'storefront_country' => $market,
         ];
         $orderAmountSettlement = $request->input('order_amount_settlement', []);
 
@@ -171,7 +198,7 @@ class OrderController extends BaseController
             $filterWhereIn['order_status'] = $orderStatus;
         }
 
-        $orderTypes = $request['order_types'] ?? [];
+        $orderTypes = Arr::wrap($request['order_types']);
         if (!empty($orderTypes)) {
             $filterWhereIn['order_type'] = $orderTypes;
         }
@@ -179,9 +206,11 @@ class OrderController extends BaseController
         $statusCounts = $this->orderRepo->getStatusCounts(
             filters: $filters,
             whereIn: $filterWhereIn,
+            searchValue: $searchValue,
         );
 
         $allOrdersInfo = [
+            'all_orders' => array_sum($statusCounts),
             'pending_order' => $statusCounts['pending'] ?? 0,
             'confirmed_order' => $statusCounts['confirmed'] ?? 0,
             'processing_order' => $statusCounts['processing'] ?? 0,
@@ -193,12 +222,12 @@ class OrderController extends BaseController
         ];
 
         $orders = $this->orderRepo->getListWhereIn(
-            orderBy: ['id' => 'desc'],
+            orderBy: $sorting->orderBy(),
             searchValue: $searchValue,
             filters: $filters,
             whereIn: $filterWhereIn,
             relations: ['details', 'customer', 'seller.shop', 'orderEditHistory'],
-            dataLimit: getWebConfig(name: WebConfigKey::PAGINATION_LIMIT)
+            dataLimit: PagedList::sizeOrTheShopsDefault()
         );
 
         $sellers = $this->vendorRepo->getByStatusExcept(
@@ -213,16 +242,22 @@ class OrderController extends BaseController
         if (isset($customerId) && $customerId !== 'all' && !is_null($customerId)) {
             $customer = $this->customerRepo->getFirstWhere(params: ['id' => $customerId]);
         }
-        $customers = $this->customerRepo->getCustomerNameList(request: $request, dataLimit: 'all')->toArray();
-        array_unshift($customers, ['id' => 'all', 'text' => translate('All_Customer')]);
+        $customers = $this->pickerChoices->customers(request: $request, list: Order::class, chosen: $customerId, everybody: ['id' => 'all', 'text' => translate('All_Customer')]);
         $vendorId = $request['seller_id'];
 
         if (request()->ajax() && !request()->hasHeader('X-PJAX')) {
             return response()->json(['orders' => $orders]);
         }
 
+        $orders->loadMissing(['details.productAllStatus', 'details.productAllStatus.translations' => fn ($translations) => $translations->where(['locale' => getDefaultLanguage(), 'key' => 'name'])]);
+        $waiting = $this->ordersByTheirWait->of(stage: $status, filters: $filters, whereIn: $filterWhereIn, searchValue: $searchValue);
+        $deliveryMan = $request['delivery_man_id'] ? $this->deliveryManRepo->getFirstWhere(params: ['id' => $request['delivery_man_id']]) : null;
+
         return view('admin-views.order.list', compact(
             'orders',
+            'markets',
+            'market',
+            'sorting',
             'searchValue',
             'from',
             'to',
@@ -238,10 +273,12 @@ class OrderController extends BaseController
             'orderStatus',
             'customers',
             'orderTypes',
+            'deliveryMan',
+            'waiting',
         ));
     }
 
-    public function orderReturnAmountToCustomer(Request $request, CustomerWalletService $customerWalletService, OrderEditReturnAmountService $orderEditReturnAmountService): RedirectResponse
+    public function orderReturnAmountToCustomer(Request $request, CustomerWalletService $customerWalletService, OrderEditReturnAmountService $orderEditReturnAmountService, RefundClaims $claims): RedirectResponse
     {
         $validated = $request->validate([
             'order_id' => 'required|exists:orders,id',
@@ -251,26 +288,76 @@ class OrderController extends BaseController
         ]);
         try {
             $order = $this->orderRepo->getFirstWhere(params: ['id' => $validated['order_id']], relations: ['latestEditHistory']);
-            if ($validated['amount'] !== $order['edit_return_amount']) {
-                ToastMagic::error(translate('Return amount must be equal to return amount'));
+            /*
+             * The amount as the DRIVER returned it, not as the model casts it. `edit_due_amount` and
+             * `edit_return_amount` are cast to float so they reach an API response as numbers like their eleven money
+             * siblings -- but a float is not a decimal, and every sum below has to be the stored one to the last
+             * digit. `getRawOriginal()` is the text the column holds, unaffected by the cast, so the money path here
+             * is byte for byte what it was before the cast existed.
+             */
+            $returnAmount = $order->getRawOriginal('edit_return_amount');
+
+            /*
+             * The amount in front of the operator must be the amount the order owes -- compared as MONEY, not as
+             * text. `!==` was true of two spellings of one amount: the column answers `"50.50"` as a DECIMAL(16,2),
+             * `"50.50000000000000000000"` once `2026_05_07_000001` has widened it, and `50.5` on SQLite or through a
+             * cast attribute, while the form posts whatever the page rendered. It held only while nothing on either
+             * side was cast, and a legitimate return was refused the moment the two spellings differed.
+             *
+             * This is a read, not the concurrency guard: `claimReturnAmount()` below is what makes a second
+             * submission of this screen pay nothing, and it compares in SQL. And no amount here is ever paid -- every
+             * sum that moves below is `$returnAmount`, the stored text.
+             */
+            if (!DecimalAmount::same($validated['amount'], $returnAmount)) {
+                ToastMagic::error(translate('Return_amount_must_be_equal_to_return_amount'));
+                return redirect()->back();
+            }
+            if ($validated['order_return_payment_method'] === 'wallet' && app(BnplOrderDesk::class)->open($order) !== null) {
+                ToastMagic::error(translate('this_order_was_paid_later_so_the_difference_goes_back_with_the_refund_form_of_its_page_and_is_then_recorded_as_returned_manually'));
+                return redirect()->back();
+            }
+            if ($waits = app(RefundApproval::class)->whyTheAmountOfAnEditedOrderWaits(request: $request, order: $order, stored: $returnAmount)) {
+                ToastMagic::warning($waits);
                 return redirect()->back();
             }
             DB::beginTransaction();
+
+            // RF-03: the amount is claimed by zeroing it, which is what paying it does anyway, BEFORE the money moves. The comparison
+            // above is a read: two submissions of the same screen both passed it and both credited the customer, and the zeroing at the
+            // end of the handler came too late to stop the second. The claim is in this transaction, so a credit that fails gives the
+            // amount back and the operator can try again.
+            if (!$claims->claimReturnAmount(orderId: $validated['order_id'], amount: $returnAmount)) {
+                DB::rollBack();
+                ToastMagic::error(translate('Return_amount_must_be_equal_to_return_amount'));
+                return redirect()->back();
+            }
+
+            // D1-10: the money was paid at the checkout, so its return is a refund: it comes out of what the order's payments still hold.
+            $payout = $this->editReturn->take(order: $order, stored: $returnAmount, by: $validated['order_return_payment_method']);
+
             if ($validated['order_return_payment_method'] == "wallet" && $order['is_guest'] != 1) {
                 if (getWebConfig(name: 'wallet_status') != 1) {
+                    // The amount was claimed above, inside this transaction. Leaving it open kept the order's row locked, and everything the
+                    // request wrote after it uncommitted, until the connection closed.
+                    DB::rollBack();
                     ToastMagic::error(translate('Amount_returned_currently_not_possible_to_wallet'));
                     return redirect()->back();
                 }
-                CustomerManager::create_wallet_transaction($order['customer_id'], $order['edit_return_amount'], 'return_order_amount_by_admin', 'add_wallet_amount', ['payment_method' => 'wallet']);
+                $posting = $this->editReturn->posting(payout: $payout, order: $order, stored: $returnAmount);
+                $walletCredit = $posting === null ? null : CustomerWalletWriter::write(
+                    customerId: $order['customer_id'],
+                    posting: $posting,
+                    origin: LedgerOrigin::order(id: $order['id'], by: LedgerActor::Admin),
+                );
+                if ($walletCredit === false) {
+                    throw new WalletCreditRefused(customerId: $order['customer_id'], amount: (float) $returnAmount);
+                }
             }
 
-            $adminWallet = $this->adminWalletRepo->getFirstWhere(params: ['admin_id' => 1]);
-            $this->adminWalletRepo->updateWhere(
-                params: ['admin_id' => $order['seller_id']],
-                data: ['pending_amount' => $adminWallet['pending_amount'] - $order['edit_return_amount']]
-            );
+            // For a shop's order as for the platform's own: the money of both is held in one place, and the delivery takes out only what is left of it.
+            $this->moneyHeld->take(order: $order, amount: $returnAmount);
 
-            $data = $orderEditReturnAmountService->getReturnAmountData($validated, $order['edit_return_amount']);
+            $data = $orderEditReturnAmountService->getReturnAmountData($validated, $returnAmount);
             $data += [
                 'edit_by' => 'admin',
                 'edited_user_id' => auth('admin')->id(),
@@ -278,9 +365,10 @@ class OrderController extends BaseController
             ];
 
             $this->orderEditHistoryRepo->updateWhere(params: ['id' => $order?->latestEditHistory['id']], data: $data);
+            // `edit_return_amount` is not written again here: the claim above has already zeroed it, and writing it a second time would
+            // clear an amount an operator had added in the meantime.
             $this->orderRepo->updateWhere(params: ['id' => $validated['order_id']], data: [
-                'order_amount' => ($order['order_amount'] - $order['edit_return_amount']),
-                'edit_return_amount' => 0
+                'order_amount' => ($order['order_amount'] - $returnAmount),
             ]);
             DB::commit();
 
@@ -304,9 +392,14 @@ class OrderController extends BaseController
             ToastMagic::success(translate('Amount_returned_successfully'));
             return redirect()->back();
 
+        } catch (ThePaymentsCannotGiveThisBack $refusal) {
+            DB::rollBack();
+            ToastMagic::error($refusal->getMessage());
+            return redirect()->back();
         } catch (\Throwable $exception) {
             DB::rollBack();
-            ToastMagic::error(translate('Failed_to_return_amount_') . $exception->getMessage());
+            report($exception);
+            ToastMagic::error(translate('Failed_to_return_amount_'));
             return redirect()->back();
         }
 
@@ -372,9 +465,22 @@ class OrderController extends BaseController
             });
             ToastMagic::success(translate('Mark_as_paid_successfully'));
         } catch (\Throwable $e) {
-            ToastMagic::error($e->getMessage());
+            report($e);
+            ToastMagic::error(translate('something_went_wrong'));
         }
         return redirect()->back();
+    }
+
+    /** @return array{0: list<string>, 1: string|null, 2: OrderOfAList} the markets whose orders are read here, the one the list is asked for, and the order it stands in */
+    private function marketAndOrderAsked(Request $request): array
+    {
+        $markets = $this->marketsOfTheReader->of(admin: auth('admin')->user());
+        $market = in_array($request['storefront'], $markets, true) ? $request['storefront'] : null;
+
+        return [$markets, $market, OrderOfAList::asked(request: $request, columns: [
+            'number' => ['id', OrderOfAList::DAYS],
+            'amount' => $this->marketsOfTheReader->shareOneMoney(markets: $markets, chosen: $market) ? ['order_amount', OrderOfAList::FIGURES] : null,
+        ], byItself: '-number')];
     }
 
     public function exportList(Request $request, $status): BinaryFileResponse|RedirectResponse
@@ -390,6 +496,8 @@ class OrderController extends BaseController
             $vendorIs = 'seller';
         }
 
+        [, $market, $sorting] = $this->marketAndOrderAsked(request: $request);
+
         $filters = [
             'order_status' => $status,
             'filter' => $request['filter'] ?? 'all',
@@ -400,18 +508,19 @@ class OrderController extends BaseController
             'customer_id' => $request['customer_id'],
             'seller_id' => $vendorId,
             'seller_is' => $vendorIs,
+            'storefront_country' => $market,
         ];
 
         $dateType = $request['date_type'];
-        $paymentPaidStatus = $request['payment_status'] ?? [];
-        $orderStatus = $request['order_current_status'] ?? [];
+        $paymentPaidStatus = Arr::wrap($request['payment_status']);
+        $orderStatus = Arr::wrap($request['order_current_status']);
 
         $filterWhereIn['payment_status'] = $paymentPaidStatus;
         if ($status == 'all') {
             $filterWhereIn['order_status'] = $orderStatus;
         }
 
-        $orderTypes = $request['order_types'] ?? [];
+        $orderTypes = Arr::wrap($request['order_types']);
         if (!empty($orderTypes)) {
             $filterWhereIn['order_type'] = $orderTypes;
             $filters['order_type'] = $orderTypes;
@@ -421,7 +530,7 @@ class OrderController extends BaseController
         if (!empty($orderAmountSettlement)) {
             $filters['has_order_edit_settlement'] = $orderAmountSettlement;
         }
-        $orders = $this->orderRepo->getListWhereIn(orderBy: ['id' => 'desc'], searchValue: requestString('searchValue') ?: null, filters: $filters, whereIn: $filterWhereIn, relations: ['customer', 'seller.shop'], dataLimit: 'all');
+        $orders = $this->orderRepo->getListWhereIn(orderBy: $sorting->orderBy(), searchValue: requestString('searchValue') ?: null, filters: $filters, whereIn: $filterWhereIn, relations: ['customer', 'seller.shop', 'details', 'orderDetails'], dataLimit: 'all');
 
         /** order status count  */
         $status_array = [
@@ -493,9 +602,6 @@ class OrderController extends BaseController
     {
         $countryRestrictStatus = getWebConfig(name: 'delivery_country_restriction');
         $zipRestrictStatus = getWebConfig(name: 'delivery_zip_code_area_restriction');
-        $deliveryCountry = $this->deliveryCountryCodeRepo->getList(dataLimit: 'all');
-        $countries = $countryRestrictStatus ? $service->getDeliveryCountryArray(deliveryCountryCodes: $deliveryCountry) : GlobalConstant::COUNTRIES;
-        $zipCodes = $zipRestrictStatus ? $this->deliveryZipCodeRepo->getList(dataLimit: 'all') : 0;
         $companyName = getWebConfig(name: 'company_name');
         $companyWebLogo = getWebConfig(name: 'company_web_logo');
 
@@ -523,6 +629,14 @@ class OrderController extends BaseController
             return redirect()->route('admin.orders.list', ['status' => 'all']);
         }
 
+        // The places the order's own market delivers to, whichever markets whoever is reading may see.
+        $markets = app(MarketOfASettingsRow::class);
+        $deliveryCountry = $markets->servedIn(rows: $this->deliveryCountryCodeRepo->getList(dataLimit: 'all'), table: 'delivery_country_codes', market: $order['storefront_country']);
+        $countries = $countryRestrictStatus ? $service->getDeliveryCountryArray(deliveryCountryCodes: $deliveryCountry) : GlobalConstant::COUNTRIES;
+        $zipCodes = $zipRestrictStatus
+            ? $markets->servedIn(rows: $this->deliveryZipCodeRepo->getList(dataLimit: 'all'), table: 'delivery_zip_codes', market: $order['storefront_country'])
+            : 0;
+
         if ($order['init_order_amount'] <= 0) {
             $this->orderRepo->updateWhere(
                 params: ['id' => $id],
@@ -548,14 +662,18 @@ class OrderController extends BaseController
             dataLimit: 'all'
         );
 
+        // The SHOP's own deliveries. `seller_id` alone is not a shop: every in-house order carries `seller_id` 1 (CartManager writes
+        // `added_by == 'admin' ? 1 : $product->user_id`), which is also the id of the first registered vendor, so the two shops counted
+        // each other's deliveries. `seller_is` is what tells a vendor's order from the store's.
         $totalDelivered = $this->orderRepo->getListWhereCount(filters: [
+            'seller_is' => $order['seller_is'],
             'seller_id' => $order['seller_id'],
             'order_status' => 'delivered',
             'order_type' => 'default_type',
         ]);
         $sellerId = ($order['seller_is'] === 'seller' && $order['shipping_responsibility'] === 'sellerwise_shipping') ? $order['seller_id'] : 0;
 
-        $deliveryMen = $this->deliveryManRepo->getListWhere(filters: ['is_active' => 1, 'seller_id' => $sellerId], dataLimit: 'all');
+        $deliveryMen = $this->deliveryManRepo->getListWhere(filters: ['is_active' => 1, 'seller_id' => $sellerId], dataLimit: 'all')->loadMissing('storage');
         $isOrderOnlyDigital = $orderService->getCheckIsOrderOnlyDigital(order: $order);
         $previousOrder = $this->orderRepo->getPreviousFirstOrderWhere(id: $id);
         $nextOrder = $this->orderRepo->getNextFirstOrderWhere(id: $id);
@@ -583,9 +701,12 @@ class OrderController extends BaseController
             filters: ['order_id' => $order['id']],
             dataLimit: 'all'
         );
+        // The buyer's OWN orders (A2-10): counted by `customer_id` alone, a guest's order filed under the same id -- a guest checkout takes
+        // its id from `guest_users`' own counter, whose floor is 1 as the customers' is -- was counted beside this buyer's name.
+        $buyer = ['customer_id' => $order['customer_id'], 'is_guest' => $order['is_guest'] ?? 0];
         $orderCount = $order['order_type'] === 'default_type'
-            ? $this->orderRepo->getListWhereCount(filters: ['customer_id' => $order['customer_id']])
-            : $this->orderRepo->getListWhereCount(filters: ['customer_id' => $order['customer_id'], 'order_type' => 'POS']);
+            ? $this->orderRepo->getListWhereCount(filters: $buyer)
+            : $this->orderRepo->getListWhereCount(filters: $buyer + ['order_type' => 'POS']);
 
         $view = $order['order_type'] === 'default_type' ? 'admin-views.order.order-details' : 'admin-views.pos.order.order-details';
 
@@ -599,6 +720,22 @@ class OrderController extends BaseController
         ));
     }
 
+    /** The order as it is read beside its list. The page of the order writes when it is opened (what the order first came to, the edit it forgets); this one does not. */
+    public function getQuickView(Request $request, string|int $id, OrderAtAGlance $glance): JsonResponse
+    {
+        $order = $this->orderRepo->getFirstWhere(params: ['id' => $id], relations: OrderAtAGlance::RELATIONS);
+        abort_if(boolean: is_null($order), code: 404);
+
+        return response()->json([
+            'title' => translate('Order') . ' ' . $order['id'],
+            'name' => (string) $order['id'],
+            'href' => route('admin.orders.details', ['id' => $order['id']]),
+            'status' => $order['order_status'],
+            'state' => view('admin-views.order.partials._state', ['status' => $order['order_status']])->render(),
+            'view' => view('admin-views.order.partials._glance', $glance->of(order: $order) + ['moves' => $request->boolean('moves')])->render(),
+        ]);
+    }
+
     public function generateInvoice(string|int $id)
     {
         $companyPhone = getWebConfig(name: 'company_phone');
@@ -606,26 +743,38 @@ class OrderController extends BaseController
         $companyName = getWebConfig(name: 'company_name');
         $companyWebLogo = getWebConfig(name: 'company_web_logo');
         $order = $this->orderRepo->getFirstWhere(params: ['id' => $id], relations: ['seller', 'shipping', 'details']);
+        abort_if(boolean: is_null($order), code: 404);
         $vendor = $this->vendorRepo->getFirstWhere(params: ['id' => $order['details']->first()->seller_id]);
         $invoiceSettings = getWebConfig(name: 'invoice_settings');
         if (is_null(getWebConfig(name: 'company_web_logo_png'))) {
             $logo = $this->businessSettingRepo->getFirstWhere(params: ['type' => 'company_web_logo'])?->value ?? '';
             $this->businessSettingRepo->updateOrInsert(type: 'company_web_logo_png', value: is_array($logo) ? json_encode($logo) : $logo);
         }
-        $mpdfView = PdfView::make('admin-views.order.invoice',
-            compact('order', 'vendor', 'companyPhone', 'companyEmail', 'companyName', 'companyWebLogo', 'invoiceSettings')
-        );
-        $this->generatePdf(view: $mpdfView, filePrefix: 'order_invoice_', filePostfix: $order['id'], pdfType: 'invoice');
+        app(StorefrontCurrency::class)->withinOrderCurrency(order: $order, callback: function () use ($order, $vendor, $companyPhone, $companyEmail, $companyName, $companyWebLogo, $invoiceSettings): void {
+            $mpdfView = PdfView::make('admin-views.order.invoice',
+                compact('order', 'vendor', 'companyPhone', 'companyEmail', 'companyName', 'companyWebLogo', 'invoiceSettings')
+            );
+            $this->generatePdf(view: $mpdfView, filePrefix: 'order_invoice_', filePostfix: $order['id'], pdfType: 'invoice');
+        });
     }
 
     public function updateStatus(
         Request                       $request,
-        DeliveryManTransactionService $deliveryManTransactionService,
         DeliveryManWalletService      $deliveryManWalletService,
         OrderStatusHistoryService     $orderStatusHistoryService,
     ): JsonResponse
     {
+        // The posted status is one of the eight the column may hold. This screen asked nothing, so `order_status=banana` was stored, the
+        // lines were written `banana` too, their units were deducted a second time as if the parcel had gone back out, and the operator
+        // was answered `status_change_successfully`. The bulk action below has always asked, against a narrower list of its own.
+        if (!in_array($request['order_status'], Order::ORDER_STATUSES, true)) {
+            return response()->json(['status' => 0, 'message' => translate('unsupported_order_status')], 422);
+        }
+
         $order = $this->orderRepo->getFirstWhere(params: ['id' => $request['id']], relations: ['customer', 'seller.shop', 'deliveryMan', 'latestEditHistory']);
+        if (!$order) {
+            return response()->json(['status' => 0, 'message' => translate('Order_not_found')], 404);
+        }
 
         if (!$order['is_guest'] && !isset($order['customer'])) {
             return response()->json([
@@ -661,6 +810,17 @@ class OrderController extends BaseController
             ]);
         }
 
+        // The same question the other four channels ask about the order's own money (D1-11). The gate above refuses a delivery while the
+        // money an ORDER EDIT owes is unpaid; this one is that rule one step earlier, for the order itself, and the reader answers it for
+        // every channel. Under the default reading this channel answers what it always answered -- nothing.
+        if ($moneyFirst = WhenADeliveryNeedsItsMoneyFirst::refusalKey(channel: WhenADeliveryNeedsItsMoneyFirst::ADMIN_PANEL, facts: new DeliveryMoneyFacts(
+            statusIsDelivered: $request['order_status'] == 'delivered',
+            paymentMethod: (string) $order['payment_method'],
+            paymentIsPaid: $order['payment_status'] == 'paid',
+        ))) {
+            return response()->json(['status' => 0, 'message' => translate($moneyFirst)]);
+        }
+
         if ($request['order_status'] == 'delivered') {
             foreach ($order['details'] as $orderDetail) {
                 $productDetails = json_decode($orderDetail?->product_details ?? '', true);
@@ -676,29 +836,53 @@ class OrderController extends BaseController
                 }
             }
         }
-        $this->orderRepo->updateStockOnOrderStatusChange($request['id'], $request['order_status']);
-        $this->orderRepo->update(id: $request['id'], data: ['order_status' => $request['order_status']]);
-        // A wallet-paid POS sale was debited at the counter; cancelling the order is
-        // the only path that returns that money. Reference-keyed so a repeated cancel
-        // can never credit twice.
-        if ($request['order_status'] == 'canceled'
-            && $order['order_type'] == 'POS'
-            && $order['payment_method'] == 'wallet'
-            && $order['customer_id'] != 0
-            && !$this->walletTransactionRepo->getFirstWhere(params: ['reference' => 'pos_order_cancel_' . $order['id'], 'transaction_type' => 'order_refund'])
-        ) {
-            $this->createWalletTransaction(
-                user_id: $order['customer_id'],
-                amount: usdToDefaultCurrency(amount: $order['order_amount']),
-                transaction_type: 'order_refund',
-                reference: 'pos_order_cancel_' . $order['id']
-            );
+        // Delivered means every provider shipment of this order is delivered. An order with no provider
+        // fulfillment (every existing order) is never blocked here.
+        $blockedReason = app(FulfillmentOrderGuard::class)->statusChangeBlockedReason(orderId: (int) $order['id'], newStatus: (string) $request['order_status']);
+        if ($blockedReason) {
+            return response()->json([
+                'status' => 0,
+                'message' => $blockedReason,
+            ]);
         }
+        if ($waits = app(RefundApproval::class)->whyACancellationWaits(request: $request, order: $order)) {
+            return response()->json(['status' => 0, 'message' => $waits]);
+        }
+        $this->orderRepo->updateStockOnOrderStatusChange($request['id'], $request['order_status']);
+
+        // RF-04: the move to the status IS the claim on whatever that move pays for, and what a cancellation gives back to the customer's
+        // wallet is paid in the transaction that made the move. Whether this one pays, how much, once per order and with its line in the
+        // audit trail is one service for every writer of a status, because both panels carried a copy of it and the owner's answer to
+        // E04-F10 has to land in all of them at once.
+        $move = $this->cancellationRefund->claimAndPay(
+            order: $order,
+            status: $request['order_status'],
+            channel: WhenADeliveryNeedsItsMoneyFirst::ADMIN_PANEL,
+            by: LedgerActor::Admin,
+        );
+        // Cancelled and paid back in the moment between the question above and this move, so the answer to it is another one now. What the
+        // move had already taken off the shelf goes back, since the order stays closed.
+        if (!$move->claimed && $blockedReason = app(FulfillmentOrderGuard::class)->statusChangeBlockedReason(
+            orderId: (int) $order['id'],
+            newStatus: (string) $request['order_status'],
+        )) {
+            $this->orderRepo->updateStockOnOrderStatusChange($request['id'], $order->fresh()['order_status']);
+
+            return response()->json(['status' => 0, 'message' => $blockedReason]);
+        }
+        // The claim was already made here and its answer thrown away, so the loser of it carried on and paid the delivery again: the
+        // courier credited twice, two `deliveryman_charge` rows against one delivery, the shop settled twice (E-12, RF-04).
+        if ($request['order_status'] == 'delivered' && !$move->claimed) {
+            return response()->json(['status' => 0, 'message' => translate('order_is_already_delivered')]);
+        }
+
         if ($request['order_status'] == 'delivered') {
             $this->orderRepo->update(id: $request['id'], data: ['payment_status' => 'paid', 'is_pause' => 0]);
             $this->orderDetailRepo->updateWhere(params: ['order_id' => $order['id']], data: ['delivery_status' => $request['order_status'], 'payment_status' => 'paid']);
-            $this->orderDetailRepo->updateWhere(params: ['order_id' => $order['id'], 'refund_started_at' => null], data: ['refund_started_at' => now()]);
+            // An edit has written a day of its own, and the days of a return are counted from the delivery.
+            $this->orderDetailRepo->updateWhere(params: ['order_id' => $order['id']] + ($order['edited_status'] ? [] : ['refund_started_at' => null]), data: ['refund_started_at' => now()]);
         }
+        app(BnplOrderDesk::class)->afterTheMove(orderId: $order['id'], status: $request['order_status']);
         event(new OrderStatusEvent(key: $request['order_status'], type: 'customer', order: $order));
         if ($request['order_status'] == 'canceled') {
             event(new OrderStatusEvent(key: 'canceled', type: 'delivery_man', order: $order));
@@ -711,35 +895,24 @@ class OrderController extends BaseController
             }
         }
 
-        $loyaltyPointStatus = getWebConfig(name: 'loyalty_point_status');
-        $loyaltyPointEachOrder = getWebConfig(name: 'loyalty_point_for_each_order');
-        $loyaltyPointEachOrder = !is_null($loyaltyPointEachOrder) ? $loyaltyPointEachOrder : $loyaltyPointStatus;
-        $orderDetailsRewards = $this->orderDetailsRewardsRepo->getFirstWhere(params: ['order_id' => $order['id'], 'reward_type' => 'loyalty_point']);
-
-        if ($orderDetailsRewards && $orderDetailsRewards['reward_delivered'] != 1 && $orderDetailsRewards['reward_amount'] > 0 && $loyaltyPointStatus == 1 && $loyaltyPointEachOrder == 1 && !$order['is_guest'] && $request['order_status'] == 'delivered') {
-            $this->loyaltyPointTransactionRepo->addLoyaltyPointTransaction(userId: $order['customer_id'], reference: $order['id'], amount: usdToDefaultCurrency(amount: $order['order_amount'] - $order['shipping_cost']), transactionType: 'order_place');
-            $this->orderDetailsRewardsRepo->update(id: $orderDetailsRewards['id'], data: ['reward_delivered' => 1]);
-        }
+        app(PointsOfADelivery::class)->credit(
+            channel: WhenADeliveryEarnsPoints::ADMIN_PANEL,
+            order: $order,
+            isDelivered: $request['order_status'] == 'delivered',
+            surface: 'admin_panel.order_status',
+        );
 
         OrderManager::generateReferBonusForFirstOrder(orderId: $order['id']);
 
         if ($order['delivery_man_id'] && $request->order_status == 'delivered') {
-            $deliverymanWallet = $this->deliveryManWalletRepo->getFirstWhere(params: ['delivery_man_id' => $order['delivery_man_id']]);
-            $cashInHand = $order['payment_method'] == 'cash_on_delivery' ? $order['order_amount'] : 0;
-            if (empty($deliverymanWallet)) {
-                $deliverymanWalletData = $deliveryManWalletService->getDeliveryManData(id: $order['delivery_man_id'], deliverymanCharge: $order['deliveryman_charge'], cashInHand: $cashInHand);
-                $this->deliveryManWalletRepo->add(data: $deliverymanWalletData);
-            } else {
-                $deliverymanWalletData = [
-                    'current_balance' => $deliverymanWallet['current_balance'] + $order['deliveryman_charge'] ?? 0,
-                    'cash_in_hand' => $deliverymanWallet['cash_in_hand'] + $cashInHand ?? 0,
-                ];
-                $this->deliveryManWalletRepo->updateWhere(params: ['delivery_man_id' => $order['delivery_man_id']], data: $deliverymanWalletData);
-            }
-            if ($order['deliveryman_charge'] && $request['order_status'] == 'delivered') {
-                $deliveryManTransactionData = $deliveryManTransactionService->getDeliveryManTransactionData(amount: $order['deliveryman_charge'], addedBy: 'admin', id: $order['delivery_man_id'], transactionType: 'deliveryman_charge');
-                $this->deliveryManTransactionRepo->add($deliveryManTransactionData);
-            }
+            $deliveryManWalletService->creditTheDelivery(
+                deliveryManId: $order['delivery_man_id'],
+                chargeInBaseMoney: $order['deliveryman_charge'] ?? 0,
+                cashInHandInBaseMoney: $order['payment_method'] == 'cash_on_delivery' ? $order['order_amount'] : 0,
+                creditedBy: 'admin',
+                creditorId: 0,
+                order: $order,
+            );
         }
 
         $orderStatusHistoryData = $orderStatusHistoryService->getOrderHistoryData(orderId: $request['id'], userId: 0, userType: 'admin', status: $request['order_status']);
@@ -748,10 +921,7 @@ class OrderController extends BaseController
 
         $transaction = $this->orderTransactionRepo->getFirstWhere(params: ['order_id' => $order['id']]);
         if (isset($transaction) && $transaction['status'] == 'disburse') {
-            return response()->json([
-                'status' => 1,
-                'message' => translate('status_change_successfully'),
-            ]);
+            return response()->json($move->answer(message: translate('status_change_successfully')));
         }
         if ($request['order_status'] == 'delivered' && $order['seller_id'] != null) {
             $this->orderRepo->manageWalletOnOrderStatusChange(order: $order, receivedBy: 'admin');
@@ -763,10 +933,7 @@ class OrderController extends BaseController
                 ReferralCustomer::where('user_id', $order?->customer?->id)->update(['delivered_notify' => 1]);
             }
         }
-        return response()->json([
-            'status' => 1,
-            'message' => translate('status_change_successfully'),
-        ]);
+        return response()->json($move->answer(message: translate('status_change_successfully')));
     }
 
     /**
@@ -782,10 +949,16 @@ class OrderController extends BaseController
      * Partial success is the normal outcome: an order that fails its guards is
      * skipped and reported by number, so the operator learns which ones need
      * attention instead of the whole batch failing.
+     *
+     * Every collaborator updateStatus() takes is taken here and handed on, which
+     * is why they are listed again on a method that uses none of them itself: the
+     * container fills a controller method's parameters, and nothing fills the
+     * arguments of a call. One of them once went missing from this call and the
+     * route answered 500 to every batch until a test drove it, so the list is
+     * not decoration.
      */
     public function bulkUpdateStatus(
         Request                       $request,
-        DeliveryManTransactionService $deliveryManTransactionService,
         DeliveryManWalletService      $deliveryManWalletService,
         OrderStatusHistoryService     $orderStatusHistoryService,
     ): JsonResponse
@@ -803,20 +976,20 @@ class OrderController extends BaseController
         if (count($ids) > self::BULK_LIMIT) {
             return response()->json([
                 'status' => 0,
-                'message' => translate('select_no_more_than') . ' ' . self::BULK_LIMIT . ' ' . translate('orders'),
+                'message' => translate('select_no_more_than') . ' ' . countOf(of: 'order', count: self::BULK_LIMIT),
             ], 422);
         }
 
         $updated = 0;
         $skipped = [];
+        $owed = [];
 
         foreach ($ids as $id) {
-            $single = new Request(['id' => $id, 'order_status' => $status]);
+            $single = new Request(['id' => $id, 'order_status' => $status, SecondApprover::REASON_FIELD => $request->input(SecondApprover::REASON_FIELD)]);
             $single->setUserResolver($request->getUserResolver());
 
             $result = $this->updateStatus(
                 $single,
-                $deliveryManTransactionService,
                 $deliveryManWalletService,
                 $orderStatusHistoryService,
             );
@@ -827,50 +1000,34 @@ class OrderController extends BaseController
             } else {
                 $skipped[] = ['id' => $id, 'reason' => $payload['message'] ?? translate('could_not_be_updated')];
             }
+            if ($payload[CancellationRefundOutcome::OWED_FLAG] ?? false) {
+                $owed[] = $id;
+            }
         }
 
-        return response()->json([
+        return response()->json(CancellationRefundOutcome::answerForMany(owedOn: $owed, answer: [
             'status' => $updated > 0 ? 1 : 0,
             'updated' => $updated,
             'skipped' => $skipped,
             'message' => $updated > 0
-                ? $updated . ' ' . translate('orders_updated')
+                ? strtr(translate('updated_:things'), [':things' => countOf(of: 'order', count: $updated)])
                 : translate('no_orders_could_be_updated'),
-        ]);
+        ]));
     }
 
-    public function updateAddress(Request $request): RedirectResponse
+    public function updateAddress(Request $request, OrderAddressUpdateService $addressUpdateService): RedirectResponse
     {
         $order = $this->orderRepo->getFirstWhere(params: ['id' => $request['order_id']], relations: ['seller.shop', 'deliveryMan']);
-        $shippingAddressData = json_decode(json_encode($order['shipping_address_data']), true);
-        $billingAddressData = json_decode(json_encode($order['billing_address_data']), true);
-        $commonAddressData = [
-            'contact_person_name' => $request['name'],
-            'phone' => $request['phone_number'],
-            'country' => $request['country'],
-            'city' => $request['city'],
-            'zip' => $request['zip'],
-            'address' => $request['address'],
-            'latitude' => $request['latitude'],
-            'longitude' => $request['longitude'],
-            'updated_at' => now(),
-        ];
-
-        if ($request['address_type'] == 'shipping') {
-            $shippingAddressData = array_merge($shippingAddressData, $commonAddressData);
-        } elseif ($request['address_type'] == 'billing') {
-            $billingAddressData = array_merge($billingAddressData, $commonAddressData);
+        if (!$order) {
+            ToastMagic::error(translate('Order_not_found'));
+            return back();
         }
 
-        $updateData = [];
-        if ($request['address_type'] == 'shipping') {
-            $updateData['shipping_address_data'] = json_encode($shippingAddressData);
-        } elseif ($request['address_type'] == 'billing') {
-            $updateData['billing_address_data'] = json_encode($billingAddressData);
-        }
-
-        if (!empty($updateData)) {
-            $this->orderRepo->update(id: $request['order_id'], data: $updateData);
+        try {
+            $addressUpdateService->update(order: $order, addressType: $request['address_type'], input: $request->all());
+        } catch (ValidationException $exception) {
+            ToastMagic::error($exception->validator->errors());
+            return back();
         }
 
         if ($order->seller_is == 'seller') {
@@ -887,6 +1044,12 @@ class OrderController extends BaseController
 
     public function updateDeliverInfo(Request $request): RedirectResponse
     {
+        $order = $this->orderRepo->getFirstWhere(params: ['id' => $request['order_id']]);
+        if (!$order) {
+            ToastMagic::error(translate('Order_not_found'));
+            return back();
+        }
+
         $updateData = [
             'delivery_type' => 'third_party_delivery',
             'delivery_service_name' => $request['delivery_service_name'],
@@ -937,8 +1100,24 @@ class OrderController extends BaseController
 
     public function updateAmountDate(Request $request): JsonResponse
     {
+        // The figure an operator types is money the platform will owe the courier: a number, never below zero. This screen asked nothing,
+        // so `field_val=-50` was recorded and the delivery then DEBITED the courier by fifty with no ledger row naming it, because
+        // `DeliveryManWalletService::creditTheDelivery()` adds the charge before it returns early on a charge of zero or less. A missing
+        // `field_val` wrote null into a NOT NULL column.
+        if ($request['field_name'] === 'deliveryman_charge' && Validator::make($request->all(), [
+            'field_val' => ['required', ...Order::DELIVERY_CHARGE_RULES],
+        ])->fails()) {
+            return response()->json(['status' => 0, 'message' => translate('delivery_charge_cannot_be_less_than_zero')], 422);
+        }
+
         $userId = 0;
         $status = $this->orderRepo->updateAmountDate(request: $request, userId: $userId, userType: 'admin');
+        // Nothing was written -- the field is not one this screen edits, or the order is not there -- so the courier is not told about a
+        // change that did not happen. The 403 was already answered; the notification below used to go out beside it, and the message said
+        // the charge had been added. The seller's own twin has always returned here.
+        if (!$status) {
+            return response()->json(['status' => 0, 'message' => translate('invalid_request')], 403);
+        }
         $order = $this->orderRepo->getFirstWhere(params: ['id' => $request['order_id']], relations: ['customer', 'deliveryMan']);
 
         $fieldName = $request['field_name'];
@@ -957,8 +1136,15 @@ class OrderController extends BaseController
 
     public function getCustomers(Request $request): JsonResponse
     {
-        $allCustomer = ['id' => 'all', 'text' => 'All Customer'];
-        $customers = $this->customerRepo->getCustomerNameList(request: $request)->toArray();
+        $allCustomer = ['id' => 'all', 'text' => translate('All_Customer')];
+        // Narrowed before it is cut to one page of names, or a customer of the employee's orders would be cut for one who is not.
+        $found = $this->customerRepo->getCustomerNameList(
+            request: $request,
+            dataLimit: $this->customerPickers->areNarrowed(request: $request) ? 'all' : DEFAULT_DATA_LIMIT,
+        );
+        $customers = $this->customerPickers->keepThoseOf(request: $request, customers: $found, list: Order::class)
+            ->take(DEFAULT_DATA_LIMIT)
+            ->toArray();
         array_unshift($customers, $allCustomer);
 
         return response()->json($customers);
@@ -966,7 +1152,21 @@ class OrderController extends BaseController
 
     public function updatePaymentStatus(Request $request): JsonResponse
     {
+        // The posted status is one of the two the column may hold. It was written straight through: `payment_status=banana` was stored
+        // and answered `status_change_successfully`, and a request carrying no `payment_status` at all reached the UPDATE with null and
+        // was a 500 on a column that is NOT NULL. The three API routes that change this status have asked `in:paid,unpaid` all along;
+        // both panels asked nothing.
+        if (!in_array($request['payment_status'], Order::PAYMENT_STATUSES, true)) {
+            return response()->json([
+                'status' => 0,
+                'message' => translate('payment_status_must_be_paid_or_unpaid'),
+            ], 422);
+        }
+
         $order = $this->orderRepo->getFirstWhere(params: ['id' => $request['id']]);
+        if (!$order) {
+            return response()->json(['status' => 0, 'message' => translate('Order_not_found')], 404);
+        }
 
         if ($order['is_guest'] == '0' && !isset($order['customer'])) {
             return response()->json([
@@ -980,7 +1180,16 @@ class OrderController extends BaseController
                 'message' => translate('Please confirm the offline payment information before editing this order.'),
             ]);
         }
-        $this->orderRepo->update(id: $request['id'], data: ['payment_status' => $request['payment_status']]);
+        // G-14: the change records itself. This panel is the ONLY surface that can put a paid order back to unpaid -- the shop's three
+        // surfaces each refuse it -- and the trail said nothing about it, because `Order` is in no subject map an observer watches. Who
+        // may do this and why the power stays is in `OrderPaymentStatusByHand`; whether a line that cannot be written may STOP the
+        // correction is the operator's, and it ships as it is today.
+        app(OrderPaymentStatusByHand::class)->change(
+            order: $order,
+            to: $request['payment_status'],
+            write: fn (): mixed => $this->orderRepo->update(id: $request['id'], data: ['payment_status' => $request['payment_status']]),
+        );
+
         return response()->json([
             'status' => 1,
             'message' => translate('status_change_successfully')
@@ -1000,7 +1209,12 @@ class OrderController extends BaseController
     public function uploadDigitalFileAfterSell(UploadDigitalFileAfterSellRequest $request): RedirectResponse
     {
         $orderDetails = $this->orderDetailRepo->getFirstWhere(['id' => $request['order_id']]);
-        $digitalFileAfterSell = $this->updateFile(dir: 'product/digital-product/', oldImage: $orderDetails['digital_file_after_sell'], format: $request['digital_file_after_sell']->getClientOriginalExtension(), image: $request->file('digital_file_after_sell'), fileType: 'file');
+        if (!$orderDetails) {
+            ToastMagic::error(translate('Order_not_found'));
+            return back();
+        }
+
+        $digitalFileAfterSell = $this->digitalFiles->replace(oldName: $orderDetails['digital_file_after_sell'], file: $request->file('digital_file_after_sell'));
 
         if ($this->orderDetailRepo->update(id: $orderDetails['id'], data: ['digital_file_after_sell' => $digitalFileAfterSell])) {
             ToastMagic::success(translate('digital_file_upload_successfully'));
@@ -1010,21 +1224,12 @@ class OrderController extends BaseController
         return back();
     }
 
-    public function getSearchEditOrderProductsView(Request $request): JsonResponse
+    public function downloadDigitalFile(string|int $id): BinaryFileResponse
     {
-        $searchValue = $request['searchValue'] ?? null;
-        $products = $this->productRepo->getListWithScope(
-            orderBy: ['id' => 'desc'],
-            searchValue: $searchValue,
-            scope: "active",
-            filters: ['added_by' => 'in_house'],
-            relations: ['brand', 'category', 'seller.shop'],
-            dataLimit: 'all');
+        $orderDetails = $this->orderDetailRepo->getFirstWhere(['id' => $id]);
+        abort_if($orderDetails === null, 404);
 
-        return response()->json([
-            'count' => $products->count(),
-            'result' => view('admin-views.order.partials._search-product', compact('products'))->render(),
-        ]);
+        return $this->digitalFiles->download(name: $orderDetails->deliveredDigitalFile()) ?? abort(404);
     }
 
     public function getEditOrderProductModalView(Request $request): JsonResponse

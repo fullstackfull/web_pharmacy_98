@@ -12,9 +12,12 @@ use App\Events\ChattingEvent;
 use App\Http\Controllers\BaseController;
 use App\Http\Requests\Vendor\ChattingRequest;
 use App\Services\ChattingService;
+use App\Services\Marketplace\CustomersASellerMayServe;
+use App\Services\Vendor\WhatLiesBetween;
 use App\Traits\PushNotificationTrait;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -39,6 +42,7 @@ class ChattingController extends BaseController
         private readonly VendorRepositoryInterface      $vendorRepo,
         private readonly DeliveryManRepositoryInterface $deliveryManRepo,
         private readonly CustomerRepositoryInterface    $customerRepo,
+        private readonly WhatLiesBetween                $between,
     )
     {
     }
@@ -69,7 +73,7 @@ class ChattingController extends BaseController
                 whereNotNull: ['delivery_man_id', 'seller_id'],
                 relations: ['deliveryMan'],
                 dataLimit: 'all'
-            )->unique('delivery_man_id');
+            )->unique('delivery_man_id')->filter(static fn (object $chat): bool => $chat->deliveryMan !== null)->values();
 
             if (count($allChattingUsers) > 0) {
                 $lastChatUser = $allChattingUsers[0]->deliveryMan;
@@ -100,7 +104,8 @@ class ChattingController extends BaseController
                     'allChattingUsers' => $allChattingUsers,
                     'lastChatUser' => $lastChatUser,
                     'chattingMessages' => $chattingMessages,
-                    'countUnreadMessages' => $countUnreadMessages
+                    'countUnreadMessages' => $countUnreadMessages,
+                    'between' => $this->between->andTheRider(riderId: $lastChatUser['id'], sellerId: $vendorId),
                 ]);
             }
         } elseif ($type == 'customer') {
@@ -109,8 +114,9 @@ class ChattingController extends BaseController
                 filters: ['seller_id' => $vendorId],
                 whereNotNull: ['user_id', 'seller_id'],
                 relations: ['customer'],
-                dataLimit: 'all'
-            )->unique('user_id');
+                dataLimit: 'all',
+                servedBySeller: $vendorId,
+            )->unique('user_id')->filter(static fn (object $chat): bool => $chat->customer !== null)->values();
 
             if (count($allChattingUsers) > 0) {
                 $lastChatUser = $allChattingUsers[0]->customer;
@@ -135,14 +141,16 @@ class ChattingController extends BaseController
                     filters: ['seller_id' => $vendorId, 'user_id' => $lastChatUser->id],
                     whereNotNull: ['user_id', 'seller_id'],
                     relations: ['customer'],
-                    dataLimit: 'all'
+                    dataLimit: 'all',
+                    servedBySeller: $vendorId,
                 );
                 return view(Chatting::INDEX[VIEW], [
                     'userType' => $type,
                     'allChattingUsers' => $allChattingUsers,
                     'lastChatUser' => $lastChatUser,
                     'chattingMessages' => $chattingMessages,
-                    'countUnreadMessages' => $countUnreadMessages
+                    'countUnreadMessages' => $countUnreadMessages,
+                    'between' => $this->between->andTheCustomer(customerId: $lastChatUser['id'], sellerId: $vendorId),
                 ]);
             }
         }
@@ -158,7 +166,8 @@ class ChattingController extends BaseController
         $vendorId = auth('seller')->id();
         $data = [];
         if ($request->has(key: 'delivery_man_id')) {
-            $getUser = $this->deliveryManRepo->getFirstWhere(params: ['id' => $request['delivery_man_id']]);
+            $getUser = $this->getOwnDeliveryMan(id: $request['delivery_man_id']);
+            abort_if(boolean: !$getUser, code: 404);
             $this->chattingRepo->updateAllWhere(
                 params: ['seller_id' => $vendorId, 'delivery_man_id' => $request['delivery_man_id']],
                 data: ['seen_by_seller' => 1]);
@@ -171,6 +180,7 @@ class ChattingController extends BaseController
             );
             $data = self::getRenderMessagesView(user: $getUser, message: $chattingMessages, type: 'delivery_man');
         } elseif ($request->has(key: 'user_id')) {
+            abort_if(boolean: !$this->mayWriteTo(customerId: $request['user_id']), code: 404);
             $getUser = $this->customerRepo->getFirstWhere(params: ['id' => $request['user_id']]);
             $this->chattingRepo->updateAllWhere(
                 params: ['seller_id' => $vendorId, 'user_id' => $request['user_id']],
@@ -193,6 +203,9 @@ class ChattingController extends BaseController
      */
     public function addVendorMessage(ChattingRequest $request): JsonResponse
     {
+        $isToACustomer = !$request->has(key: 'delivery_man_id') && $request->has(key: 'user_id');
+        abort_if(boolean: $request->has(key: 'delivery_man_id') && !$this->getOwnDeliveryMan(id: $request['delivery_man_id']), code: 404);
+        abort_if(boolean: $isToACustomer && !$this->mayWriteTo(customerId: $request['user_id']), code: 404);
         if($request->hasFile('file')){
             foreach ($request->file('file') as $file) {
                 $extension = strtolower($file->getClientOriginalExtension());
@@ -226,7 +239,7 @@ class ChattingController extends BaseController
                     vendorId: $vendor['id']
                 )
             );
-            $deliveryMan = $this->deliveryManRepo->getFirstWhere(params: ['id' => $request['delivery_man_id']]);
+            $deliveryMan = $this->getOwnDeliveryMan(id: $request['delivery_man_id']);
             event(new ChattingEvent(key: 'message_from_seller', type: 'delivery_man', userData: $deliveryMan, messageForm: $vendor));
 
             $chattingMessages = $this->chattingRepo->getListWhereNotNull(
@@ -257,6 +270,16 @@ class ChattingController extends BaseController
         return response()->json($data);
     }
 
+    private function mayWriteTo(mixed $customerId): bool
+    {
+        return app(CustomersASellerMayServe::class)->mayWriteTo(customerId: $customerId, sellerId: auth('seller')->id());
+    }
+
+    private function getOwnDeliveryMan(string|int|null $id): ?Model
+    {
+        return $this->deliveryManRepo->getFirstWhere(params: ['id' => $id, 'seller_id' => auth('seller')->id()]);
+    }
+
     /**
      * @param string $tableName
      * @param string $orderBy
@@ -285,7 +308,8 @@ class ChattingController extends BaseController
     protected function getRenderMessagesView(object $user, object $message, string $type): array
     {
         $userData = [
-            'name' => $user['f_name'] . ' ' . $user['l_name'],
+            // The inbox page writes this field into the page as markup, and the name is whatever its owner typed when registering.
+            'name' => e($user['f_name'] . ' ' . $user['l_name']),
             'phone' => $user['country_code'] . $user['phone'],
             'detailsRoute' => $type == 'customer' ? route('vendor.orders.list', ['status' => 'all', 'filter' => 'all', 'customer_id' => $user['id']]) : '#'
         ];
@@ -302,6 +326,13 @@ class ChattingController extends BaseController
                 'lastChatUser' => $user,
                 'userType' => $type,
                 'chattingMessages' => $message
+            ])->render(),
+            'known' => view('vendor-views.chatting.partials._between', [
+                'lastChatUser' => $user,
+                'userType' => $type,
+                'between' => $type == 'customer'
+                    ? $this->between->andTheCustomer(customerId: $user['id'], sellerId: auth('seller')->id())
+                    : $this->between->andTheRider(riderId: $user['id'], sellerId: auth('seller')->id()),
             ])->render(),
         ];
     }
@@ -322,7 +353,7 @@ class ChattingController extends BaseController
 
         return response()->json([
             'newMessagesExist' => $chatting,
-            'message' => $chatting > 1 ? $chatting . ' ' . translate('New_Message') : translate('New_Message'),
+            'message' => $chatting > 1 ? strtr(translate('you_have_:messages_to_read'), [':messages' => countOf(of: 'message', count: $chatting)]) : translate('New_Message'),
         ]);
     }
 }

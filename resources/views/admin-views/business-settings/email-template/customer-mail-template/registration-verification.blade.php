@@ -1,18 +1,12 @@
+{{-- Two rings that are not joined yet: the code joins the address to its account. --}}
 <div>
-    <div class="text-center">
-        <img width="100" class="mb-4" id="view-mail-icon"
-             src="{{ $template->image_full_url['path'] ?? dynamicAsset(path: 'public/assets/back-end/img/email-template/registration-verification.png')}}"
-             alt="">
-        <h3 class="mb-3 view-mail-title text-capitalize">
-            {{$title}}
-        </h3>
-    </div>
-    <div class="view-mail-body">
-        {!! $body !!}
-    </div>
-    <h3 class="mb-3 text-center">
-        {{$data['verificationCode'] ?? '3123123'}}
-    </h3>
-    <hr>
+    <x-letter.opening scene="rings_apart" ground="round" :image="$template->image_full_url['path'] ?? null">
+        {{ $title }}
+    </x-letter.opening>
+    <x-letter.body>
+        <x-letter.words class="view-mail-body">{!! $body !!}</x-letter.words>
+        <x-letter.code>{{ $data['verificationCode'] ?? '3123123' }}</x-letter.code>
+        @include('admin-views.business-settings.email-template.partials-design.footer-note')
+    </x-letter.body>
     @include('admin-views.business-settings.email-template.partials-design.footer')
 </div>

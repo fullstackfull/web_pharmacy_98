@@ -2,14 +2,16 @@
 
 namespace App\Http\Controllers\Web;
 
+use App\Contracts\Repositories\RobotsMetaContentRepositoryInterface;
 use App\Services\Analytics\Analytics;
 use App\Models\Author;
 use App\Models\BusinessSetting;
 use App\Models\FlashDeal;
 use App\Models\FlashDealProduct;
 use App\Models\PublishingHouse;
-use App\Models\RobotsMetaContent;
 use App\Models\StockClearanceSetup;
+use App\Services\Catalogue\PriceFilter;
+use App\Traits\LeavesAMissingPage;
 use App\Utils\BrandManager;
 use App\Utils\CategoryManager;
 use App\Http\Controllers\Controller;
@@ -17,6 +19,7 @@ use App\Models\Brand;
 use App\Models\Category;
 use App\Services\BrandPageService;
 use App\Services\CategoryPageService;
+use App\Services\Seo\StorefrontSeo;
 use App\Utils\ProductManager;
 use Brian2694\Toastr\Facades\Toastr;
 use Illuminate\Contracts\View\View;
@@ -31,15 +34,30 @@ use Throwable;
 
 class ProductListController extends Controller
 {
+    use LeavesAMissingPage;
+
+    private const SAID_IN_ONE_WORD = [
+        'data_from', 'offer_type', 'sort_by', 'page', 'name', 'product_name', 'search', 'search_category_value', 'product_type', 'min_price', 'max_price',
+        'category_id', 'sub_category_id', 'sub_sub_category_id', 'brand_id', 'publishing_house_id', 'author_id',
+    ];
+
     public function __construct(
-        private readonly CategoryPageService $categoryPageService,
-        private readonly BrandPageService    $brandPageService,
+        private readonly CategoryPageService                  $categoryPageService,
+        private readonly BrandPageService                     $brandPageService,
+        private readonly RobotsMetaContentRepositoryInterface $robotsMetaContentRepo,
     )
     {
     }
 
     public function products(Request $request)
     {
+        $this->dropWhatHasTheWrongShape(request: $request);
+
+        $pageOfOne = $this->pageOfWhatTheAddressNames(request: $request);
+        if ($pageOfOne) {
+            return $pageOfOne;
+        }
+
         $pageTitle = translate('Products');
         if ($request->has('publishing_house_id')) {
             $pageTitle = PublishingHouse::firstWhere('id', $request['publishing_house_id'])?->name .' '.translate('Products');
@@ -51,21 +69,54 @@ class ProductListController extends Controller
         return self::default_theme(request: $request, pageType: 'default', pageTitle: $pageTitle);
     }
 
-    public function getBrandProductsView(Request $request, $slug)
+    /** A word where a list is asked for, or a list where a word is, says nothing the list of products can be narrowed by: it is left out, and the rest stands. */
+    private function dropWhatHasTheWrongShape(Request $request): void
     {
-        $dataForm = 'brand';
-        $brand = Brand::active()->where('slug', $slug)->with(['seo'])->first();
-        if (!$brand) {
-            Toastr::warning(translate('brand_not_found'));
-            return back();
+        foreach ($request->query() as $name => $value) {
+            if (str_ends_with($name, '_ids') ? !is_array($value) : is_array($value) && in_array($name, self::SAID_IN_ONE_WORD, true)) {
+                $request->query->remove($name);
+            }
+        }
+    }
+
+    /**
+     * An address that holds the number of a department or of a brand is the page of that department or brand: the tiles of a composed home page lead here
+     * like that, and so do the banners. Its number is read at whatever depth the department stands. A list drawn from something else stays what it is.
+     */
+    private function pageOfWhatTheAddressNames(Request $request): View|JsonResponse|Redirector|RedirectResponse|null
+    {
+        $drawnFrom = $request['data_from'] ?: 'default';
+
+        $category = in_array($drawnFrom, ['default', 'category'], true) ? $this->categoryPageService->resolveCategory(request: $request) : null;
+        if ($category) {
+            return $this->pageOfACategory(request: $request, category: $category);
         }
 
+        $brand = in_array($drawnFrom, ['default', 'brand'], true) && is_numeric($request['brand_id']) ? Brand::active()->find($request['brand_id']) : null;
+
+        return $brand ? $this->pageOfABrand(request: $request, brand: $brand) : null;
+    }
+
+    public function getBrandProductsView(Request $request, $slug)
+    {
+        $brand = Brand::active()->ledToBy($slug)->with(['seo'])->first();
+        if (!$brand) {
+            Toastr::warning(translate('brand_not_found'));
+            return $this->leaveTheMissingPage();
+        }
+
+        return $this->pageOfABrand(request: $request, brand: $brand);
+    }
+
+    private function pageOfABrand(Request $request, Brand $brand): View|JsonResponse|Redirector|RedirectResponse
+    {
+        $dataForm = 'brand';
         $request->merge(['data_from' => $dataForm]);
         $request->merge(['brand_id' => $brand['id']]);
         return self::getProductsListPage(
             request: $request,
             pageType: $dataForm,
-            pageTitle: ucwords(str_replace(['-', '_'], ' ', $brand['name'])) . ' ' . translate('products'),
+            pageTitle: str_replace(':name', ucwords(str_replace(['-', '_'], ' ', $brand['name'])), translate('products_of_a_name')),
             metaData: $brand?->seo,
             brand: $brand,
         );
@@ -73,12 +124,17 @@ class ProductListController extends Controller
 
     public function getCategoryProductsView(Request $request, $slug)
     {
-        $category = Category::where('slug', $slug)->with(['seo'])->first();
+        $category = Category::ledToBy($slug)->with(['seo'])->first();
         if (!$category) {
             Toastr::warning(translate('category_not_found'));
-            return back();
+            return $this->leaveTheMissingPage();
         }
 
+        return $this->pageOfACategory(request: $request, category: $category);
+    }
+
+    private function pageOfACategory(Request $request, Category $category): View|JsonResponse|Redirector|RedirectResponse
+    {
         $dataForm = 'category';
         $request->merge(['data_from' => $dataForm]);
 
@@ -92,7 +148,7 @@ class ProductListController extends Controller
         return self::getProductsListPage(
             request: $request,
             pageType: $dataForm,
-            pageTitle: ucwords(str_replace(['-', '_'], ' ', $category['name'])) . ' ' . translate('products'),
+            pageTitle: str_replace(':name', ucwords(str_replace(['-', '_'], ' ', $category['name'])), translate('products_of_a_name')),
             metaData: $category?->seo
         );
     }
@@ -103,8 +159,8 @@ class ProductListController extends Controller
         return self::getProductsListPage(
             request: $request,
             pageType: 'featured',
-            pageTitle: translate('Featured_Products'),
-            metaData: RobotsMetaContent::where('page_name', 'featured-products')->first()
+            pageTitle: translate('featured_Products'),
+            metaData: $this->robotsMetaContentRepo->getFirstWhere(params: ['page_name' => 'featured-products'])
         );
     }
 
@@ -128,7 +184,7 @@ class ProductListController extends Controller
             request: $request,
             pageType: 'latest',
             pageTitle: translate('Latest_Products'),
-            metaData: RobotsMetaContent::where('page_name', 'latest-products')->first()
+            metaData: $this->robotsMetaContentRepo->getFirstWhere(params: ['page_name' => 'latest-products'])
         );
     }
 
@@ -138,8 +194,8 @@ class ProductListController extends Controller
         return self::getProductsListPage(
             request: $request,
             pageType: 'best-selling',
-            pageTitle: translate('Best_Selling_Products'),
-            metaData: RobotsMetaContent::where('page_name', 'best-selling-products')->first()
+            pageTitle: translate('best_Selling_Products'),
+            metaData: $this->robotsMetaContentRepo->getFirstWhere(params: ['page_name' => 'best-selling-products'])
         );
     }
 
@@ -149,8 +205,8 @@ class ProductListController extends Controller
         return self::getProductsListPage(
             request: $request,
             pageType: 'top-rated',
-            pageTitle: translate('Top_Rated_Products'),
-            metaData: RobotsMetaContent::where('page_name', 'top-rated-products')->first()
+            pageTitle: translate('top_Rated_Products'),
+            metaData: $this->robotsMetaContentRepo->getFirstWhere(params: ['page_name' => 'top-rated-products'])
         );
     }
 
@@ -161,7 +217,7 @@ class ProductListController extends Controller
             request: $request,
             pageType: 'most-favorite',
             pageTitle: translate('Most_Favorite_Products'),
-            metaData: RobotsMetaContent::where('page_name', 'most-favorite-products')->first()
+            metaData: $this->robotsMetaContentRepo->getFirstWhere(params: ['page_name' => 'most-favorite-products'])
         );
     }
 
@@ -172,7 +228,7 @@ class ProductListController extends Controller
             request: $request,
             pageType: 'discounted',
             pageTitle: translate('Discounted_Products'),
-            metaData: RobotsMetaContent::where('page_name', 'discounted-products')->first()
+            metaData: $this->robotsMetaContentRepo->getFirstWhere(params: ['page_name' => 'discounted-products'])
         );
     }
 
@@ -196,7 +252,10 @@ class ProductListController extends Controller
 
     public function default_theme(object|array $request, string $pageType = 'default', string $pageTitle = '', object|array|null $metaData = null, ?Brand $brand = null): View|JsonResponse|Redirector|RedirectResponse
     {
-        if ($request->has('min_price') && $request['min_price'] != '' && $request->has('max_price') && $request['max_price'] != '' && $request['min_price'] > $request['max_price']) {
+        // One reader for the two ends of the range (PriceFilter): a word is not a price, and `'banana' > '5'` is TRUE as a string
+        // comparison, so this used to tell a customer who typed a word that their minimum exceeded their maximum. The redirect is
+        // RETURNED: it was built and thrown away here, so the toast appeared and the page then rendered the range it had just refused.
+        if (PriceFilter::isTheWrongWayRound($request['min_price'] ?? null, $request['max_price'] ?? null)) {
             if ($request->ajax()) {
                 return response()->json([
                     'success' => 0,
@@ -204,7 +263,8 @@ class ProductListController extends Controller
                 ]);
             }
             Toastr::error(translate('Minimum_price_should_be_less_than_or_equal_to_maximum_price.'));
-            redirect()->back();
+
+            return redirect()->back();
         }
 
         $categories = CategoryManager::getCategoriesWithCountingAndPriorityWiseSorting();
@@ -232,6 +292,11 @@ class ProductListController extends Controller
             category: $this->categoryPageService->resolveCategory(request: $request)
         );
         $brandPageHeader = $this->brandPageService->getPageHeader(brand: $brand, request: $request);
+        $shown = match ($pageType) {
+            'category' => $categoryPageHeader['category'],
+            'brand' => $brand,
+            default => null,
+        };
 
         return view(VIEW_FILE_NAMES['products_view_page'], [
             'pageTitleContent' => $pageTitle ?? translate('products'),
@@ -242,6 +307,11 @@ class ProductListController extends Controller
             'robotsMetaContentData' => $metaData,
             'categoryPageHeader' => $categoryPageHeader,
             'brandPageHeader' => $brandPageHeader,
+            'addressOfThePage' => $shown === null ? null : app(StorefrontSeo::class)->canonicalOfAList(
+                url: route($pageType . '-products', ['slug' => $shown->wordInItsAddress()]),
+                request: $request,
+                page: $products->currentPage(),
+            ),
         ]);
     }
 
@@ -325,7 +395,7 @@ class ProductListController extends Controller
             'search_category_value' => $request['search_category_value'],
             'product_name' => $request['product_name'],
             'page' => $request['page'] ?? 1,
-        ];
+        ] + array_filter($request->only(keys: ['brand_ids', 'category_ids', 'sub_category_ids', 'sub_sub_category_ids', 'author_ids', 'publishing_house_ids', 'ratings']));
     }
 
     public function getFlashDealsView(Request $request, $id): View|RedirectResponse|JsonResponse
@@ -344,7 +414,7 @@ class ProductListController extends Controller
 
         if (!isset($flashDeal['flashDeal']) || $flashDeal['flashDeal'] == null) {
             Toastr::warning(translate('not_found'));
-            return back();
+            return $this->leaveTheMissingPage();
         }
 
         $data = self::getProductListRequestData(request: $request);
@@ -355,16 +425,6 @@ class ProductListController extends Controller
         $ratings = self::getProductsRatingOneToFiveAsArray(productQuery: $productListData);
         $products = $productListData->paginate(20)->appends($data);
         $getProductIds = $products->pluck('id')->toArray();
-
-        if ($request['ratings'] != null) {
-            $products = $products->map(function ($product) use ($request) {
-                $product->rating = $product->rating->pluck('average')[0];
-                return $product;
-            });
-            $products = $products->where('rating', '>=', $request['ratings'])
-                ->where('rating', '<', $request['ratings'] + 1)
-                ->paginate(20)->appends($data);
-        }
 
         $allProductsColorList = ProductManager::getProductsColorsArray();
         $tagCategory = $this->getPageSelectedDataByType(request: $request, type: 'tag');
@@ -404,15 +464,17 @@ class ProductListController extends Controller
 
     public function getFlashDealsProducts(Request $request): JsonResponse
     {
-        if ($request->has('min_price') && $request['min_price'] != '' && $request->has('max_price') && $request['max_price'] != '' && $request['min_price'] > $request['max_price']) {
-            if ($request->ajax()) {
-                return response()->json([
-                    'success' => 0,
-                    'message' => translate('Minimum_price_should_be_less_than_or_equal_to_maximum_price.'),
-                ]);
-            }
-            Toastr::error(translate('Minimum_price_should_be_less_than_or_equal_to_maximum_price.'));
-            redirect()->back();
+        // One reader for the two ends of the range (PriceFilter): a word is not a price, and `'banana' > '5'` is TRUE as a string
+        // comparison, so this used to tell a customer who typed a word that their minimum exceeded their maximum. The redirect is
+        // RETURNED: it was built and thrown away here, so the toast appeared and the page then rendered the range it had just refused.
+        // This method answers JSON and nothing else -- every other return in it is a `response()->json()`, and its signature says so.
+        // The copy it was made from carried a Toastr-and-redirect branch for a caller that did not send the AJAX header; a toast on a
+        // response nobody renders is invisible, and the redirect would not satisfy the declared return type, so the refusal is JSON.
+        if (PriceFilter::isTheWrongWayRound($request['min_price'] ?? null, $request['max_price'] ?? null)) {
+            return response()->json([
+                'success' => 0,
+                'message' => translate('Minimum_price_should_be_less_than_or_equal_to_maximum_price.'),
+            ]);
         }
 
         if ($request->has('product_name') && $request['product_name'] != '') {

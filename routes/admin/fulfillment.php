@@ -1,0 +1,119 @@
+<?php
+
+use App\Http\Controllers\Admin\Fulfillment\IntegrationCenterController;
+use App\Http\Controllers\Admin\Shipping\CrossBorderPairController;
+use App\Http\Controllers\Admin\Shipping\CrossBorderRouteRateController;
+use App\Http\Controllers\Admin\Shipping\ProductDestinationPermissionController;
+use App\Http\Controllers\Admin\Fulfillment\LiveVerificationController;
+use App\Http\Controllers\Admin\Fulfillment\M5aznProductsController;
+use App\Http\Controllers\Admin\Fulfillment\ProviderFulfillmentController;
+use App\Http\Controllers\Admin\Fulfillment\TorodMatchingController;
+use App\Http\Middleware\EnsureFulfillmentMigrated;
+use App\Http\Middleware\OnlyWhileTheRouteRateScreenIsOpen;
+use Illuminate\Support\Facades\Route;
+
+/*
+| Fulfillment providers (M5AZN, Torod Point) — Integration Center and its pages.
+|
+| Same guard as the other third-party settings: an authenticated admin with the `3rd_party_setup` module. Until the two
+| migrations have run, every page explains that instead of failing on a missing table.
+| Credentials are write-only on these screens; no response ever carries a stored secret. Every POST that calls a
+| provider is rate limited, so a click-happy session, a script or a forged form cannot hammer a provider's API
+| (and lock the account out) from here.
+*/
+Route::group([
+    'prefix' => 'admin/fulfillment-providers',
+    'as' => 'admin.fulfillment-providers.',
+    'middleware' => ['admin', 'actch:admin_panel', 'module:3rd_party_setup', EnsureFulfillmentMigrated::class],
+], function () {
+    Route::get('/', [IntegrationCenterController::class, 'index'])->name('index');
+
+    Route::get('fulfillments', [ProviderFulfillmentController::class, 'index'])->name('fulfillments.index');
+    Route::get('fulfillments/{id}', [ProviderFulfillmentController::class, 'show'])->whereNumber('id')->name('fulfillments.show');
+    Route::post('fulfillments/{id}/{action}', [ProviderFulfillmentController::class, 'action'])->whereNumber('id')->whereIn('action', ProviderFulfillmentController::ACTIONS)
+        // Three of the steps send goods out of a warehouse, and those three ask who is asking and, by the shop's policy, a second person.
+        ->middleware([
+            'throttle:30,1',
+            'admin_step_up:' . implode(',', ProviderFulfillmentController::SENDS_GOODS),
+            'second_approver:stock_release,' . implode(',', ProviderFulfillmentController::SENDS_GOODS),
+        ])->name('fulfillments.action');
+    // A POST: it calls the provider with our credentials, which a link on another site must not be able to trigger.
+    Route::post('fulfillments/{id}/label', [ProviderFulfillmentController::class, 'label'])->whereNumber('id')->middleware('throttle:10,1')->name('fulfillments.label');
+    Route::get('logs', [ProviderFulfillmentController::class, 'logs'])->name('logs');
+
+    Route::get('m5azn/products', [M5aznProductsController::class, 'index'])->name('m5azn.products');
+    Route::post('m5azn/products/import-all', [M5aznProductsController::class, 'importAll'])->middleware('throttle:6,1')->name('m5azn.import-all');
+    Route::post('m5azn/products/{item}/import', [M5aznProductsController::class, 'import'])->whereNumber('item')->name('m5azn.import');
+
+    Route::get('torod-point/matching', [TorodMatchingController::class, 'index'])->name('torod.matching');
+    Route::post('torod-point/matching/approve', [TorodMatchingController::class, 'approve'])->name('torod.approve');
+    Route::post('torod-point/matching/{mapping}/retire', [TorodMatchingController::class, 'retire'])->whereNumber('mapping')->name('torod.retire');
+    Route::post('torod-point/matching/stock', [TorodMatchingController::class, 'stock'])->name('torod.stock');
+    Route::post('torod-point/matching/push', [TorodMatchingController::class, 'push'])->middleware('throttle:6,1')->name('torod.push');
+    Route::post('torod-point/cities/alias', [TorodMatchingController::class, 'alias'])->name('torod.alias');
+    Route::get('torod-point/cities/search', [TorodMatchingController::class, 'citySearch'])->name('torod.cities.search');
+    Route::get('torod-point/cities/internal-search', [TorodMatchingController::class, 'internalCitySearch'])->name('torod.cities.internal-search');
+    Route::post('torod-point/cities/mappings/approve', [TorodMatchingController::class, 'approveCity'])->middleware('throttle:30,1,torod-city-approve')->name('torod.cities.approve');
+    Route::post('torod-point/cities/mappings/reject', [TorodMatchingController::class, 'rejectCity'])->middleware('throttle:30,1,torod-city-reject')->name('torod.cities.reject');
+    Route::post('torod-point/cities/mappings/{mapping}/retire', [TorodMatchingController::class, 'retireCity'])->whereNumber('mapping')->middleware('throttle:30,1,torod-city-retire')->name('torod.cities.retire');
+    // Asks Torod Point which of its cities are named like one of ours: a read with our credentials, so a few a minute is plenty.
+    Route::post('torod-point/cities/discover', [TorodMatchingController::class, 'discoverCity'])->middleware('throttle:6,1,torod-city-discover')->name('torod.cities.discover');
+    Route::get('torod-point/products/search', [TorodMatchingController::class, 'productSearch'])->name('torod.products.search');
+    // Recording (or withdrawing) the proof that the invoice number we send comes back in the order list; it calls no provider.
+    Route::post('torod-point/invoice-round-trip', [IntegrationCenterController::class, 'confirmInvoiceRoundTrip'])->name('torod.invoice-round-trip.confirm');
+    Route::post('torod-point/invoice-round-trip/withdraw', [IntegrationCenterController::class, 'withdrawInvoiceRoundTrip'])->name('torod.invoice-round-trip.withdraw');
+
+    Route::get('{provider}', [IntegrationCenterController::class, 'show'])->whereIn('provider', ['m5azn', 'torod-point'])->name('show');
+    // A provider's credentials, and the secret its webhooks are signed with: each write asks again like every credential write of the panel (G-14).
+    Route::post('{provider}', [IntegrationCenterController::class, 'update'])->whereIn('provider', ['m5azn', 'torod-point'])
+        ->middleware(['admin_step_up', 'second_approver:credential_change'])->name('update');
+    Route::post('{provider}/test', [IntegrationCenterController::class, 'test'])->whereIn('provider', ['m5azn', 'torod-point'])->middleware('throttle:10,1')->name('test');
+    Route::post('{provider}/webhook-secret', [IntegrationCenterController::class, 'rotateSecret'])->whereIn('provider', ['m5azn', 'torod-point'])
+        ->middleware(['admin_step_up', 'second_approver:credential_change'])->name('rotate-secret');
+    Route::post('{provider}/sync/{task}', [IntegrationCenterController::class, 'sync'])->whereIn('provider', ['m5azn', 'torod-point'])->middleware('throttle:6,1')->name('sync');
+    // Read-only questions to the provider (products, order list, stock): each run asks about ten things, so a few runs a minute is plenty.
+    Route::post('{provider}/verification', [LiveVerificationController::class, 'run'])->whereIn('provider', ['m5azn', 'torod-point'])->middleware('throttle:3,1')->name('verification.run');
+    Route::get('{provider}/verification/{run}', [LiveVerificationController::class, 'download'])->whereIn('provider', ['m5azn', 'torod-point'])->where('run', '[A-Za-z0-9_]+')->name('verification.download');
+    Route::post('{provider}/field-map/{capability}/sample', [IntegrationCenterController::class, 'fieldMapSample'])->whereIn('provider', ['m5azn', 'torod-point'])->middleware('throttle:10,1')->name('field-map.sample');
+    Route::post('{provider}/field-map/{capability}', [IntegrationCenterController::class, 'fieldMapSave'])->whereIn('provider', ['m5azn', 'torod-point'])->name('field-map.save');
+});
+
+/*
+| Which products may reach which countries (H1-03). A separate group because it is about the CATALOGUE rather than about a provider's
+| integration: the module that governs products governs this, and nothing here calls a provider. A destination with no row is refused, so
+| this screen is where a refusal becomes a permission, and every write of it is audited.
+*/
+Route::group([
+    'prefix' => 'admin/shipping',
+    'as' => 'admin.shipping.',
+    'middleware' => ['admin', 'actch:admin_panel', 'module:catalog'],
+], function () {
+    Route::get('destination-permissions', [ProductDestinationPermissionController::class, 'index'])->name('destination-permissions.index');
+    Route::post('destination-permissions', [ProductDestinationPermissionController::class, 'record'])->name('destination-permissions.record');
+
+    // Which market may sell into which country at all (H1-01), which is the question before a product's permission: it is about the SHOP's
+    // right to trade there rather than about the goods. Only staff of the source market may change a pair, and every change is audited.
+    Route::get('cross-border-pairs', [CrossBorderPairController::class, 'index'])->name('cross-border-pairs.index');
+    Route::post('cross-border-pairs', [CrossBorderPairController::class, 'record'])->name('cross-border-pairs.record');
+});
+
+/*
+| What a cross-border route COSTS (H1-07). Its own group for three reasons. The module is the one that governs the shipping methods these
+| rates sit beside rather than the catalogue, because a rate is a commercial figure about carriage and not a permission about goods. The
+| screen is behind a closed switch of its own -- `gcc.shipping.cross_border_rates.screen`, off as the platform ships -- so every route here
+| answers 404 until somebody decides to open it; the separate `gcc.shipping.cross_border_rates.enabled` is what makes a rate CHARGED, and
+| both ship off. And only staff of the market the goods LEAVE may price what it ships, which `CrossBorderRouteRateBook` enforces and every
+| write of which is audited.
+*/
+Route::group([
+    'prefix' => 'admin/shipping',
+    'as' => 'admin.shipping.',
+    // The switch comes BEFORE the permission, deliberately: "does this screen exist on this installation" is a different question from
+    // "may you use it", and answering the second first would tell an employee who may not use it that it is there.
+    'middleware' => ['admin', OnlyWhileTheRouteRateScreenIsOpen::class, 'actch:admin_panel', 'module:business_settings'],
+], function () {
+    Route::get('route-rates', [CrossBorderRouteRateController::class, 'index'])->name('route-rates.index');
+    Route::post('route-rates', [CrossBorderRouteRateController::class, 'record'])->name('route-rates.record');
+    Route::post('route-rates/{id}/switch', [CrossBorderRouteRateController::class, 'switch'])->whereNumber('id')->name('route-rates.switch');
+    Route::delete('route-rates/{id}', [CrossBorderRouteRateController::class, 'destroy'])->whereNumber('id')->name('route-rates.destroy');
+});

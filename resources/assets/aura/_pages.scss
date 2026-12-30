@@ -1,0 +1,83 @@
+// The surfaces every inner page builds itself from, in the theme's own colours.
+body.lk {
+  .cz-sidebar, .wishlist-item, .restock-request-item, .__customer-sidebar, .__inline-31, .search-page-header, .sorting-item, .login-card, .my-wallet-card, .flash_deal_product, .checkout-steps-custom, .address-card, .order-card, .seller-card, .__shipping-address { border-color: var(--lk-border) !important; background-color: var(--lk-surface) !important; color: var(--lk-text); }
+  .container.py-2.py-md-4.p-0, .__feature-product-banner { background-color: transparent !important; }
+  .bg-primary-light, .my-wallet-card-content, .bg-ECF1F6, .bg-soft-primary, .bg-F1F7FF, .bg-soft-secondary { background-color: var(--lk-surface-alt) !important; }
+  del, .category-single-product-price, .refer_and_earn_section .text-secondary-color, .__color-9B9B9B, .text-9B9B9B, .product-description-label { color: var(--lk-muted-text) !important; }
+  .text-FF7D1E, .text-star { color: #21699E !important; }
+  .page-link, .page-item.disabled .page-link { background-color: var(--lk-surface); color: var(--lk-text); }
+  .page-item.active .page-link { background-color: var(--lk-primary); color: var(--lk-on-primary); }
+  .view-all-btn-text, .view-all-text { min-height: 40px; padding-inline: 14px !important; border-radius: 999px; background: none !important; color: var(--lk-primary) !important; font-size: calc(14px * var(--lk-scale, 1)); .view-btn-text { color: inherit; } }
+  .image-default-bg-color { background-color: var(--lk-surface-alt) !important; }
+  .swiper-button-next, .swiper-button-prev, .owl-nav button { color: var(--lk-primary) !important; }
+  // An arrow with nowhere to go is not shown while the pictures it belongs to are still being set out.
+  .swiper-container:not(.swiper-initialized) > :is(.swiper-button-next, .swiper-button-prev) { visibility: hidden; }
+  .bg-faded-info { background-color: var(--lk-surface-alt) !important; }
+  .card-header { border-bottom-color: var(--lk-border); }
+  .bottom-sticky_ele, .bottom-sticky4 { border-color: var(--lk-border); box-shadow: var(--lk-shadow-2); }
+  .global-loader .loader { border-color: color-mix(in srgb, var(--lk-primary) 16%, transparent); border-top-color: var(--lk-primary); &::before { background: color-mix(in srgb, var(--lk-primary) 12%, transparent); } }
+}
+html[data-lk-mode="dark"] body.lk { .text-FF7D1E, .text-star { color: #7DCCFA !important; } }
+
+body.lk .cz-sidebar-header { background: none; }
+body.lk .cz-sidebar { border: var(--lk-hairline) !important; border-radius: var(--lk-r-card) !important; box-shadow: none !important; }
+body.lk .cz-sidebar :is(.widget-list-item, .menu--caret-accordion > div, .__inline-39) { border-color: var(--lk-border) !important; }
+
+body.lk .nav--tabs { gap: 6px !important; margin-inline: auto; padding: 5px; width: max-content; max-width: 100%; border: var(--lk-hairline); border-radius: 999px; background: var(--lk-surface-alt); .nav-link { min-height: 42px; padding: 9px 22px !important; border: 0; border-radius: 999px !important; background: none; color: var(--lk-text) !important; &.active { background: var(--lk-primary) !important; color: var(--lk-on-primary) !important; } } }
+
+body.lk .flash_deal_product { position: relative; margin-bottom: 10px !important; border: var(--lk-hairline) !important; border-radius: calc(var(--lk-r-card) * .8) !important; box-shadow: none !important; overflow: hidden; :is(.for-discount-value) { top: 10px !important; inset-inline: 10px auto !important; padding: 1px 8px !important; font-size: calc(12.5px * var(--lk-scale, 1)) !important; } }
+
+body.lk .cart-table thead th, body.lk .__cart-table thead th, body.lk .table.__table thead th { border: 0 !important; background: var(--lk-surface-alt) !important; &:first-child { border-start-start-radius: 14px; border-end-start-radius: 14px; } &:last-child { border-start-end-radius: 14px; border-end-end-radius: 14px; } }
+
+body.lk .document-upload-wrapper { border-radius: var(--lk-r-card); background: var(--lk-surface-alt); color: var(--lk-text); .textbox { background: none; } }
+
+body.lk .badge.badge-info.rounded { border-radius: 999px !important; background: var(--lk-surface-alt); color: var(--lk-text); }
+
+/* The state of an order is read before anything else on its row, so its words keep to the inks that pass on their own tint. */
+@each $kind, $ink in (primary: text, info: text, success: success, warning: warning, danger: error) {
+  body.lk :is(.badge-soft-#{$kind}#{if($kind == danger, ', .badge-danger', '')}) { background-color: color-mix(in srgb, var(--lk-#{if($ink == text, primary, $ink)}) 12%, var(--lk-surface)) !important; color: var(--lk-#{$ink}) !important; }
+}
+
+// Conversations, tracking and the shops list
+body.lk {
+  .bg-section2, .info-item { background: var(--lk-surface-alt) !important; color: var(--lk-text); }
+  .other-store-logo { background: var(--lk-surface); }
+  .info-item :is(h5, h6, small) { color: var(--lk-text) !important; }
+  .info-item small { color: var(--lk-muted-text) !important; }
+  .search--brand-list .text-start, li .text-start, label.text-start, .custom-control .text-start { color: var(--lk-text); }
+  .iti__selected-dial-code, .iti__country { color: var(--lk-text); }
+  .iti__selected-country, .iti__selected-flag { background: var(--lk-surface-alt); }
+  .iti__dropdown-content, .iti__country-list { border: var(--lk-hairline); background: var(--lk-surface); color: var(--lk-text); }
+}
+
+body.lk {
+  .text-center > img { margin-inline: auto; }
+  .text-center > img[src*="coupon"], .text-center > img[src*="empty"] { filter: grayscale(1) opacity(.6); }
+  .bg-section2 { border-radius: var(--lk-r-card) !important; }
+  .info-item { border-radius: var(--lk-r-input); }
+  .__customer-sidebar :is(.active, .active-menu, .widget-list-item.active) { border-radius: var(--lk-r-input); }
+  .search-page-button i { color: var(--lk-on-primary) !important; }
+}
+
+body.lk .bootstrap-select {
+  &.form-control { padding: 0 !important; }
+  .filter-option { border: 0 !important; background: none !important; }
+  > .dropdown-toggle, > .dropdown-toggle:hover, > .dropdown-toggle:focus { height: 100%; border: 0 !important; border-radius: inherit; background-color: var(--lk-surface) !important; color: var(--lk-text) !important; font-weight: 400 !important; box-shadow: none !important; }
+  .dropdown-menu { border: var(--lk-hairline); background-color: var(--lk-surface) !important; color: var(--lk-text); }
+  .dropdown-menu .dropdown-item { background: none; color: var(--lk-text) !important; &:hover, &.active, &.selected { background-color: color-mix(in srgb, var(--lk-primary) 12%, transparent) !important; } }
+}
+
+body.lk .iti__flag { box-shadow: 0 0 0 1px var(--lk-hair-strong); } body.lk .iti__arrow { border-top-color: var(--lk-second-ink); border-bottom-color: var(--lk-second-ink); }
+body.lk .iti__selected-flag, body.lk .iti__selected-country, body.lk .iti__flag-container { border-start-start-radius: calc(var(--lk-r-input) - 1px); border-end-start-radius: calc(var(--lk-r-input) - 1px); }
+
+body.lk .opacity-50 { color: var(--lk-muted-text); opacity: 1 !important; }
+body.lk [role="link"].get-view-by-onclick { min-height: 24px; }
+
+body.lk .iti input.iti__tel-input { padding-right: 16px !important; }
+
+@each $icon in (home, bag, check, wallet, award, ticket, chat, box, truck, bell, gift, pin, help, left) { .lk-i-#{$icon}::before { @include icon($icon); } }
+
+// A picture before the word of a button stands beside it
+body.lk .btn > span:has(> svg:first-child) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; svg { flex: none; } }
+
+body.lk .product-description-label { flex: none; }

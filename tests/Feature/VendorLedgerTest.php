@@ -54,7 +54,7 @@ class VendorLedgerTest extends TestCase
             $t->unique(['seller_id', 'entry_type', 'reference_type', 'reference_id'], 'vle_idempotency_unique');
         });
 
-        $this->ledger = new VendorLedger();
+        $this->ledger = app(VendorLedger::class);
     }
 
     // ---- the balance is a consequence of the entries ----

@@ -1,28 +1,25 @@
-{{-- Shop by interest: big tiles that land on a ready-made filtered page. --}}
-
+@use('App\Services\Theme\Studio\PictureTones')
+{{-- Shop by interest: niches that lead to a list already filtered. A niche ends in the tone of its photograph and carries its words there; a circle has its name under it. --}}
 @if (count($blocks))
-    @if (!empty($s['title']) || !empty($s['eyebrow']))
-        <div class="ml-sec-head ml-reveal">
-            <div>
-                @if (!empty($s['eyebrow']))<span class="ml-eyebrow">{{ $s['eyebrow'] }}</span>@endif
-                @if (!empty($s['title']))<h2>{{ $s['title'] }}</h2>@endif
-            </div>
-        </div>
-    @endif
-    @php $interestStyle = $s['style'] ?? 'tiles'; @endphp
-    <div class="{{ $interestStyle === 'rail' ? 'ml-rail' : ($interestStyle === 'circles' ? 'ml-cat-chips ml-interests--circles' : 'ml-grid') }}">
+    @php
+        $interestStyle = $s['style'] ?? 'tiles';
+        $rowId = ($interestStyle === 'circles' && $s['arrangement'] !== 'wrap') || $interestStyle === 'rail' ? 'ml-circles-' . ($__section['id'] ?? $loop->index) : null;
+    @endphp
+    @include('theme-sections.partials.heading')
+    <div class="{{ $interestStyle === 'rail' ? 'ml-rail' : ($interestStyle === 'circles' ? 'ml-cat-chips ml-interests--circles is-' . $s['arrangement'] : 'ml-grid') }}"
+         @if ($rowId) id="{{ $rowId }}" tabindex="0" role="group" aria-label="{{ $s['title'] ?: translate('swipe_to_see_more') }}" @endif>
         @foreach ($blocks as $tile)
-            @php $tileOverlay = max(0, min(90, (int) ($tile['overlay'] ?? 35))) / 100; @endphp
             <a class="ml-tile ml-interest ml-interest--{{ $interestStyle }} ml-reveal" data-delay="{{ $loop->index % 6 }}"
-               href="{{ $tile['link'] ?: 'javascript:void(0)' }}"
-               style="color:{{ $tile['text_color'] ?: '#fff' }};min-height:var(--tb-h,260px)">
-                <img src="{{ $tile['image'] ?: $__placeholder }}" alt="{{ $tile['title'] ?? '' }}" loading="lazy">
-                <span class="ml-tile__scrim" style="background:linear-gradient(180deg,rgba(0,0,0,{{ $tileOverlay / 3 }}),rgba(0,0,0,{{ $tileOverlay }}))"></span>
-                <span class="ml-tile__body">
-                    @if (!empty($tile['eyebrow']))<span class="ml-eyebrow" style="color:inherit;opacity:.85">{{ $tile['eyebrow'] }}</span>@endif
-                    @if (!empty($tile['title']))<h4>{{ $tile['title'] }}</h4>@endif
-                    @if (!empty($tile['subtitle']))<p>{{ $tile['subtitle'] }}</p>@endif
-                </span>
+               @if ($tile['link']) href="{{ $tile['link'] }}" @endif
+               style="{{ app(PictureTones::class)->styleUnder(ink: $tile['text_color'] ?: '#ffffff', address: ($tile['image_mobile'] ?? null) ?: ($tile['image'] ?? null), edge: 'bottom') }}--lk-over:{{ max(0, min(90, (int) ($tile['overlay'] ?? 35))) / 100 }};min-height:var(--tb-h,260px)">
+                @include('theme-sections.partials.picture', ['card' => $tile, 'section' => $s, 'placeholder' => $__placeholder])
+                @if (!empty($tile['eyebrow']) || !empty($tile['title']) || !empty($tile['subtitle']))
+                    <span class="ml-tile__body">
+                        @if (!empty($tile['eyebrow']))<span class="ml-eyebrow">{{ $tile['eyebrow'] }}</span>@endif
+                        @if (!empty($tile['title']))<h4>{{ $tile['title'] }}</h4>@endif
+                        @if (!empty($tile['subtitle']))<p>{{ $tile['subtitle'] }}</p>@endif
+                    </span>
+                @endif
             </a>
         @endforeach
     </div>

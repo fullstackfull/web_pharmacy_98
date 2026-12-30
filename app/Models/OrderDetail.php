@@ -2,8 +2,13 @@
 
 namespace App\Models;
 
+use App\Services\Catalog\ProductAsOthersReadIt;
+use App\Services\DigitalFileAddressService;
+use App\Services\Privacy\ReaderOfTheAnswer;
 use App\Traits\StorageTrait;
 use Illuminate\Database\Eloquent\Model;
+use App\Models\Scopes\StaffCountryOrderScope;
+use App\Services\Staff\StaffCountryScope;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
@@ -41,12 +46,18 @@ class OrderDetail extends Model
 {
     use StorageTrait;
 
+    private const THE_FILE_ITS_BUYER_PAID_FOR = [
+        'digital_file_after_sell' => null,
+        'digital_file_after_sell_full_url' => ['key' => null, 'path' => null, 'status' => 404],
+    ];
+
     protected $fillable = [
         'product_id',
         'order_id',
         'product_details',
         'price',
         'discount',
+        'bundle_discount',
         'qty',
         'tax',
         'tax_model',
@@ -70,6 +81,7 @@ class OrderDetail extends Model
         'order_id' => 'integer',
         'price' => 'float',
         'discount' => 'float',
+        'bundle_discount' => 'float',
         'qty' => 'integer',
         'tax' => 'float',
         'shipping_method_id' => 'integer',
@@ -81,6 +93,12 @@ class OrderDetail extends Model
         'refund_started_at' => 'datetime',
         'variation' => 'array',
     ];
+
+    /** The in-house shop's lines carry seller_id 1 too, so the line's own seller_id is not enough: its order must be a seller's order. */
+    public function scopeOfSeller($query, int|string $sellerId): void
+    {
+        $query->where('seller_id', $sellerId)->whereHas('order', fn ($orderQuery) => $orderQuery->where('seller_is', 'seller'));
+    }
 
     public function product(): BelongsTo
     {
@@ -149,11 +167,74 @@ class OrderDetail extends Model
 
     public function getDigitalFileAfterSellFullUrlAttribute(): string|null|array
     {
-        $value = $this->digital_file_after_sell;
-        if (count($this->storage) > 0) {
-            $storage = $this->storage->where('key', 'digital_file_after_sell')->first();
+        $storageType = $this->digitalFileAfterSellStorageType();
+
+        return app(DigitalFileAddressService::class)->privateAnswer(name: $this->digital_file_after_sell, kind: 'order-line', id: $this->id, storageType: $storageType)
+            ?? $this->storageLink('product/digital-product', $this->digital_file_after_sell, $storageType);
+    }
+
+    /** The copy of the product is written whole, whoever's request writes it: the profit of the sale is read from the cost in it. */
+    public function setProductDetailsAttribute(mixed $value): void
+    {
+        $this->attributes['product_details'] = $value instanceof Model ? ReaderOfTheAnswer::writingARecord(write: fn (): string => $value->toJson()) : $value;
+    }
+
+    public function attributesToArray(): array
+    {
+        $attributes = parent::attributesToArray();
+
+        $reader = app(ReaderOfTheAnswer::class);
+        $isPaid = !$this->namesAFile() || $reader->readsEverything() || $reader->isTheShop(sellerId: $this->seller_id) || $this->isOfAPaidOrder();
+
+        if (isset($attributes['product_details'])) {
+            $attributes['product_details'] = app(ProductAsOthersReadIt::class)->storedCopyForTheReader(copy: $attributes['product_details'], isPaid: $isPaid);
         }
-        return $this->storageLink('product/digital-product', $value, $storage['value'] ?? 'public');
+
+        if (!$isPaid || $reader->isARider()) {
+            $attributes = array_replace($attributes, array_intersect_key(self::THE_FILE_ITS_BUYER_PAID_FOR, $attributes));
+        }
+
+        return $attributes;
+    }
+
+    /** The product of the line the way it was when the order was placed. */
+    public function productSnapshot(): array
+    {
+        $snapshot = $this->product_details;
+
+        return is_array($snapshot) ? $snapshot : (array) json_decode((string) $snapshot, true);
+    }
+
+    /** A buyer is told where the file of a line is once the order is paid. The order is not loaded into the line, which would then answer with it. */
+    public function isOfAPaidOrder(): bool
+    {
+        $status = $this->relationLoaded('order') ? $this->order?->payment_status : $this->order()->value('payment_status');
+
+        return $status === 'paid';
+    }
+
+    private function namesAFile(): bool
+    {
+        return !empty($this->digital_file_after_sell) || !empty($this->productSnapshot()['digital_file_ready']);
+    }
+
+    /** Whether the line delivers the ready file its snapshot names (otherwise it delivers the file that was uploaded after the sale). */
+    public function deliversTheReadyFile(): bool
+    {
+        $product = $this->productSnapshot();
+
+        return ($product['digital_product_type'] ?? null) == 'ready_product' && !empty($product['digital_file_ready']);
+    }
+
+    /** The name of the file the line delivers: the ready file its snapshot names, or the file uploaded after the sale. */
+    public function deliveredDigitalFile(): ?string
+    {
+        return $this->deliversTheReadyFile() ? $this->productSnapshot()['digital_file_ready'] : $this->digital_file_after_sell;
+    }
+
+    public function digitalFileAfterSellStorageType(): string
+    {
+        return $this->storage->where('key', 'digital_file_after_sell')->first()['value'] ?? 'public';
     }
 
     protected $with = ['storage'];
@@ -162,6 +243,7 @@ class OrderDetail extends Model
     protected static function boot(): void
     {
         parent::boot();
+        static::addGlobalScope(new StaffCountryOrderScope(subject: StaffCountryScope::SUBJECT_ORDER_LINES, orderIdColumn: 'order_id'));
         static::saved(function ($model) {
             if ($model->isDirty('digital_file_after_sell')) {
                 $storage = config('filesystems.disks.default') ?? 'public';

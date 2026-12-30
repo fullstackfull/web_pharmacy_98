@@ -6,6 +6,7 @@ use App\Models\ShippingZone;
 use App\Services\Marketplace\ShippingRateService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\BuildsTheSettingsTable;
 use Tests\TestCase;
 
 /**
@@ -18,11 +19,14 @@ use Tests\TestCase;
  */
 class ShippingZoneTest extends TestCase
 {
+    use BuildsTheSettingsTable;
+
     private ShippingRateService $svc;
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->buildTheSettingsTable();
 
         Schema::dropIfExists('shipping_zones');
         Schema::create('shipping_zones', function (Blueprint $t) {

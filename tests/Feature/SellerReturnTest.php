@@ -36,7 +36,7 @@ class SellerReturnTest extends TestCase
         foreach ([
             'return_shipments', 'stock_movements', 'order_details', 'refund_requests', 'orders',
             'products', 'sellers', 'translations', 'vendor_ledger_entries', 'business_settings',
-            'audit_logs',
+            'audit_logs', 'storages',
         ] as $table) {
             Schema::dropIfExists($table);
         }
@@ -49,11 +49,11 @@ class SellerReturnTest extends TestCase
         });
         Schema::create('translations', function (Blueprint $table) {
             $table->id();
-            $table->string('translationable_type')->nullable();
-            $table->unsignedBigInteger('translationable_id')->nullable();
-            $table->string('locale')->nullable();
+            $table->string('translationable_type');
+            $table->unsignedBigInteger('translationable_id');
+            $table->string('locale');
             $table->string('key')->nullable();
-            $table->text('value')->nullable();
+            $table->longText('value');
             $table->timestamps();
         });
         Schema::create('sellers', function (Blueprint $table) {
@@ -61,14 +61,15 @@ class SellerReturnTest extends TestCase
             $table->string('f_name')->nullable();
             $table->string('l_name')->nullable();
             $table->string('status', 20)->default('approved');
-            $table->string('auth_token')->nullable();
+            $table->text('auth_token')->nullable();
+            $table->timestamp('deleted_at')->nullable();
             $table->timestamps();
         });
         Schema::create('products', function (Blueprint $table) {
             $table->id();
             $table->string('added_by', 20)->default('seller');
             $table->unsignedBigInteger('user_id')->nullable();
-            $table->string('name')->nullable();
+            $table->string('name');
             $table->decimal('unit_price', 24, 3)->default(0);
             $table->integer('current_stock')->default(0);
             $table->timestamps();
@@ -79,7 +80,7 @@ class SellerReturnTest extends TestCase
             $table->unsignedBigInteger('product_id')->nullable();
             $table->unsignedBigInteger('seller_id')->nullable();
             $table->integer('qty')->default(1);
-            $table->text('product_details')->nullable();
+            $table->longText('product_details');
             $table->boolean('is_stock_decreased')->default(1);
             $table->timestamps();
         });
@@ -87,17 +88,25 @@ class SellerReturnTest extends TestCase
         Schema::create('orders', function (Blueprint $table) {
             $table->id();
             $table->unsignedBigInteger('seller_id')->nullable();
-            $table->string('seller_is', 20)->default('seller');
+            $table->string('seller_is', 20)->default('seller')->nullable();
             $table->timestamps();
         });
         Schema::create('refund_requests', function (Blueprint $table) {
             $table->id();
-            $table->unsignedBigInteger('order_id')->nullable();
-            $table->unsignedBigInteger('order_details_id')->nullable();
-            $table->unsignedBigInteger('customer_id')->nullable();
-            $table->unsignedBigInteger('product_id')->nullable();
+            $table->unsignedBigInteger('order_id');
+            $table->unsignedBigInteger('order_details_id');
+            $table->unsignedBigInteger('customer_id');
+            $table->unsignedBigInteger('product_id');
             $table->string('status', 30)->default('pending');
-            $table->text('refund_reason')->nullable();
+            $table->longText('refund_reason');
+            $table->timestamps();
+        });
+        Schema::create('storages', function (Blueprint $table) {
+            $table->id();
+            $table->string('data_type');
+            $table->string('data_id', 100);
+            $table->string('key')->nullable();
+            $table->string('value');
             $table->timestamps();
         });
         Schema::create('stock_movements', function (Blueprint $table) {
@@ -156,14 +165,19 @@ class SellerReturnTest extends TestCase
             ['id' => 1, 'f_name' => 'Owner', 'l_name' => 'One', 'status' => 'approved', 'auth_token' => self::OWNER_TOKEN],
             ['id' => 2, 'f_name' => 'Rival', 'l_name' => 'Two', 'status' => 'approved', 'auth_token' => self::RIVAL_TOKEN],
         ]);
+        DB::table('orders')->insert(['id' => 1, 'seller_id' => 1, 'seller_is' => 'seller']);
     }
 
     private function product(int $sellerId = 1, int $stock = 10): Product
     {
-        return Product::forceCreate([
+        $product = Product::forceCreate([
             'added_by' => 'seller', 'user_id' => $sellerId, 'name' => 'Widget',
             'unit_price' => 100, 'current_stock' => $stock,
         ]);
+        // The line of the stock it was listed with is not what these tests are about.
+        StockMovement::query()->where('product_id', $product->id)->delete();
+
+        return $product;
     }
 
     private function rma(array $attributes = []): ReturnShipment
@@ -304,7 +318,7 @@ class SellerReturnTest extends TestCase
     public function test_the_return_shows_what_the_refund_did_to_the_balance(): void
     {
         $lineId = DB::table('order_details')->insertGetId([
-            'order_id' => 1, 'product_id' => 1, 'seller_id' => 1, 'qty' => 1,
+            'order_id' => 1, 'product_id' => 1, 'seller_id' => 1, 'qty' => 1, 'product_details' => '{}',
             'created_at' => now(), 'updated_at' => now(),
         ]);
         $rma = $this->rma(['order_details_id' => $lineId]);
@@ -393,7 +407,10 @@ class SellerReturnTest extends TestCase
         ])->save();
 
         $refund = new \App\Models\RefundRequest();
-        $refund->forceFill(['order_id' => 2, 'order_details_id' => $line->id, 'status' => 'approved'])->save();
+        $refund->forceFill([
+            'order_id' => 2, 'order_details_id' => $line->id, 'customer_id' => 3,
+            'product_id' => 9, 'status' => 'approved', 'refund_reason' => 'Damaged',
+        ])->save();
 
         // Nothing is coming back, and an RMA for it would be a return that can never be received.
         $this->assertNull(app(ReturnLogisticsService::class)->openForApprovedRefund($refund, $line, sellerId: 1));

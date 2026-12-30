@@ -1,8 +1,9 @@
 @extends('payment.layouts.master')
 
 @section('content')
-    <div>
-        <h1 class="text-center">{{ "Please do not refresh this page..." }}</h1>
+    <div class="lk-card">
+        @include('payment.layouts._on-the-way', ['provider' => 'Paytm', 'payment' => $data])
+        <p class="lk-later"><button type="submit" form="form" class="lk-button lk-button--quiet">{{ translate('go_on_if_nothing_happens') }}</button></p>
     </div>
 
     <form method="post" action="<?php echo \Illuminate\Support\Facades\Config::get('paytm_config.PAYTM_TXN_URL') ?>" id="form">

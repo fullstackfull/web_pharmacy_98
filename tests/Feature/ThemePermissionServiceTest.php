@@ -29,7 +29,7 @@ class ThemePermissionServiceTest extends TestCase
             public function __construct(int $roleId, array $access)
             {
                 $this->admin_role_id = $roleId;
-                $this->role = (object) ['module_access' => json_encode($access)];
+                $this->role = (object) ['module_access' => json_encode($access), 'status' => 1];
             }
 
             public function getAuthIdentifierName() { return 'id'; }
@@ -46,7 +46,7 @@ class ThemePermissionServiceTest extends TestCase
 
     private function svc(): ThemePermissionService
     {
-        return new ThemePermissionService();
+        return app(ThemePermissionService::class);
     }
 
     public function test_guest_has_no_theme_permissions(): void

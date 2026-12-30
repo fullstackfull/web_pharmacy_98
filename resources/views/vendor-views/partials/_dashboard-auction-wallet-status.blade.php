@@ -1,62 +1,21 @@
 @php
-    $auctionWalletCards = [
-        [
-            'label' => translate('Total_Earning'),
-            'amount' => $dashboardData['auction_total_earning'] ?? 0,
-            'image' => 'public/assets/back-end/img/auction-total-earning.png',
-        ],
-        [
-            'label' => translate('Vat_Collected'),
-            'amount' => $dashboardData['auction_total_vat'] ?? 0,
-            'image' => 'public/assets/back-end/img/aw.png',
-        ],
-        [
-            'label' => translate('Total_Shipping'),
-            'amount' => $dashboardData['auction_total_shipping'] ?? 0,
-            'image' => 'public/assets/back-end/img/shipping_method.png',
-        ],
-        [
-            'label' => translate('Withdrawable_Balance'),
-            'amount' => $dashboardData['auction_withdrawable_balance'] ?? 0,
-            'image' => 'public/assets/back-end/img/balance.png',
-        ],
-        [
-            'label' => translate('Pending_Withdraw'),
-            'amount' => $dashboardData['auction_pending_withdraw'] ?? 0,
-            'image' => 'public/assets/back-end/img/withdraw.png',
-        ],
-        [
-            'label' => translate('Commission_Given'),
-            'amount' => $dashboardData['auction_total_commission_given'] ?? 0,
-            'image' => 'public/assets/back-end/img/tcg.png',
-        ],
-        [
-            'label' => translate('Pending_Commission'),
-            'amount' => $dashboardData['auction_pending_commission'] ?? 0,
-            'image' => 'public/assets/back-end/img/pending.png',
-        ],
-        [
-            'label' => translate('Order_Pending'),
-            'amount' => $dashboardData['auction_total_pending_amount'] ?? 0,
-            'image' => 'public/assets/back-end/img/pw.png',
-        ],
-    ];
+    $written = fn (mixed $amount): string => setCurrencySymbol(amount: usdToDefaultCurrency(amount: $amount), currencyCode: getCurrencyCode(type: 'default'));
 @endphp
-
-@foreach($auctionWalletCards as $card)
-    <div class="{{ $loop->iteration <= 2 ? 'col-md-6' : 'col-md-6 col-lg-4' }}">
-        <div class="card card-body h-100 justify-content-center">
-            <div class="d-flex gap-2 justify-content-between align-items-center">
-                <div class="d-flex flex-column align-items-start">
-                    <h3 class="mb-1 fz-24">
-                        {{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $card['amount']), currencyCode: getCurrencyCode(type: 'default')) }}
-                    </h3>
-                    <div class="text-capitalize mb-0">{{ $card['label'] }}</div>
-                </div>
-                <div>
-                    <img width="40" src="{{ dynamicAsset(path: $card['image']) }}" alt="{{ $card['label'] }}">
-                </div>
-            </div>
+<section class="k-pane k-purse k-purse--auction">
+    <div class="k-purse__one">
+        @include('vendor-views.dashboard.partials._jar', ['key' => 'auction', 'free' => $dashboardData['auction_withdrawable_balance'] ?? 0, 'held' => $dashboardData['auction_total_pending_amount'] ?? 0, 'away' => $dashboardData['auction_pending_withdraw'] ?? 0])
+        <div class="k-purse__said">
+            <h2>{{ translate('auction_Wallet') }}</h2>
+            <p class="k-purse__lead"><b class="k-num">{{ $written($dashboardData['auction_total_earning'] ?? 0) }}</b> <span>{{ translate('total_Earning') }}</span></p>
         </div>
     </div>
-@endforeach
+    <x-k.facts :items="[
+        [translate('withdrawable_balance'), $written($dashboardData['auction_withdrawable_balance'] ?? 0)],
+        [translate('Pending_Withdraw'), $written($dashboardData['auction_pending_withdraw'] ?? 0)],
+        [translate('Vat_Collected'), $written($dashboardData['auction_total_vat'] ?? 0)],
+        [translate('Total_Shipping'), $written($dashboardData['auction_total_shipping'] ?? 0)],
+        [translate('commission_Given'), $written($dashboardData['auction_total_commission_given'] ?? 0)],
+        [translate('Pending_Commission'), $written($dashboardData['auction_pending_commission'] ?? 0)],
+        [translate('Order_Pending'), $written($dashboardData['auction_total_pending_amount'] ?? 0)],
+    ]" lines class="k-purse__counted" />
+</section>

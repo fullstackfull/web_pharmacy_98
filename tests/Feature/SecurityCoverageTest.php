@@ -43,7 +43,7 @@ class SecurityCoverageTest extends TestCase
             $table->json('after')->nullable();
             $table->json('context')->nullable();
             $table->string('ip_address', 64)->nullable();
-            $table->string('user_agent', 512)->nullable();
+            $table->text('user_agent')->nullable();
             $table->timestamps();
         });
     }
@@ -194,6 +194,8 @@ class SecurityCoverageTest extends TestCase
         $required->setAccessible(true);
 
         $request = \Illuminate\Http\Request::create('/vendor/analytics', 'GET');
+        // The map reads the address of the route and never the one a client typed.
+        $request->setRouteResolver(static fn (): \Illuminate\Routing\Route => new \Illuminate\Routing\Route(['GET'], '/vendor/analytics', []));
 
         $this->assertSame('finance.view', $required->invoke($middleware, $request));
     }

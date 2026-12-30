@@ -34,15 +34,19 @@ class CartShippingRepository implements CartShippingRepositoryInterface
     {
        return $this->cartShipping->with($relations)
            ->when(isset($searchValue), function ($query) use ($searchValue) {
-               return $query->where('cart_group_id', 'like', "%$searchValue%")
-                   ->orWhere('shipping_method_id', 'like', "%$searchValue%");
+               $query->where(function ($query) use ($searchValue) {
+                   return $query->where('cart_group_id', 'like', "%$searchValue%")
+                       ->orWhere('shipping_method_id', 'like', "%$searchValue%");
+               });
            })
            ->where($filters)->get();
     }
 
     public function update(string $id, array $data): bool
     {
-        return $this->cartShipping->find($id)->update($data);
+        $cartShipping = $this->cartShipping->find($id);
+
+        return $cartShipping ? $cartShipping->update($data) : false;
     }
 
     public function updateWhere(array $params, array $data): bool

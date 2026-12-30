@@ -2,7 +2,7 @@
     <div
         class="select-product-item media gap-3 border-bottom py-3 cursor-pointer action-select-product align-items-center">
         <div class="media-body d-flex flex-column gap-1 text-start">
-            <h5 class="text-capitalize mb-1 product-name">{{ translate('All Products') }}</h5>
+            <h5 class="text-capitalize mb-1 product-name">{{ translate('all_Products') }}</h5>
         </div>
     </div>
     @foreach($products as $product)
@@ -14,12 +14,12 @@
                  alt="">
             <div class="media-body d-flex flex-column gap-1">
                 <h6 class="product-id" hidden>{{$product['id']}}</h6>
-                <h6 class="fz-13 mb-1 text-truncate custom-width product-name ">{{$product['name']}}</h6>
-                @if(!empty($product?->category?->name))
-                    <div class="fs-10">{{ translate('category') }}: {{ $product?->category?->name ?? 'N/a' }}</div>
+                <h6 class="fz-13 mb-1 text-truncate custom-width product-name ">{{$product->nameForItsReader()}}</h6>
+                @if(!empty($product?->category?->default_name))
+                    <div class="fs-10">{{ translate('category') }}: {{ $product?->category?->default_name ?? 'N/a' }}</div>
                 @endif
-                @if(!empty($product?->brand?->name))
-                    <div class="fs-10">{{ translate('brand_Name') }}: {{ $product?->brand?->name }}</div>
+                @if(!empty($product?->brand?->default_name))
+                    <div class="fs-10">{{ translate('brand_Name') }}: {{ $product?->brand?->default_name }}</div>
                 @endif
                 @if ($product->added_by == 'admin' && !empty(getInHouseShopConfig(key:'name')))
                     <div class="fs-10">{{ translate('vendor') }}: {{ getInHouseShopConfig(key:'name') }}</div>

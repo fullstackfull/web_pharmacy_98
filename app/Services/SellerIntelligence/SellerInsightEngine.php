@@ -3,9 +3,11 @@
 namespace App\Services\SellerIntelligence;
 
 use App\Models\SellerInsight;
+use App\Services\Marketplace\InsightsInTheGrant;
 use App\Services\SellerIntelligence\Severity\ImpactSignals;
 use App\Services\SellerIntelligence\Severity\SellerBaselineProvider;
 use App\Services\SellerIntelligence\Severity\SeverityEngine;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 
@@ -30,6 +32,7 @@ class SellerInsightEngine
         iterable $producers = [],
         private readonly ?SeverityEngine $severity = null,
         private readonly ?SellerBaselineProvider $baselines = null,
+        private readonly ?InsightsInTheGrant $grant = null,
     ) {
         $this->producers = $producers instanceof \Traversable ? iterator_to_array($producers) : $producers;
     }
@@ -97,8 +100,7 @@ class SellerInsightEngine
             return collect();
         }
 
-        return SellerInsight::query()
-            ->forSeller($sellerId)
+        return $this->insightsOf($sellerId)
             ->open()
             ->when($types, fn ($query, $only) => $query->whereIn('type', $only))
             ->when($severity, fn ($query, $level) => $query->where('severity', $level))
@@ -116,6 +118,14 @@ class SellerInsightEngine
             ->values();
     }
 
+    /** The insights of a seller that whoever is asking may read: those of the markets they hold (k:206). */
+    private function insightsOf(int|string $sellerId): Builder
+    {
+        $insights = SellerInsight::query()->forSeller($sellerId);
+
+        return $this->grant?->narrow(insights: $insights, sellerId: $sellerId) ?? $insights;
+    }
+
     /** How many open insights this seller has, by severity — what a home badge needs. */
     public function counts(int|string $sellerId): array
     {
@@ -125,7 +135,7 @@ class SellerInsightEngine
             return $counts + ['total' => 0];
         }
 
-        foreach (SellerInsight::forSeller($sellerId)->open()->get(['severity']) as $insight) {
+        foreach ($this->insightsOf($sellerId)->open()->get(['severity']) as $insight) {
             if (array_key_exists($insight->severity, $counts)) {
                 $counts[$insight->severity]++;
             }
@@ -190,6 +200,7 @@ class SellerInsightEngine
             'first_detected_at' => $existing?->first_detected_at ?? now(),
             'last_detected_at' => now(),
             'detection_count' => ($existing?->detection_count ?? 0) + 1,
+            'escalation_level' => $existing?->escalation_level ?? 0,
         ];
 
         $scored = $this->scored($draft, $existing, $history['detection_count']);
@@ -211,8 +222,32 @@ class SellerInsightEngine
                 'status' => $this->statusFor($existing),
             ],
         );
+        $attributes = array_merge($attributes, $this->raisedBy(existing: $existing, attributes: $attributes));
 
         SellerInsight::updateOrCreate(['fingerprint' => $draft->fingerprint()], $attributes);
+    }
+
+    /**
+     * What {@see IssueEscalationService} raised stays raised while the issue stands: a sweep that measured it afresh every hour put the severity
+     * back within the hour. It may still be measured worse than it was raised to.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @return array<string, mixed>
+     */
+    private function raisedBy(?SellerInsight $existing, array $attributes): array
+    {
+        $escalations = $existing?->metadata['escalations'] ?? [];
+
+        if ($escalations === [] || !$existing->isLive()) {
+            return [];
+        }
+
+        $rank = SellerInsight::SEVERITY_ORDER;
+
+        return [
+            'severity' => $rank[$existing->severity] < $rank[$attributes['severity']] ? $existing->severity : $attributes['severity'],
+            'metadata' => array_merge($attributes['metadata'] ?? [], ['escalations' => $escalations]),
+        ];
     }
 
     /**
@@ -256,7 +291,7 @@ class SellerInsightEngine
             'impact_score' => $score,
             // The arithmetic that produced it, so "why is this critical" has an answer that is not
             // "because the system said so".
-            'metadata' => array_merge($draft->metadata ?? [], ['score_breakdown' => $this->severity->breakdown($signals)]),
+            'metadata' => array_merge($draft->kept() ?? [], ['impact_currency' => $draft->impactCurrency, 'score_breakdown' => $this->severity->breakdown($signals)]),
         ];
     }
 

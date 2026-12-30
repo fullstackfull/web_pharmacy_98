@@ -2,14 +2,33 @@
 
 namespace App\Http\Controllers\Customer;
 
+use App\Services\Payments\PricesAPaymentStartedWith;
+use App\Services\Checkout\WhatTheCustomerPays;
+use App\Services\Payments\Bnpl\BnplMode;
+use App\Services\Payments\Bnpl\BnplOffer;
+use App\Services\Payments\CheckoutCurrency;
+use App\Services\Marketplace\PaymentRoutingService;
+use Illuminate\Support\Facades\Schema;
+use function App\Utils\payment_gateways;
+use App\Enums\Address\AddressChannel;
 use App\Events\OrderEditDuePaymentEvent;
+use App\Services\Address\OrderAddressService;
 use App\Services\Analytics\Analytics;
+use App\Services\Checkout\BundleOffers;
+use App\Services\Identity\GuestIdentifier;
+use App\Services\Identity\RegisteredCustomer;
+use App\Services\Marketing\MarketingConsentChoice;
+use App\Services\Payments\GatewayCurrencySupport;
+use App\Services\Payments\OfferedOfflinePaymentMethod;
+use App\Services\Payments\PaymentMethodsOnTheRoute;
+use App\Services\Payments\PaymentStartRefused;
+use App\Services\Payments\WhatAPaymentIsWorth;
+use App\Services\Storefront\AcceptedLegalTexts;
+use App\Services\Storefront\StorefrontPaymentMethods;
 use App\Models\AdminWallet;
 use App\Models\Cart;
 use App\Models\CustomerWallet;
-use App\Models\OfflinePaymentMethod;
 use App\Models\Order;
-use App\Models\OrderEditHistory;
 use App\Models\Seller;
 use App\Models\User;
 use App\Library\Payer;
@@ -18,7 +37,6 @@ use App\Utils\Convert;
 use App\Utils\CustomerManager;
 use App\Utils\Helpers;
 use App\Traits\Payment;
-use App\Models\Currency;
 use App\Library\Receiver;
 use App\Utils\CartManager;
 use App\Utils\OrderManager;
@@ -26,24 +44,86 @@ use App\Models\CartShipping;
 use App\Models\ShippingType;
 use FontLib\Table\Type\name;
 use Illuminate\Http\Request;
-use App\Models\BusinessSetting;
 use App\Models\ShippingAddress;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Routing\Redirector;
-use App\Traits\PaymentGatewayTrait;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Web\UserProfileController;
 use Brian2694\Toastr\Facades\Toastr;
 use Illuminate\Http\RedirectResponse;
 use App\Library\Payment as PaymentInfo;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 
 class PaymentController extends Controller
 {
-    use Payment, PaymentGatewayTrait, OrderEditManager;
+    use Payment, OrderEditManager;
+
+    public function __construct(
+        private readonly OrderAddressService $orderAddresses,
+        private readonly GuestIdentifier $identifiers,
+        private readonly AcceptedLegalTexts $acceptedLegalTexts,
+        private readonly BundleOffers $bundleOffers,
+    ) {
+    }
+
+    /**
+     * Whether the guest this request says it is paying for is not the caller's own (A2-07), asked for the APP's channel only.
+     *
+     * The channel is chosen by `payment_request_from` in the BODY, and `payment()` answers two routes: `api/v1/digital-payment`, which
+     * carries `apiGuestCheck`, and `customer/web-payment-request`, which carries the storefront gates and no identity gate -- the
+     * website's shopper is its session, which a caller cannot write. So a caller could post `payment_request_from=app` to the website
+     * route and reach the branch that files the payment under whatever `guest_id` the body names, past the gate the app's own route runs.
+     *
+     * The check therefore sits beside the identity it guards rather than on one of the two routes. On the API route it repeats what the
+     * middleware already said, which costs one shape check and keeps the two doors from drifting apart; `GuestIdentifier` remains the one
+     * place that decides whose an identifier is, so a policy turned on there is honoured here without this file changing.
+     */
+    private function theGuestNamedIsNotTheCallers(Request $request, mixed $user): bool
+    {
+        return $user === 'offline' && !$this->identifiers->belongsToTheCaller($request['guest_id']);
+    }
+
+    /** Why the address this payment is for cannot be ordered with (not the payer's, gone, or an old Saudi address to complete first), or null when it can. */
+    private function unusableAddressMessage(Request $request, mixed $user): ?string
+    {
+        $fromApp = in_array($request['payment_request_from'], ['app']);
+        $guestId = $fromApp ? $request['guest_id'] : session('guest_id');
+
+        try {
+            $this->orderAddresses->assertOrderable(
+                shippingId: $fromApp ? $request['address_id'] : session('address_id'),
+                billingId: $fromApp ? $request['billing_address_id'] : session('billing_address_id'),
+                customerId: $user === 'offline' ? $guestId : $user->id,
+                isGuest: $user === 'offline',
+                channel: $fromApp ? AddressChannel::Api : AddressChannel::Web,
+                guestId: $guestId,
+            );
+        } catch (ValidationException $exception) {
+            return $exception->validator->errors()->first();
+        }
+
+        return null;
+    }
 
     public function payment(Request $request): JsonResponse|Redirector|RedirectResponse
     {
         $user = Helpers::getCustomerInformation($request);
+
+        // Before anything is read on this identity's behalf, and in the wording `APIGuestMiddleware` answers with, so the refusal a
+        // caller sees is the same one whichever of the two routes they came through.
+        if (in_array($request['payment_request_from'], ['app']) && $this->theGuestNamedIsNotTheCallers(request: $request, user: $user)) {
+            return response()->json(['message' => 'Unauthorized', 'errors' => [['code' => 'guest_id', 'message' => 'Unauthorized']]], 401);
+        }
+
+        // Every other payer is somebody already -- a customer by their token, the website's shopper by its session -- so a guest the request
+        // names beside that has to be theirs too. The website's form carries the shopper's id as `customer_id`, and the payer's name, phone
+        // and address are read by it below.
+        $this->identifiers->forgetAGuestTheCallerCannotProve(request: $request);
+        if ($user === 'offline' && !in_array($request['payment_request_from'], ['app'])) {
+            $this->identifiers->forgetAGuestTheCallerCannotProve(request: $request, namedIn: 'customer_id');
+        }
+
         $orderAdditionalData = [];
         $validator = Validator::make($request->all(), [
             'payment_method' => 'required',
@@ -85,6 +165,35 @@ class PaymentController extends Controller
             }
         }
 
+        // The payer is whoever the request is authenticated as. The app also sends customer_id and is_guest, and they are
+        // kept for the order that is created once the gateway reports back, so they must not name anyone else.
+        if (in_array($request['payment_request_from'], ['app'])) {
+            $request->merge($user === 'offline' ? ['customer_id' => $request['guest_id'], 'is_guest' => 1] : ['customer_id' => $user->id, 'is_guest' => 0]);
+        }
+
+        if ($addressMessage = $this->unusableAddressMessage(request: $request, user: $user)) {
+            if (in_array($request['payment_request_from'], ['app'])) {
+                return response()->json(['message' => $addressMessage, 'errors' => [['code' => 'address', 'message' => $addressMessage]]], 403);
+            }
+            Toastr::error($addressMessage);
+            return redirect()->route('checkout-details');
+        }
+
+        /*
+         * A payment the gateway can take in neither the customer's currency nor the market's own is refused, and never handed over in a
+         * third one nobody asked for (D2-V1). Asked here, at the entry point, rather than beside the conversion further down: nothing has
+         * been read or written yet, and the two answers this route already gives a refusal -- 403 with an `errors` list for the app, a
+         * message and the payment page for the website -- are the ones every refusal above uses.
+         */
+        if ($currencyMessage = $this->unusableCurrencyMessage(request: $request)) {
+            if (in_array($request['payment_request_from'], ['app'])) {
+                return response()->json(['message' => $currencyMessage, 'errors' => [['code' => 'payment-currency', 'message' => $currencyMessage]]], 403);
+            }
+            Toastr::error($currencyMessage);
+
+            return redirect()->route('checkout-payment');
+        }
+
         $cartGroupIds = CartManager::get_cart_group_ids(request: $request, type: 'checked');
         $carts = Cart::whereHas('product', function ($query) {
             return $query->active();
@@ -101,7 +210,7 @@ class PaymentController extends Controller
         if ($verifyStatus['status'] == 0 && in_array($request['payment_request_from'], ['app'])) {
             return response()->json(['errors' => ['code' => 'Check the minimum order amount requirement']], 403);
         } elseif ($verifyStatus['status'] == 0) {
-            Toastr::info('Check the minimum order amount requirement');
+            Toastr::info(translate('Check_minimum_order_amount_requirement'));
             return redirect()->route('shop-cart');
         }
 
@@ -137,7 +246,7 @@ class PaymentController extends Controller
             if (($user == 'offline' && $request['is_check_create_account'])) {
                 $getAPIProcess = self::getRegisterNewCustomerAPIProcess($request);
                 if ($getAPIProcess['status'] == 0) {
-                    return response()->json(['message' => translate('Already_registered ')], 403);
+                    return response()->json(['message' => translate('Already_registered')], 403);
                 }
                 $orderAdditionalData += [
                     'new_customer_info' => $getAPIProcess['data'],
@@ -146,6 +255,26 @@ class PaymentController extends Controller
         }
 
         $redirectLink = $this->getCustomerPaymentRequest($request, $orderAdditionalData);
+
+        /*
+         * A refusal decided while the order was being read is answered the way every refusal above it is:
+         * 403 and an `errors` list for the app, a message and a page for the browser. It used to be
+         * answered with the URL of the checkout page, which the app branch below cannot tell from a
+         * gateway's -- so a phone whose payment method a routing rule had ruled out was handed
+         * `redirect_link` pointing at the website's checkout, with a 200 and nothing saying no.
+         */
+        if ($redirectLink instanceof PaymentStartRefused) {
+            if (in_array($request['payment_request_from'], ['app'])) {
+                return response()->json([
+                    'message' => $redirectLink->message,
+                    'errors' => [['code' => $redirectLink->code, 'message' => $redirectLink->message]],
+                ], 403);
+            }
+
+            Toastr::error($redirectLink->message);
+
+            return redirect()->route($redirectLink->route);
+        }
 
         if (in_array($request['payment_request_from'], ['app'])) {
             return response()->json([
@@ -162,7 +291,7 @@ class PaymentController extends Controller
         $newCustomerRegister = [];
         $shippingAddress = ShippingAddress::where(['customer_id' => $request['guest_id'], 'is_guest' => 1, 'id' => $request->input('address_id')])->first();
         if ($request->has('address_id') && $request['address_id'] && $shippingAddress) {
-            if (User::where(['email' => $shippingAddress['email']])->orWhere(['phone' => $shippingAddress['phone']])->first()) {
+            if (RegisteredCustomer::under(email: $shippingAddress['email'], phone: $shippingAddress['phone'])) {
                 return ['status' => 0];
             } else {
                 $newCustomerRegister = [
@@ -179,7 +308,7 @@ class PaymentController extends Controller
 
         $billingAddress = ShippingAddress::where(['customer_id' => $request['guest_id'], 'is_guest' => 1, 'id' => $request->input('billing_address_id')])->first();
         if ($request['address_id'] == null && $request->has('billing_address_id') && $request['billing_address_id'] && $billingAddress) {
-            if (User::where(['email' => $billingAddress['email']])->orWhere(['phone' => $billingAddress['phone']])->first()) {
+            if (RegisteredCustomer::under(email: $billingAddress['email'], phone: $billingAddress['phone'])) {
                 return ['status' => 0];
             } else {
                 $newCustomerRegister = [
@@ -198,6 +327,53 @@ class PaymentController extends Controller
     }
 
 
+    /** What the customer is told when the chosen gateway takes neither their currency nor the market's own, or null when the payment can be charged. */
+    private function unusableCurrencyMessage(Request $request): ?string
+    {
+        $decision = app(GatewayCurrencySupport::class)->decideForRequest($request);
+
+        return $decision->refused() ? $decision->message() : null;
+    }
+
+    /** Does an active routing rule hide the chosen gateway for this order's amount and destination? */
+    private function routingHidesTheChosenMethod(string $method, float $amount, int|string|null $addressId): bool
+    {
+        /*
+         * ASK NOTHING BEFORE THERE IS ANYTHING TO ASK WITH. Until the routing-rules table exists no
+         * rule can exist either, so the answer is already known -- and reading the offered gateway
+         * list to work that out would add a query to EVERY payment start, and throw wherever
+         * addon_settings is not there. (It is always there on the platform; it is not always there in
+         * a test that builds only the tables its own feature touches, which is how this was found.)
+         *
+         * This is the same shape as the routing service's own guard, kept here as well so the cost is
+         * not paid before the feature is in use.
+         */
+        if ($method === '' || !Schema::hasTable('payment_routing_rules')) {
+            return false;
+        }
+
+        $country = $addressId ? ShippingAddress::find($addressId)?->country : null;
+        // A pay-later gateway is offered from a company's own account and is in no platform list, and the rules judge it all the same.
+        $payLater = app(BnplMode::class)->concerns($method) ? [$method] : [];
+        $offered = [...payment_gateways()->pluck('key_name')->filter()->values()->all(), ...$payLater];
+
+        return (new PaymentRoutingService())->hides(gateway: $method, availableGateways: $offered, amount: $amount, country: $country);
+    }
+
+    /** Why this basket's route does not allow the chosen way of paying, or null when it does (D2-06, D2-18). */
+    private function routeRefusesTheChosenMethod(Request $request, int|string|null $addressId): ?string
+    {
+        if (!PaymentMethodsOnTheRoute::isAsked()) {
+            return null;
+        }
+
+        return app(PaymentMethodsOnTheRoute::class)->refusalForCheckout(
+            cartGroupIds: CartManager::get_cart_group_ids(request: $request, type: 'checked'),
+            destination: $addressId === null ? null : ShippingAddress::query()->whereKey($addressId)->value('country'),
+            method: (string) $request['payment_method'],
+        );
+    }
+
     function getRegisterNewCustomer($request, $address, $shippingId = null, $billingId = null): array
     {
         return [
@@ -211,6 +387,7 @@ class PaymentController extends Controller
             'referral_code' => Helpers::generate_referer_code(),
             'shipping_id' => $shippingId,
             'billing_id' => $billingId,
+            'marketing_consent' => app(MarketingConsentChoice::class)->answersToCarry(input: $request->all()),
         ];
     }
 
@@ -325,6 +502,9 @@ class PaymentController extends Controller
         }
         $additionalData['new_customer_id'] = $getCustomerID;
         $additionalData['is_guest_in_order'] = $isGuestUserInOrder;
+        // The order is written when the gateway reports back, in a request that knows nothing of what this customer was shown.
+        $additionalData += $this->acceptedLegalTexts->toKeepWithAPayment(request: $request);
+        $additionalData[BundleOffers::KEPT_WITH_A_PAYMENT_AS] = $this->bundleOffers->onSaleTo(customerId: $user == 'offline' ? null : (int) $user['id']);
 
         if (in_array($request['payment_request_from'], ['app'])) {
             $couponCode = $request['coupon_code'] ?? '';
@@ -337,7 +517,10 @@ class PaymentController extends Controller
             'coupon_code' => $couponCode,
             'requestObj' => $request,
         ]);
-        $paymentAmount = collect($vendorWiseCartList)->sum('order_amount_with_tax');
+        $paymentAmount = WhatTheCustomerPays::ofTheOrders($vendorWiseCartList);
+        $additionalData[PricesAPaymentStartedWith::KEPT_WITH_A_PAYMENT_AS] = PricesAPaymentStartedWith::ofTheBasket(vendorWiseCartList: $vendorWiseCartList);
+        // Taken before the amount is turned into the currency a gateway is asked for: a routing limit is typed in the shop's own (d:614).
+        $totalInTheShopsCurrency = usdAmountInDefaultCurrency(amount: $paymentAmount);
 
         if ($customer == 'offline') {
             $address = ShippingAddress::where(['customer_id' => $request['customer_id'], 'is_guest' => 1])->latest()->first();
@@ -369,14 +552,59 @@ class PaymentController extends Controller
             }
         }
 
-        $currency_model = getWebConfig(name: 'currency_model');
-        if ($currency_model == 'multi_currency') {
-            $currentCurrency = $request['current_currency_code'] ?? session('currency_code');
-            $currency_code = $this->getPaymentGatewayCurrencyCode(key: $request['payment_method'], currentCurrency: $currentCurrency);
+        $currency_code = app(GatewayCurrencySupport::class)->decideForRequest($request)->chargedIn();
+        if (getWebConfig(name: 'currency_model') == 'multi_currency') {
             $paymentAmount = usdToAnotherCurrencyConverter(currencyCode: $currency_code, amount: $paymentAmount);
-        } else {
-            $default = getWebConfig(name: 'system_default_currency');
-            $currency_code = Currency::find($default)->code;
+        }
+
+        /*
+         * A routing rule that hides this gateway must refuse the payment, not merely hide the button
+         * (D2-06). A customer who was offered the method before the rule was written, who kept a
+         * checkout page open, or who posts the method straight to this route would otherwise be handed
+         * to a gateway the rules say must not take this order -- and the money moves before anything
+         * notices. Judged with the order in front of us, so amount-bound and country-bound rules count
+         * here even though the global config answer could not decide them.
+         *
+         * Only a gateway the platform offers at all is judged: whether an unknown gateway may start a
+         * payment is a different question with its own answer, and this must not take it over.
+         */
+        if ($this->routingHidesTheChosenMethod(method: (string) $request['payment_method'], amount: (float) $totalInTheShopsCurrency, addressId: $additionalData['address_id'] ?? null)) {
+            return new PaymentStartRefused(
+                code: 'payment-method',
+                message: translate('this_payment_method_is_not_available_for_this_order'),
+                route: 'checkout-payment',
+            );
+        }
+
+        /*
+         * And the ROUTE, which a routing rule cannot express (D2-06, D2-18): a rule names the destination, the amount and the shop, and
+         * a route is the PAIR -- the market the goods leave and the country they arrive in. A cross-border payment may use only the
+         * methods its route allows, and that has to be refused at the start as well as hidden in the list, for the same reason the rule
+         * above is: a customer who kept a page open, or who posts the method straight to this route, would otherwise be handed to a
+         * gateway the route does not allow and the money would move before anything noticed. Off by default, when it answers null
+         * before reading anything.
+         */
+        if ($routeRefusal = $this->routeRefusesTheChosenMethod(request: $request, addressId: $additionalData['address_id'] ?? null)) {
+            return new PaymentStartRefused(
+                code: 'payment-method',
+                message: translate($routeRefusal),
+                route: 'checkout-payment',
+            );
+        }
+
+        // And a method that is paid later only while it is offered for this very order: its market, its currency, its amount (D2-09). The page that
+        // listed it may be an hour old, and the app lists methods without knowing an amount at all.
+        if (app(BnplOffer::class)->refusesToTake(
+            gateway: (string) $request['payment_method'],
+            chargedIn: (string) $currency_code,
+            amount: $paymentAmount,
+            shoppingIn: $request['current_currency_code'] ?? session('currency_code'),
+        )) {
+            return new PaymentStartRefused(
+                code: 'payment-method',
+                message: translate('this_payment_method_is_not_available_for_this_order'),
+                route: 'checkout-payment',
+            );
         }
 
         $paymentInfo = new PaymentInfo(
@@ -419,8 +647,18 @@ class PaymentController extends Controller
             return back();
         }
 
+        $typedIn = CheckoutCurrency::forOrder(
+            shoppingIn: is_string($request['current_currency_code']) ? $request['current_currency_code'] : session('currency_code')
+        );
+
         $validator = Validator::make($request->all(), [
-            'amount' => 'required',
+            // `numeric`, because the figure is never checked again as text: Convert::usdPaymentModule -> WhatAPaymentIsWorth::storedUnitsFor
+            // ends in floatval(), which READS a string it cannot parse rather than refusing it -- "1,000" is 1.0, so a customer naming a
+            // thousand would have every refusal, conversion and gateway call below read one. The smallest coin of the currency it is typed
+            // in (0.01 of a riyal, 0.001 of a dinar) is the figure's own floor: a shop whose customer-settings screen has never been saved
+            // has no minimum and no maximum, and `0 >= 0 && 0 <= 0` let a top-up for nothing start. The sibling money writers ask the same
+            // way (SellerPayoutController, DeliveryManCashCollectController).
+            'amount' => 'required|numeric|min:' . smallestUnitOf(currencyCode: $typedIn),
             'payment_method' => 'required',
             'payment_platform' => 'required',
         ]);
@@ -437,16 +675,28 @@ class PaymentController extends Controller
             }
         }
 
+        // Same question as the payment start, same answer, in the shape this method's own refusals use.
+        if ($currencyMessage = $this->unusableCurrencyMessage(request: $request)) {
+            if (in_array($request['payment_request_from'], ['app'])) {
+                return response()->json(['message' => $currencyMessage], 403);
+            }
+            Toastr::error($currencyMessage);
+
+            return back();
+        }
+
+        $currencySupport = app(GatewayCurrencySupport::class);
+        $currentCurrency = $currencySupport->customersCurrencyCode($request);
+        $currency_code = $currencySupport->decideForRequest($request)->chargedIn();
         $paymentAmount = $request['amount'];
-        $currency_model = getWebConfig(name: 'currency_model');
-        if ($currency_model == 'multi_currency') {
-            $currentCurrency = $request['current_currency_code'] ?? session('currency_code');
-            $currency_code = $this->getPaymentGatewayCurrencyCode(key: $request['payment_method'], currentCurrency: $currentCurrency);
-            $paymentAmount = usdToAnotherCurrencyConverter(currencyCode: $currency_code, amount: Convert::usdPaymentModule($request['amount'], $currentCurrency));
-        } else {
-            $default = getWebConfig(name: 'system_default_currency');
-            $currency_code = Currency::find($default)->code;
-            $currentCurrency = $currency_code;
+        if (getWebConfig(name: 'currency_model') == 'multi_currency') {
+            // The figure comes through the guard: it is what the gateway will be asked for and what the credit will be written at, and
+            // under `multi_currency` the two readings of a payment disagree by the rate of the default currency (E-V1). A top-up is
+            // refused rather than started at a figure nobody has decided; where the readings agree the figure is today's, to the digit.
+            $paymentAmount = usdToAnotherCurrencyConverter(
+                currencyCode: $currency_code,
+                amount: WhatAPaymentIsWorth::storedUnitsWhereMoneyMoves(amount: $request['amount'], currency: $currentCurrency, path: 'wallet_top_up_start'),
+            );
         }
 
         $minimumAddFundAmount = getWebConfig(name: 'minimum_add_fund_amount') ?? 0;
@@ -466,8 +716,12 @@ class PaymentController extends Controller
         }
 
         $additional_data = [
-            'business_name' => BusinessSetting::where(['type' => 'company_name'])->first()->value,
-            'business_logo' => getWebConfig('company_web_logo')['path'],
+            // Read the way getCustomerPaymentRequest() reads them. A shop whose website-setup screen nobody has opened has no
+            // `company_name` and no `company_web_logo` row at all: the name was read off `->first()->value`, which raised on
+            // the missing row, and the logo was indexed out of a null -- a 500 at the moment the customer pressed pay.
+            // getStorageImages() answers a placeholder for a shop with no logo.
+            'business_name' => getWebConfig(name: 'company_name'),
+            'business_logo' => getStorageImages(path: getWebConfig('company_web_logo'), type: 'shop'),
             'payment_mode' => $request->has('payment_platform') ? $request->payment_platform : 'web',
         ];
 
@@ -533,16 +787,34 @@ class PaymentController extends Controller
         }
 
         $validated = $validator->validated();
+        app(StorefrontPaymentMethods::class)->assertChoiceIsNotSwitchedOff(choice: (string) $validated['payment_method']);
+
         $order = Order::find($validated['order_id']);
         if (!$order) {
             Toastr::error(translate('Order_not_found'));
             return back();
         }
 
-        $orderEditHistory = OrderEditHistory::where('order_id', $validated['order_id'])->latest('created_at')->first();
-        $customer = Helpers::getCustomerInformation($request);
+        $customer = auth('customer')->user() ?? 'offline';
+        if (!$this->mayPayEditOrderDue(order: $order, customer: $customer, paymentMethod: $validated['payment_method'])) {
+            if ($request->payment_request_from === 'app') {
+                return response()->json(['errors' => [['code' => 'order_id', 'message' => translate('Order_not_found')]]]);
+            }
+            Toastr::error(translate('Order_not_found'));
+            return back();
+        }
 
-        if ($validated['payment_method'] === 'wallet' && $customer != 'offline') {
+        // The row a due payment belongs to is the one the admin and vendor order screens READ it from -- `latestEditHistory`, which is an
+        // edit that left a due or a return amount -- and the one the app's own due-payment route writes. This read the newest edit of any
+        // kind instead, so a payment could be recorded on a row no screen shows; and when an order had no such edit at all, `update()` on
+        // null was a 500 on this route for cash and for offline payment alike.
+        $orderEditHistory = $order->latestEditHistory;
+
+        if ($orderEditHistory === null) {
+            return $this->refuseTheDuePayment(request: $request, message: translate('this_order_has_no_due_payment_to_pay'));
+        }
+
+        if ($validated['payment_method'] === 'wallet') {
             if (getWebConfig('wallet_status') != 1 && $request['payment_method'] == 'wallet') {
                 Toastr::error(translate('wallet_is_deactivated'));
                 return back();
@@ -559,25 +831,23 @@ class PaymentController extends Controller
         }
 
         if ($validated['payment_method'] === 'offline_payment') {
-            $offlinePaymentInfo = [];
-            $method = OfflinePaymentMethod::where(['id' => $validated['method_id'], 'status' => 1])->first();
+            // The record IS the payment here: nobody can check a transfer against the bank without the method and the reference the admin
+            // asked for. This used to build the record only `if (isset($method))` and record `offline_payment` with an EMPTY block when the
+            // id named no offered method -- then push the seller and tell the customer `payment_successful`.
+            $offeredMethods = app(OfferedOfflinePaymentMethod::class);
+            $method = $offeredMethods->offered($validated['method_id']);
 
-            if (isset($method)) {
-                $fields = array_column($method->method_informations, 'customer_input');
-                $values = $request->all();
-
-                $offlinePaymentInfo['method_id'] = $request['method_id'];
-                $offlinePaymentInfo['method_name'] = $method->method_name;
-                $offlinePaymentInfo['payment_note'] = $validated['payment_note'] ?? '';
-                foreach ($fields as $field) {
-                    if (key_exists($field, $values)) {
-                        $offlinePaymentInfo[$field] = $values[$field];
-                    }
-                }
+            if ($method === null) {
+                return $this->refuseTheDuePayment(request: $request, message: translate('offline_payment_method_not_found'));
             }
+
             $orderEditHistory->update([
                 'order_due_payment_method' => 'offline_payment',
-                'order_due_payment_info' => $offlinePaymentInfo,
+                'order_due_payment_info' => $offeredMethods->detailsFor(
+                    method: $method,
+                    values: $request->all(),
+                    alsoRecord: ['payment_note' => $validated['payment_note'] ?? ''],
+                ),
             ]);
             OrderManager::sendPushNotificationAfterDuePayment(order: $order);
             Toastr::success(translate('payment_successful'));
@@ -587,13 +857,14 @@ class PaymentController extends Controller
         if ($validated['payment_method'] === 'cash_on_delivery') {
             if ($request->filled('bring_change_amount_input')) {
                 $order->bring_change_amount = $request['bring_change_amount_input'];
-                if (getWebConfig('currency_model') === 'multi_currency') {
-                    $currentCurrency = $request->current_currency_code ?? session('currency_code');
-                    $order->bring_change_amount_currency = $this->getPaymentGatewayCurrencyCode('cash_on_delivery', $currentCurrency);
-                } else {
-                    $defaultCurrency = Currency::find(getWebConfig('system_default_currency'))->code;
-                    $order->bring_change_amount_currency = $defaultCurrency;
-                }
+                // Cash is not a gateway. This used to ask the GATEWAY CAPABILITY MAP what currency a
+                // cash payment is in; `cash_on_delivery` has no entry there, so the lookup matched
+                // nothing and fell through to that map's last line, `return 'USD'` -- labelling every
+                // multi-currency cash order USD on the admin order screen, whatever the customer was
+                // shopping in. Now the same answer its three siblings already use.
+                $order->bring_change_amount_currency = CheckoutCurrency::forOrder(
+                    $request->current_currency_code ?? session('currency_code')
+                );
                 $order->save();
             }
             $orderEditHistory->update(['order_due_payment_method' => 'cash_on_delivery']);
@@ -615,5 +886,33 @@ class PaymentController extends Controller
         return back();
     }
 
+    /**
+     * How this route says no, to whichever of its two callers asked: the app reads `errors`, the website reads the toast it is sent back to.
+     *
+     * One place, because every refusal here must also do the thing a refusal is FOR -- leave the order's record untouched, send no push and
+     * never show `payment_successful`.
+     */
+    private function refuseTheDuePayment(Request $request, string $message): JsonResponse|RedirectResponse
+    {
+        if ($request->payment_request_from === 'app') {
+            return response()->json(['errors' => [['code' => 'payment_method', 'message' => $message]]], 403);
+        }
 
+        Toastr::error($message);
+
+        return back();
+    }
+
+    private function mayPayEditOrderDue(Order $order, User|string $customer, string $paymentMethod): bool
+    {
+        if ($customer instanceof User) {
+            return !$order['is_guest'] && (int)$order['customer_id'] === (int)$customer['id'];
+        }
+
+        $verifiedTrackingOrderId = session(UserProfileController::VERIFIED_TRACKING_ORDER_SESSION_KEY);
+
+        return $paymentMethod !== 'wallet'
+            && $verifiedTrackingOrderId !== null
+            && (int)$verifiedTrackingOrderId === (int)$order['id'];
+    }
 }

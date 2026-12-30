@@ -1,12 +1,18 @@
 @php
     use App\Models\Seller;
+    use App\Services\Localization\LanguageOfAFolder;
     use Illuminate\Support\Facades\Session;
     $v2Vendor = Seller::with(['shop'])->where('id', auth('seller')->id())->first();
+    // Whoever signed in stands here: an employee reads their own name and role, not the name and the address of the owner.
+    $doors = app(\App\Services\Marketplace\OpenDoors::class);
+    $v2Person = $doors->person()?->staff;
+    $v2PersonName = $v2Person?->name ?? $v2Vendor?->f_name ?? '';
+    $v2PersonNote = $v2Person ? ($v2Person->role?->name ?? translate('staff')) : ($v2Vendor?->email ?? '');
+    $v2PersonPhoto = getStorageImages(path: $v2Person ? '' : ($v2Vendor?->image_full_url ?? ''), type: 'backend-profile');
     $v2Direction = Session::get('direction');
     $v2Local = session()->has('local') ? session('local') : 'en';
     $v2LangRow = \App\Models\BusinessSetting::where('type', 'language')->first();
-    $v2Languages = $v2LangRow ? json_decode($v2LangRow['value'] ?? '[]', true) : [];
-    $v2LogoPath = getWebConfig(name: 'company_web_logo');
+    $v2Languages = settingRowList($v2LangRow);
     $v2FaviconMini = getWebConfig(name: 'company_fav_icon');
 
     // Vendor brand: prefer the logged-in seller's shop logo for both the
@@ -16,24 +22,17 @@
     // when available so the brand mark is self-describing.
     $v2ShopImage = $v2Vendor?->shop?->image_full_url;
     $v2HasShopLogo = is_array($v2ShopImage) && (($v2ShopImage['status'] ?? 0) === 200) && !empty($v2ShopImage['path']);
-    $v2BrandLogoSrc = $v2HasShopLogo
-        ? $v2ShopImage['path']
-        : getStorageImages(path: $v2LogoPath, type: 'backend-logo');
     $v2BrandLogoMiniSrc = $v2HasShopLogo
         ? $v2ShopImage['path']
-        : getStorageImages(path: $v2FaviconMini, type: 'backend-logo');
+        : getStorageImages(path: $v2FaviconMini, type: 'own-icon');
     $v2BrandLogoAlt = !empty($v2Vendor?->shop?->name) ? $v2Vendor->shop->name : translate('logo');
     // Resolve the currently-active language entry from the DB-backed
     // business_settings → language row (the same source v1 uses).
-    // Display name + flag code for the trigger both come from that row
+    // The display name for the trigger comes from that row
     // so there's no client-side guessing.
-    $v2LocalFlag = $v2Local;
     $v2LocalLangName = '';
     foreach ($v2Languages as $v2LangItem) {
         if (($v2LangItem['code'] ?? '') === $v2Local) {
-            $v2LocalFlag = \Illuminate\Support\Str::contains($v2LangItem['code'], '-')
-                ? strtolower(explode('-', $v2LangItem['code'])[0])
-                : strtolower($v2LangItem['code']);
             $v2LocalLangName = $v2LangItem['name'] ?? '';
         }
     }
@@ -41,9 +40,6 @@
 
 <header class="v2-header">
     <div class="v2-header-brand">
-        <a class="v2-brand-logo" href="{{ route('vendor.dashboard.index') }}" title="{{ $v2BrandLogoAlt }}">
-            <img src="{{ $v2BrandLogoSrc }}" alt="{{ $v2BrandLogoAlt }}">
-        </a>
         {{-- Compact "mini" mark shown only when the sidebar is collapsed.
              Uses the same shop image when available so the brand identity
              stays consistent in both expanded and collapsed states. --}}
@@ -87,6 +83,8 @@
             </svg>
         </a>
 
+        @include('layouts.partials._standing-notices')
+
         {{-- Notifications. Class names notification-data-view /
              notification_data_new_count / notification_data_new_badge{id}
              are kept verbatim so the existing jQuery handler in
@@ -99,11 +97,11 @@
                 ])
                 ->where('sent_to', 'seller');
             $v2VendorNotifList = (clone $v2VendorNotifBase)
-                ->with('notificationSeenBy')
+                ->withWhatWasSeenBy('seller_id', auth('seller')->id())
                 ->latest()
                 ->get();
             $v2VendorNotifNew = (clone $v2VendorNotifBase)
-                ->whereDoesntHave('notificationSeenBy')
+                ->unseenBy('seller_id', auth('seller')->id())
                 ->count();
 
             $v2AuctionSellerNotifs      = collect();
@@ -134,9 +132,9 @@
                 @foreach ($v2VendorNotifList as $v2VendorNotifItem)
                     <button type="button" class="v2-dropdown-item notification-data-view w-100"
                             data-id="{{ $v2VendorNotifItem->id }}">
-                        <span class="v2-notif-title">{{ translate($v2VendorNotifItem->title) }}</span>
+                        <span class="v2-notif-title">{{ translateIfKnown($v2VendorNotifItem->title) }}</span>
                         <span class="v2-notif-time">{{ $v2VendorNotifItem->created_at->diffforHumans() }}</span>
-                        @if ($v2VendorNotifItem->notification_seen_by == null)
+                        @if ($v2VendorNotifItem->notificationSeenBy === null)
                             <span class="v2-notif-new notification_data_new_badge{{ $v2VendorNotifItem->id }}">
                                 {{ translate('new') }}
                             </span>
@@ -147,7 +145,7 @@
                 @foreach ($v2AuctionSellerNotifs as $v2AuctNotif)
                     @php
                         $v2AuctNotifLabel = ($vendorAuctionNotifTitles ?? [])[$v2AuctNotif->type]
-                            ?? ucwords(str_replace('_', ' ', (string) $v2AuctNotif->type));
+                            ?? ucwords(translateIfKnown(str_replace('_', ' ', (string) $v2AuctNotif->type)));
                         $v2AuctNotifProductUrl = $v2AuctNotif->auctionProduct
                             ? route('vendor.auction.products.view', ['id' => $v2AuctNotif->auction_product_id])
                             : '';
@@ -188,7 +186,7 @@
         <div class="v2-dropdown">
             <button class="v2-icon-btn" type="button" data-v2-dropdown-toggle
                     data-v2-tooltip="{{ translate('Inbox') }}"
-                    aria-label="{{ translate('Inbox') }}">
+                    aria-label="{{ translate('Inbox') }} {{ $v2VendorMsgTotal > 99 ? '99+' : ($v2VendorMsgTotal ?: '') }}">
                 <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M4 5h16a1 1 0 0 1 1 1v12a2 2 0 0 1-2 2H8l-4 3V6a1 1 0 0 1 1-1Z"/>
@@ -230,10 +228,11 @@
                 ->take(5)
                 ->get();
         @endphp
+        @if ($doors->may('orders.view'))
         <div class="v2-dropdown">
             <button class="v2-icon-btn" type="button" data-v2-dropdown-toggle
                     data-v2-tooltip="{{ translate('pending_Orders') }}"
-                    aria-label="{{ translate('pending_Orders') }}">
+                    aria-label="{{ translate('pending_Orders') }} {{ $v2VendorPendingCount > 99 ? '99+' : ($v2VendorPendingCount ?: '') }}">
                 <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M5 8h14l-1 12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 8Z"/>
@@ -277,7 +276,7 @@
                                                 @if (count($v2VendorThumbs))
                                                     @foreach ($v2VendorThumbs as $v2VendorThumbIdx => $v2VendorThumb)
                                                         <div class="v2-pop-thumb-wrap{{ $v2VendorThumbIdx > 2 ? ' is-hidden' : '' }}">
-                                                            <img src="{{ getStorageImages(path: $v2VendorThumb, type: 'backend-product') }}" alt="product image">
+                                                            <img src="{{ getStorageImages(path: $v2VendorThumb, type: 'backend-product') }}" alt="">
                                                             @if ($v2VendorThumbIdx == 2 && count($v2VendorThumbs) > 3)
                                                                 <div class="v2-pop-thumb-more">
                                                                     <span>+ {{ count($v2VendorThumbs) - 3 }}</span>
@@ -286,7 +285,7 @@
                                                         </div>
                                                     @endforeach
                                                 @else
-                                                    <img src="{{ getStorageImages(path: '', type: 'backend-product') }}" alt="placeholder">
+                                                    <img src="{{ getStorageImages(path: '', type: 'backend-product') }}" alt="">
                                                 @endif
                                             </div>
                                         </td>
@@ -300,7 +299,7 @@
                                                 <div class="v2-pop-row">
                                                     <div class="v2-pop-label">{{ translate('Order_Amount') }}</div>
                                                     :
-                                                    <span class="v2-pop-value">{{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $v2VendorOrder->order_amount), currencyCode: getCurrencyCode()) }}</span>
+                                                    <span class="v2-pop-value">{{ orderMoney(order: $v2VendorOrder, amount: $v2VendorOrder->order_amount) }}</span>
                                                 </div>
                                             </div>
                                         </td>
@@ -325,18 +324,16 @@
                 </div>
             </div>
         </div>
+        @endif
 
         {{-- Language switcher --}}
         <div class="v2-dropdown">
             <button class="v2-lang-btn" type="button" data-v2-dropdown-toggle
-                    aria-label="{{ translate('Language') }}">
+                    aria-label="{{ translate('Language') }}: {{ $v2LocalLangName ? translate($v2LocalLangName) : strtoupper($v2Local) }}">
                 <img class="v2-flag-img" width="18" height="18"
-                     src="{{ dynamicAsset(path: 'public/assets/front-end/img/flags/' . $v2LocalFlag . '.png') }}"
+                     src="{{ dynamicAsset(path: 'public/assets/front-end/img/flags/' . LanguageOfAFolder::flagOf($v2Local) . '.png') }}"
                      alt="{{ $v2Local }}">
-                {{-- Compact locale code (EN, BN, …) so the header chip
-                     stays narrow. The dropdown below shows the full DB
-                     name for each language. --}}
-                <span class="v2-lang-name">{{ strtoupper($v2LocalFlag ?: $v2Local) }}</span>
+                <span class="v2-lang-name">{{ $v2LocalLangName ? translate($v2LocalLangName) : strtoupper($v2Local) }}</span>
                 <svg class="v2-lang-caret" width="10" height="10" viewBox="0 0 20 20" fill="none"
                      stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="m5 8 5 5 5-5"/>
@@ -344,19 +341,14 @@
             </button>
             <div class="v2-dropdown-menu">
                 @foreach ($v2Languages as $v2Lang)
-                    @php
-                        $v2LangCode = $v2Lang['code'] ?? '';
-                        $v2LangFlagCode = \Illuminate\Support\Str::contains($v2LangCode, '-')
-                            ? strtolower(explode('-', $v2LangCode)[0])
-                            : strtolower($v2LangCode);
-                    @endphp
+                    @php $v2LangCode = $v2Lang['code'] ?? ''; @endphp
                     @if (($v2Lang['status'] ?? 0) == 1)
                         <a class="v2-dropdown-item change-language {{ $v2LangCode == $v2Local ? 'v2-is-active' : '' }}"
                            href="javascript:"
                            data-action="{{ route('change-language') }}"
                            data-language-code="{{ $v2LangCode }}">
                             <img width="20" height="20" style="border-radius:50%;object-fit:cover;"
-                                 src="{{ dynamicAsset(path: 'public/assets/front-end/img/flags/' . $v2LangFlagCode . '.png') }}"
+                                 src="{{ dynamicAsset(path: 'public/assets/front-end/img/flags/' . LanguageOfAFolder::flagOf($v2LangCode) . '.png') }}"
                                  alt="{{ $v2Lang['name'] ?? $v2LangCode }}">
                             <span class="text-capitalize">{{ $v2Lang['name'] ?? $v2LangCode }}</span>
                         </a>
@@ -364,6 +356,20 @@
                 @endforeach
             </div>
         </div>
+
+        {{-- Colour scheme: the shell and the page follow it together. --}}
+        <button class="v2-icon-btn" type="button" id="v2-theme-toggle"
+                data-v2-tooltip="{{ translate('dark_mode') }}" aria-label="{{ translate('dark_mode') }}">
+            <svg class="v2-theme-icon v2-theme-moon" width="19" height="19" viewBox="0 0 24 24"
+                 fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+            </svg>
+            <svg class="v2-theme-icon v2-theme-sun" width="19" height="19" viewBox="0 0 24 24"
+                 fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4"/>
+                <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>
+            </svg>
+        </button>
 
         {{-- Fullscreen toggle --}}
         <button class="v2-icon-btn" type="button" id="v2-fullscreen-toggle"
@@ -389,15 +395,15 @@
         {{-- Profile dropdown --}}
         <div class="v2-dropdown">
             <button class="v2-avatar-wrap" type="button" data-v2-dropdown-toggle
-                    data-v2-tooltip="{{ $v2Vendor->f_name ?? '' }}" aria-label="{{ $v2Vendor->f_name ?? '' }}">
+                    data-v2-tooltip="{{ $v2PersonName }}" aria-label="{{ $v2PersonName }} {{ $v2PersonNote }}">
                 <span class="v2-avatar">
-                    <img src="{{ getStorageImages(path: $v2Vendor->image_full_url ?? '', type: 'backend-profile') }}"
+                    <img src="{{ $v2PersonPhoto }}"
                          alt="{{ translate('image_description') }}">
                     <span class="v2-avatar-status" aria-hidden="true"></span>
                 </span>
                 <span class="v2-profile-inline" aria-hidden="true">
-                    <span class="v2-profile-inline-name">{{ $v2Vendor->f_name ?? '' }}</span>
-                    <span class="v2-profile-inline-role">{{ $v2Vendor->email ?? '' }}</span>
+                    <span class="v2-profile-inline-name" dir="auto">{{ $v2PersonName }}</span>
+                    <span class="v2-profile-inline-role">{{ $v2PersonNote }}</span>
                 </span>
                 <span class="v2-avatar-caret" aria-hidden="true">
                     <svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor"
@@ -406,22 +412,24 @@
             </button>
             <div class="v2-dropdown-menu">
                 <div class="v2-dropdown-header">
-                    <img src="{{ getStorageImages(path: $v2Vendor->image_full_url ?? '', type: 'backend-profile') }}"
+                    <img src="{{ $v2PersonPhoto }}"
                          alt="{{ translate('image_description') }}">
                     <div>
-                        <div class="v2-profile-name">{{ $v2Vendor->f_name ?? '' }}</div>
-                        <div class="v2-profile-role">{{ $v2Vendor->email ?? '' }}</div>
+                        <div class="v2-profile-name" dir="auto">{{ $v2PersonName }}</div>
+                        <div class="v2-profile-role">{{ $v2PersonNote }}</div>
                     </div>
                 </div>
-                <a class="v2-dropdown-item"
-                   href="{{ route('vendor.profile.update', [$v2Vendor->id ?? '']) }}">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                        <circle cx="12" cy="12" r="3"/>
-                        <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>
-                    </svg>
-                    <span>{{ translate('settings') }}</span>
-                </a>
+                @if (!$doors->isStaff())
+                    <a class="v2-dropdown-item"
+                       href="{{ route('vendor.profile.update', [$v2Vendor->id ?? '']) }}">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="12" cy="12" r="3"/>
+                            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>
+                        </svg>
+                        <span>{{ translate('settings') }}</span>
+                    </a>
+                @endif
                 <div class="v2-dropdown-divider"></div>
                 <a class="v2-dropdown-item v2-dropdown-item-danger" href="javascript:"
                    data-toggle="modal" data-target="#sign-out-modal">

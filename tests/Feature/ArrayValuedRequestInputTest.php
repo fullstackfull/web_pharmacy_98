@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\Settings\ThemeBuilderController;
 use App\Http\Controllers\Admin\Telemetry\AnalyticsController;
 use App\Http\Controllers\Admin\Telemetry\DeveloperPortalController;
 use App\Http\Controllers\Admin\Telemetry\MonitoringController;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use ReflectionMethod;
 use Tests\TestCase;
@@ -93,7 +94,10 @@ class ArrayValuedRequestInputTest extends TestCase
     {
         // explode()'s $string parameter is typed, so an array was a TypeError on six customer
         // screens; a half-typed range was a separate undefined-index crash at Carbon.
-        $range = fn (mixed $value) => $this->guard(CustomerController::class, 'getDateRangeInMDY', ['order_date' => $value], 'order_date');
+        $read = fn (mixed $value): ?array => $this->guard(CustomerController::class, 'getDateRangeInMDY', ['order_date' => $value], 'order_date');
+        // The two days come back as days now, and are written here as the picker writes them.
+        $inThePickersFormat = static fn (?array $days): ?array => $days === null ? null : array_map(static fn (Carbon $day): string => $day->format('m/d/Y'), $days);
+        $range = static fn (mixed $value): ?array => $inThePickersFormat($read($value));
 
         $this->assertNull($range(['x']), 'an array is not a range');
         $this->assertNull($range('01/01/2026'), 'half a range is not a range');

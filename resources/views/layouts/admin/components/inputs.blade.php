@@ -2504,9 +2504,8 @@
                                                         <input class="form-check-input radio--input radio--input_lg toggle-switch-message"
                                                             type="radio" value="inhouse_shipping" name="shipping_method" id="inhouse-shipping"
                                                             data-modal-id="toggle-modal" data-toggle-id="inhouse-shipping"
-                                                            data-on-image="seller-wise-shipping.png" data-off-image="inhouse-shipping.png"
-                                                            data-on-title="{{ translate('change_the_shipping_responsibility_to_Inhouse') . '?' }}"
-                                                            data-off-title="{{ translate('change_the_shipping_responsibility_to_Vendor_Wise') . '?' }}"
+                                                            data-on-title="{{ asked(translate('change_the_shipping_responsibility_to_Inhouse')) }}"
+                                                            data-off-title="{{ asked(translate('change_the_shipping_responsibility_to_Vendor_Wise')) }}"
                                                             data-on-message="<p>{{ translate('admin_will_handle_the_shipping_responsibilities_when_you_choose_inhouse_shipping_method') . '.' }}</p>"
                                                             data-off-message="<p>{{ translate('admin_will_handle_the_shipping_responsibilities_when_you_choose_inhouse_shipping_method') . '.' }}</p>">
                                                         <div class="flex-grow-1">
@@ -2514,7 +2513,7 @@
                                                                 {{ translate('inhouse_shipping') }}
                                                             </label>
                                                             <p class="fs-12 mb-3">
-                                                                {{ translate('admin_will_handle_the_shipping_responsibilities_when_you_choose_inhouse_shipping_method.') }}.
+                                                                {{ translate('admin_will_handle_the_shipping_responsibilities_when_you_choose_inhouse_shipping_method') }}.
                                                             </p>
                                                         </div>
                                                     </div>
@@ -2525,9 +2524,8 @@
                                                             class="form-check-input radio--input radio--input_lg toggle-switch-message"
                                                             value="sellerwise_shipping" name="shipping_method" id="seller-wise-shipping"
                                                             data-modal-id="toggle-modal" data-toggle-id="seller-wise-shipping"
-                                                            data-on-image="vendor-wise-shipping.png" data-off-image="vendor-wise-shipping.png"
-                                                            data-on-title="{{ translate('change_the_shipping_responsibility_to_Vendor_Wise') . '?' }}"
-                                                            data-off-title="{{ translate('change_the_shipping_responsibility_to_Inhouse') . '?' }}"
+                                                            data-on-title="{{ asked(translate('change_the_shipping_responsibility_to_Vendor_Wise')) }}"
+                                                            data-off-title="{{ asked(translate('change_the_shipping_responsibility_to_Inhouse')) }}"
                                                             data-on-message="<p>{{ translate('vendors_will_handle_the_shipping_responsibilities_when_you_choose_vendor_wise_shipping_method') . '.' }}</p>"
                                                             data-off-message="<p>{{ translate('vendors_will_handle_the_shipping_responsibilities_when_you_choose_vendor_wise_shipping_method') . '.' }}</p>">
                                                         <div class="flex-grow-1">
@@ -2535,7 +2533,7 @@
                                                                 {{ translate('vendor_wise_shipping') }}
                                                             </label>
                                                             <p class="fs-12 mb-3">
-                                                                {{ translate('vendors_will_handle_the_shipping_responsibilities_when_you_choose_vendor_wise_shipping_method.') }}.
+                                                                {{ translate('vendors_will_handle_the_shipping_responsibilities_when_you_choose_vendor_wise_shipping_method') }}.
                                                             </p>
                                                         </div>
                                                     </div>
@@ -2588,9 +2586,8 @@
                                 <input class="form-check-input radio--input radio--input_lg toggle-switch-message"
                                     type="radio" value="inhouse_shipping" name="shipping_method" id="inhouse-shipping"
                                     data-modal-id="toggle-modal" data-toggle-id="inhouse-shipping"
-                                    data-on-image="seller-wise-shipping.png" data-off-image="inhouse-shipping.png"
-                                    data-on-title="{{ translate('change_the_shipping_responsibility_to_Inhouse') . '?' }}"
-                                    data-off-title="{{ translate('change_the_shipping_responsibility_to_Vendor_Wise') . '?' }}"
+                                    data-on-title="{{ asked(translate('change_the_shipping_responsibility_to_Inhouse')) }}"
+                                    data-off-title="{{ asked(translate('change_the_shipping_responsibility_to_Vendor_Wise')) }}"
                                     data-on-message="<p>{{ translate('admin_will_handle_the_shipping_responsibilities_when_you_choose_inhouse_shipping_method') . '.' }}</p>"
                                     data-off-message="<p>{{ translate('admin_will_handle_the_shipping_responsibilities_when_you_choose_inhouse_shipping_method') . '.' }}</p>">
                                 <div class="flex-grow-1">
@@ -2598,7 +2595,7 @@
                                         {{ translate('inhouse_shipping') }}
                                     </label>
                                     <p class="fs-12 mb-3">
-                                        {{ translate('admin_will_handle_the_shipping_responsibilities_when_you_choose_inhouse_shipping_method.') }}.
+                                        {{ translate('admin_will_handle_the_shipping_responsibilities_when_you_choose_inhouse_shipping_method') }}.
                                     </p>
                                 </div>
                             </div>
@@ -2609,9 +2606,8 @@
                                     class="form-check-input radio--input radio--input_lg toggle-switch-message"
                                     value="sellerwise_shipping" name="shipping_method" id="seller-wise-shipping"
                                     data-modal-id="toggle-modal" data-toggle-id="seller-wise-shipping"
-                                    data-on-image="vendor-wise-shipping.png" data-off-image="vendor-wise-shipping.png"
-                                    data-on-title="{{ translate('change_the_shipping_responsibility_to_Vendor_Wise') . '?' }}"
-                                    data-off-title="{{ translate('change_the_shipping_responsibility_to_Inhouse') . '?' }}"
+                                    data-on-title="{{ asked(translate('change_the_shipping_responsibility_to_Vendor_Wise')) }}"
+                                    data-off-title="{{ asked(translate('change_the_shipping_responsibility_to_Inhouse')) }}"
                                     data-on-message="<p>{{ translate('vendors_will_handle_the_shipping_responsibilities_when_you_choose_vendor_wise_shipping_method') . '.' }}</p>"
                                     data-off-message="<p>{{ translate('vendors_will_handle_the_shipping_responsibilities_when_you_choose_vendor_wise_shipping_method') . '.' }}</p>">
                                 <div class="flex-grow-1">
@@ -2619,7 +2615,7 @@
                                         {{ translate('vendor_wise_shipping') }}
                                     </label>
                                     <p class="fs-12 mb-3">
-                                        {{ translate('vendors_will_handle_the_shipping_responsibilities_when_you_choose_vendor_wise_shipping_method.') }}.
+                                        {{ translate('vendors_will_handle_the_shipping_responsibilities_when_you_choose_vendor_wise_shipping_method') }}.
                                     </p>
                                 </div>
                             </div>
@@ -2655,7 +2651,7 @@
                         </div>
                         <div>
                             <div class="input-group border rounded trans3">
-                                <span class="input-group-text custom flex-grow-1 flex-xl-grow-0">https://6valley.6amtech.com/login/</span>
+                                <span class="input-group-text custom flex-grow-1 flex-xl-grow-0">https://shop.example/login/</span>
                                 <input type="text" class="form-control" name="url" value="Admin">
                                 <input type="hidden" class="form-control" name="type" value="">
                             </div>
@@ -2680,7 +2676,7 @@
                                 <div class="component-snippets-code-container">
 <pre><code><div>
     <div class="input-group border rounded trans3">
-        <span class="input-group-text custom flex-grow-1 flex-xl-grow-0">https://6valley.6amtech.com/login/</span>
+        <span class="input-group-text custom flex-grow-1 flex-xl-grow-0">https://shop.example/login/</span>
         <input type="text" class="form-control" name="url" value="Admin">
         <input type="hidden" class="form-control" name="type" value="">
     </div>
@@ -2719,9 +2715,8 @@
                                             <label class="switcher">
                                                 <input class="switcher_input toggle-switch-message" type="checkbox" value="1" id="whatsapp-id"
                                                     name="status" checked data-modal-id="toggle-modal" data-toggle-id="whatsapp-id"
-                                                    data-on-image="social/whatsapp-on.png" data-off-image="social/whatsapp-off.png"
-                                                    data-on-title="{{translate('want_to_turn_ON_WhatsApp_as_social_media_chat_option').'?'}}"
-                                                    data-off-title="{{translate('want_to_turn_OFF_WhatsApp_as_social_media_chat_option').'?'}}"
+                                                    data-on-title="{{asked(translate('want_to_turn_ON_WhatsApp_as_social_media_chat_option'))}}"
+                                                    data-off-title="{{asked(translate('want_to_turn_OFF_WhatsApp_as_social_media_chat_option'))}}"
                                                     data-on-message="<p>{{translate('if_enabled,WhatsApp_chatting_option_will_be_available_in_the_system')}}</p>"
                                                     data-off-message="<p>{{translate('if_enabled,WhatsApp_chatting_option_will_be_hidden_from_the_system')}}</p>">
                                                 <span class="switcher_control"></span>
@@ -2795,9 +2790,8 @@
                     <label class="switcher">
                         <input class="switcher_input toggle-switch-message" type="checkbox" value="1" id="whatsapp-id"
                             name="status" checked data-modal-id="toggle-modal" data-toggle-id="whatsapp-id"
-                            data-on-image="social/whatsapp-on.png" data-off-image="social/whatsapp-off.png"
-                            data-on-title="{{translate('want_to_turn_ON_WhatsApp_as_social_media_chat_option').'?'}}"
-                            data-off-title="{{translate('want_to_turn_OFF_WhatsApp_as_social_media_chat_option').'?'}}"
+                            data-on-title="{{asked(translate('want_to_turn_ON_WhatsApp_as_social_media_chat_option'))}}"
+                            data-off-title="{{asked(translate('want_to_turn_OFF_WhatsApp_as_social_media_chat_option'))}}"
                             data-on-message="<p>{{translate('if_enabled,WhatsApp_chatting_option_will_be_available_in_the_system')}}</p>"
                             data-off-message="<p>{{translate('if_enabled,WhatsApp_chatting_option_will_be_hidden_from_the_system')}}</p>">
                         <span class="switcher_control"></span>

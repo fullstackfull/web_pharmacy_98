@@ -1,20 +1,24 @@
 @extends("auction.layouts.auction-app")
+@use('App\Services\Storefront\StorefrontCurrency')
 
 @section('title', translate('Auction Claim Checkout'))
 
 @section('content')
-<?php $defaultLocation = getWebConfig(name: 'default_location'); ?>
+<?php $defaultLocation = \App\Services\Storefront\WhereAMapOpens::chosen(getWebConfig(name: 'default_location')); ?>
 <div class="container py-4">
 
     <div class="mb-3">
-        <h3 class="fs-18 fw-semibold title-clr">{{ translate('Shopping cart') }}</h3>
+        <h3 class="fs-18 fw-semibold title-clr">{{ translate('Shopping_Cart') }}</h3>
     </div>
 
     <form action="{{ route('auction.claim.process') }}" method="POST" id="auction-claim-form">
         @csrf
         <input type="hidden" name="auction_product_id" value="{{ $auctionProduct->id }}">
         <input type="hidden" name="payment_platform" value="web">
-        <input type="hidden" name="current_currency_code" value="{{ session('currency_code') ?? getCurrencyCode() }}">
+        {{-- The currency this claim is paid in, which the payment path is told. The page carries no currency-model guard, so this
+             expression is the whole of its decision: it asks the same question the checkout and the v1 endpoints ask (GCC-05), and
+             no longer depends on the session having been normalised for it. Off the markets the pick stands exactly as before. --}}
+        <input type="hidden" name="current_currency_code" value="{{ app(StorefrontCurrency::class)->purchaseCurrencyCode(picked: session('currency_code') ?? getCurrencyCode()) }}">
         <input type="hidden" name="external_redirect_link" value="{{ route('auction.claim.payment.success', $auctionProduct->slug) }}">
         <input type="hidden" name="billing_same_as_shipping" id="billing_same_as_shipping_input" value="1">
 
@@ -94,7 +98,7 @@
                                                         @endif
                                                         @if($auctionProduct?->item_condition)
                                                             <span class="fs-12 title-semidark">
-                                                                {{ translate('Condition') }}: <span class="text-dark">{{ str_replace('_',' ',$auctionProduct?->item_condition) }}</span>
+                                                                {{ translate('Condition') }}: <span class="text-dark">{{ translateIfKnown(str_replace('_',' ',$auctionProduct?->item_condition)) }}</span>
                                                             </span>
                                                         @endif
                                                     </div>
@@ -122,7 +126,7 @@
                     <div class="card-body">
                         <h5 class="fs-16 fw-semibold title-clr mb-3">
                             {{ translate('Claim Note') }}
-                            <span class="fs-13 fw-normal title-semidark">({{ translate('Optional') }})</span>
+                            <span class="fs-13 fw-normal title-semidark">({{ translate('optional') }})</span>
                         </h5>
                         <textarea class="form-control fs-13" name="claim" rows="2"
                                   placeholder="{{ translate('Type your note here') }}"></textarea>
@@ -133,10 +137,10 @@
                 <div class="card bs-border shadow-sm mb-3" id="shipping-address-section">
                     <div class="card-header light-box border-0 py-12px px-xxl-20 px-3">
                         <div class="d-flex justify-content-between align-items-center">
-                            <h5 class="mb-0 fs-16 fw-semibold">{{ translate('Shipping Address') }}</h5>
+                            <h5 class="mb-0 fs-16 fw-semibold">{{ translate('shipping_Address') }}</h5>
                             @if($shipping_addresses->isNotEmpty())
                             <select class="form-select outline-0 shadow-none w-auto py-2 bg-white bs-border fs-12" id="claim-saved-address-select">
-                                <option value="">{{ translate('Saved Address') }}</option>
+                                <option value="">{{ translate('saved_address') }}</option>
                                 @foreach($shipping_addresses as $addr)
                                     <option value="{{ json_encode($addr->only(['id','contact_person_name','phone','address','city','zip','country'])) }}">
                                         {{ ucfirst($addr->address_type) }}{{ $addr->address ? ' — '.\Illuminate\Support\Str::limit($addr->address, 28) : '' }}
@@ -150,18 +154,18 @@
                     <div class="card-body">
                         <div class="row g-3">
                             <div class="col-md-6">
-                                <label class="form-label mb-1 fs-13">{{ translate('Contact Person Name') }}</label>
+                                <label class="form-label mb-1 fs-13">{{ translate('contact_Person_Name') }}</label>
                                 <input type="text" class="form-control min-h-40 fs-13"
                                        name="shipping_address_info[contact_person_name]"
                                        value="{{ $customer->f_name }} {{ $customer->l_name }}"
-                                       placeholder="{{ translate('Full name') }}">
+                                       placeholder="{{ translate('full_name') }}">
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label mb-1 fs-13">{{ translate('Phone') }}</label>
                                 <input type="tel" class="form-control min-h-40 fs-13"
                                        name="shipping_address_info[phone]"
                                        value="{{ $customer->phone }}"
-                                       placeholder="{{ translate('Phone number') }}">
+                                       placeholder="{{ translate('phone_Number') }}">
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label mb-1 fs-13">{{ translate('Country') }}</label>
@@ -176,7 +180,7 @@
                                        placeholder="{{ translate('City') }}">
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label mb-1 fs-13">{{ translate('Zip Code') }}</label>
+                                <label class="form-label mb-1 fs-13">{{ translate('ZIP_Code') }}</label>
                                 <input type="text" class="form-control min-h-40 fs-13"
                                        name="shipping_address_info[zip]"
                                        placeholder="{{ translate('Zip / Postal code') }}">
@@ -208,10 +212,10 @@
 
                 <div class="bs-border shadow-sm box-light p-xxl-20px p-3 mb-3 rounded" id="billing-address-section">
                     <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center">
-                        <h5 class="mb-0 fs-16 fw-semibold">{{ translate('Billing Address') }}</h5>
+                        <h5 class="mb-0 fs-16 fw-semibold">{{ translate('Billing_address') }}</h5>
                         <div class="form-check d-flex align-items-center bg-white py-2 px-10 rounded border gap-2">
                             <label class="form-check-label fs-13 mb-0" for="sameAsBilling">
-                                {{ translate('Same as Shipping Address') }}
+                                {{ translate('same_as_shipping_address') }}
                             </label>
                             <input class="form-check-input m-0 form-check-input_theme" type="checkbox"
                                    id="sameAsBilling" checked>
@@ -221,7 +225,7 @@
                         @if($shipping_addresses->isNotEmpty())
                         <div class="d-flex justify-content-end mt-3">
                             <select class="form-select outline-0 shadow-none w-auto py-2 bg-white bs-border fs-12" id="claim-saved-billing-address-select">
-                                <option value="">{{ translate('Saved Address') }}</option>
+                                <option value="">{{ translate('saved_address') }}</option>
                                 @foreach($shipping_addresses as $addr)
                                     <option value="{{ json_encode($addr->only(['id','contact_person_name','phone','address','city','zip','country'])) }}">
                                         {{ ucfirst($addr->address_type) }}{{ $addr->address ? ' — '.\Illuminate\Support\Str::limit($addr->address, 28) : '' }}
@@ -233,16 +237,16 @@
                         <input type="hidden" name="billing_address_id" id="billing_address_id_input" value="">
                         <div class="row g-3 mt-2">
                             <div class="col-md-6">
-                                <label class="form-label mb-1 fs-13">{{ translate('Contact Person Name') }}</label>
+                                <label class="form-label mb-1 fs-13">{{ translate('contact_Person_Name') }}</label>
                                 <input type="text" class="form-control min-h-40 fs-13"
                                        name="billing_address_info[contact_person_name]"
-                                       placeholder="{{ translate('Full name') }}">
+                                       placeholder="{{ translate('full_name') }}">
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label mb-1 fs-13">{{ translate('Phone') }}</label>
                                 <input type="tel" class="form-control min-h-40 fs-13"
                                        name="billing_address_info[phone]"
-                                       placeholder="{{ translate('Phone number') }}">
+                                       placeholder="{{ translate('phone_Number') }}">
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label mb-1 fs-13">{{ translate('Country') }}</label>
@@ -257,7 +261,7 @@
                                        placeholder="{{ translate('City') }}">
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label mb-1 fs-13">{{ translate('Zip Code') }}</label>
+                                <label class="form-label mb-1 fs-13">{{ translate('ZIP_Code') }}</label>
                                 <input type="text" class="form-control min-h-40 fs-13"
                                        name="billing_address_info[zip]"
                                        placeholder="{{ translate('Zip / Postal code') }}">
@@ -337,14 +341,14 @@
                             <button type="button" id="claim-change-payment-btn"
                                     class="btn p-0 text-primary fs-16 outline-0 d-none"
                                     data-bs-toggle="modal" data-bs-target="#payment_method-choose">
-                                {{ translate('Change') }}
+                                {{ translate('change') }}
                             </button>
                         </div>
 
                         <div id="claim-payment-display" class="d-flex flex-column gap-15px d-none mb-3">
                             <div id="claim-display-wallet-row" class="d-flex align-items-center gap-2 justify-content-between w-100 d-none">
                                 <div class="d-flex align-items-center justify-content-between">
-                                    <div class="fs-14 title-semidark">{{ translate('Paid by Wallet') }}</div>
+                                    <div class="fs-14 title-semidark">{{ translate('Paid_By_Wallet') }}</div>
                                     <span class="title-semidark">:</span>
                                 </div>
                                 <div class="info-option2">
@@ -369,7 +373,7 @@
                         </button>
                     </div>
                     <div class="card bs-border shadow-sm rounded p-xxl-20px p-3">
-                        <h5 class="fs-16 fw-semibold title-clr mb-3">{{ translate('Order Summary') }}</h5>
+                        <h5 class="fs-16 fw-semibold title-clr mb-3">{{ translate('order_Summary') }}</h5>
 
                         <div class="d-flex flex-column gap-3">
                             <div class="d-flex justify-content-between align-items-center">
@@ -379,7 +383,7 @@
 
                             @if($shippingFee > 0)
                                 <div class="d-flex justify-content-between align-items-center">
-                                    <span class="fs-14 title-semidark">{{ translate('Shipping Fee') }}</span>
+                                    <span class="fs-14 title-semidark">{{ translate('shipping_Fee') }}</span>
                                     <span class="fs-14 fw-semibold title-clr">{{ webCurrencyConverter(amount: $shippingFee) }}</span>
                                 </div>
                             @endif
@@ -432,7 +436,7 @@
             {{ translate('Go Back') }}
         </button>
         <h1 class="modal-title fs-18 fw-semibold title-clr text-center">
-            {{ translate('Choose Payment Method') }}
+            {{ translate('choose_Payment_Method') }}
         </h1>
         <div></div>
         <button type="button" class="position-absolute top-0 inset-inline-end-0 m-2 btn p-0 text-light-gray bg-secondary rounded-circle d-center w-35px h-35px min-w-35px" data-bs-dismiss="modal" aria-label="Close">
@@ -495,7 +499,7 @@
                             <input type="radio" id="claim-pay-offline-radio" name="claim_payment_choice"
                                    class="form-check-input form-check-input_theme" value="offline_payment">
                             <label for="claim-pay-offline-radio" class="fw-bold fs-14 title-clr mb-0 cursor-pointer">
-                                {{ translate('Pay Offline') }}
+                                {{ translate('Pay_offline') }}
                             </label>
                         </span>
                         <div data-toggle="tooltip" title="{{ translate('for_offline_payment_options,_please_follow_the_steps_below') }}">
@@ -537,7 +541,7 @@
             @if(isset($digital_payment) && $digital_payment['status'] == 1 && count($payment_gateways_list) > 0)
                 <div class="border rounded p-3">
                     <div class="d-flex flex-column gap-xxl-4 gap-3">
-                        <h6 class="fw-bold fs-14 title-clr mb-0">{{ translate('Pay Via Online') }}</h6>
+                        <h6 class="fw-bold fs-14 title-clr mb-0">{{ translate('Pay_via_online') }}</h6>
                         @foreach($payment_gateways_list as $payment_gateway)
                             <?php
                                 $additionalData  = $payment_gateway['additional_data'] != null ? json_decode($payment_gateway['additional_data']) : null;
@@ -545,7 +549,7 @@
                                 if ($additionalData?->gateway_image && file_exists(base_path('storage/app/public/payment_modules/gateway_image/' . $additionalData->gateway_image))) {
                                     $gatewayImgPath = dynamicStorage(path: 'storage/app/public/payment_modules/gateway_image/' . $additionalData->gateway_image);
                                 }
-                                $gatewayLabel = ($additionalData?->gateway_title) ? $additionalData->gateway_title : str_replace('_', ' ', $payment_gateway->key_name);
+                                $gatewayLabel = ($additionalData?->gateway_title) ? $additionalData->gateway_title : translateIfKnown(str_replace('_', ' ', $payment_gateway->key_name));
                             ?>
                             <div class="d-flex align-items-center gap-2 justify-content-between w-100">
                                 <label class="d-flex align-items-center gap-1 fs-13 title-clr"
@@ -578,8 +582,8 @@
   </div>
 </div>
 
-<span id="auction-default-lat" data-value="{{ $defaultLocation ? $defaultLocation['lat'] : '-33.8688' }}" class="d-none"></span>
-<span id="auction-default-lng" data-value="{{ $defaultLocation ? $defaultLocation['lng'] : '151.2195' }}" class="d-none"></span>
+<span id="auction-default-lat" data-value="{{ \App\Services\Storefront\WhereAMapOpens::at()['lat'] }}" class="d-none"></span>
+<span id="auction-default-lng" data-value="{{ \App\Services\Storefront\WhereAMapOpens::at()['lng'] }}" class="d-none"></span>
 
 <div class="modal fade" id="modal-claim-offline-payment" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">

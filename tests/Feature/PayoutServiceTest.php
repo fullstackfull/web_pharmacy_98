@@ -8,6 +8,7 @@ use App\Services\Marketplace\PayoutService;
 use App\Services\Marketplace\VendorLedger;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\BuildsTheSellersTable;
 use Tests\TestCase;
 
 /**
@@ -25,31 +26,34 @@ use Tests\TestCase;
  */
 class PayoutServiceTest extends TestCase
 {
+    use BuildsTheSellersTable;
+
     private VendorLedger $ledger;
     private PayoutService $payouts;
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->buildTheSellersTable();
 
         foreach (['vendor_ledger_entries', 'vendor_payout_requests', 'vendor_bank_change_logs', 'approval_requests', 'approval_decisions', 'audit_logs'] as $t) {
             Schema::dropIfExists($t);
         }
         Schema::create('approval_requests', function (Blueprint $t) {
             $t->id(); $t->string('reference', 60)->unique(); $t->string('workflow', 60);
-            $t->string('subject_type', 100)->nullable(); $t->string('subject_id', 191)->nullable();
+            $t->string('subject_type', 100)->nullable(); $t->unsignedBigInteger('subject_id')->nullable();
             $t->string('status', 20)->default('pending'); $t->decimal('amount', 24, 4)->nullable();
-            $t->string('currency', 10)->nullable(); $t->unsignedTinyInteger('required_approvals')->default(1);
-            $t->unsignedTinyInteger('approvals_count')->default(0); $t->string('requested_by_type', 20)->nullable();
+            $t->string('currency', 10)->nullable(); $t->unsignedInteger('required_approvals')->default(1);
+            $t->unsignedInteger('approvals_count')->default(0); $t->string('requested_by_type', 20)->nullable();
             $t->unsignedBigInteger('requested_by')->nullable(); $t->text('request_note')->nullable();
-            $t->json('payload')->nullable(); $t->timestamp('decided_at')->nullable(); $t->text('decision_note')->nullable(); $t->timestamps();
+            $t->text('payload')->nullable(); $t->timestamp('decided_at')->nullable(); $t->text('decision_note')->nullable(); $t->timestamps();
         });
         Schema::create('audit_logs', function (Blueprint $t) {
             $t->id(); $t->string('actor_type', 40)->nullable(); $t->unsignedBigInteger('actor_id')->nullable();
             $t->string('actor_name', 191)->nullable(); $t->string('action', 100);
             $t->string('subject_type', 100)->nullable(); $t->string('subject_id', 191)->nullable();
             $t->json('before')->nullable(); $t->json('after')->nullable(); $t->json('context')->nullable();
-            $t->string('ip_address', 45)->nullable(); $t->string('user_agent', 255)->nullable(); $t->timestamps();
+            $t->string('ip_address', 45)->nullable(); $t->text('user_agent')->nullable(); $t->timestamps();
         });
 
         Schema::create('vendor_ledger_entries', function (Blueprint $t) {
@@ -106,8 +110,8 @@ class PayoutServiceTest extends TestCase
             $t->timestamps();
         });
 
-        $this->ledger = new VendorLedger();
-        $this->payouts = new PayoutService($this->ledger);
+        $this->ledger = app(VendorLedger::class);
+        $this->payouts = app(PayoutService::class);
     }
 
     private function giveAvailable(int $sellerId, float $amount, int $ref = 1): void

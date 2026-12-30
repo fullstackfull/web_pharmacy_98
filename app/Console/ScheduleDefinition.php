@@ -2,6 +2,8 @@
 
 namespace App\Console;
 
+use App\Services\OperationalCosts\Support\OperationalCostsSwitch;
+use App\Services\Payments\Bnpl\BnplMode;
 use Illuminate\Console\Scheduling\Schedule;
 
 /**
@@ -78,6 +80,79 @@ class ScheduleDefinition
         // model observer that keeps it fresh in realtime.
         $schedule->command('search:reindex-products')->weekly()->sundays()->at('04:00')->withoutOverlapping();
 
+        /*
+        | Provider fulfillment (M5AZN / Torod Point).
+        |
+        | All of these do nothing unless FULFILLMENT_INTEGRATIONS_ENABLED is on. The recovery sweep is the
+        | safety net under every event-driven path (checkout hook, status hook, webhooks, queue jobs): it
+        | finds work by state, so a missed hook costs a minute, not correctness. With the `sync` queue
+        | driver it also does the dispatching itself, so the scheduler alone is enough to be correct.
+        */
+        // withoutOverlapping() keeps a cache mutex that, if a run is killed (OOM, deploy restart), would otherwise
+        // survive for the default 24 hours and silence the sweep. Each expiry is a few times the run's real length.
+        $schedule->command('fulfillment:recover')->everyMinute()->withoutOverlapping(10);
+        // The net under a webhook that never arrived: ask the provider about shipments we have not heard of.
+        $schedule->command('fulfillment:poll')->everyFifteenMinutes()->withoutOverlapping(30)->runInBackground();
+        // Wakes every five minutes; each provider's own interval setting (default 30) decides whether it is due.
+        $schedule->command('fulfillment:sync --only=products,inventory --due')->everyFiveMinutes()->withoutOverlapping(60)->runInBackground();
+        $schedule->command('fulfillment:sync --only=cities')->weekly()->sundays()->at('03:30')->withoutOverlapping(60);
+        $schedule->command('fulfillment:prune')->dailyAt('03:50');
+
+        /*
+        | Sales channels (Amazon, Trendyol) and operational costs.
+        |
+        | The channel commands do nothing unless SALES_CHANNELS_ENABLED is on and an account is enabled and holds the matching capability, and the publishing ones write only with
+        | the environment write switch, the account's write switch and a recorded approval. Reads and writes are separate commands so each can be scheduled, paused or removed alone.
+        | The cost commands are scheduled only while OPERATIONAL_COSTS_ENABLED and OPERATIONAL_COSTS_SCHEDULE_ENABLED are both on (both ship off): running the migrations starts
+        | no cost entry, no FIFO consumption and no storage charge. channels:prune is channel housekeeping: it posts nothing, calls nothing outside the server, and stays scheduled
+        | whatever the cost switches say.
+        */
+        $schedule->command('channels:sync --due')->everyFiveMinutes()->withoutOverlapping(30)->runInBackground();
+        $schedule->command('channels:publish --only=stock,price,shipments')->everyFifteenMinutes()->withoutOverlapping(30)->runInBackground();
+        // Two minutes after each order import: divide the pools whose orders changed and send what lowers a quantity (never a raise).
+        $schedule->command('channels:publish --only=allocate')->cron('2-59/5 * * * *')->withoutOverlapping(30)->runInBackground();
+        // The outbox, every minute: what changed since the last pass is divided again and what lowers a quantity is sent. A queue worker does this within seconds of the change;
+        // this is the net beneath it, and the whole of it on a host with no worker running. It is the same work as the line above, so neither can double-send: the publisher
+        // compares every quantity with what it last wrote.
+        $schedule->command('channels:stock-events')->everyMinute()->withoutOverlapping(10)->runInBackground();
+        $schedule->command('channels:publish --only=settle')->everyTenMinutes()->withoutOverlapping(30);
+        if (OperationalCostsSwitch::scheduled()) {
+            $schedule->command('costs:refresh --days=3')->hourlyAt(37)->withoutOverlapping(60);
+            $schedule->command('costs:accrue-storage')->dailyAt('01:20')->withoutOverlapping(60);
+        }
+        /*
+        | Odoo accounting (H2-04). `OdooOutbox::enqueue()` had no caller outside the tests, the drain was a button on a screen and
+        | odoo:reconcile was not scheduled at all -- so every piece of this integration existed and nothing ever put a cost into the
+        | queue or took one out by itself. A shop that switched the family on and waited saw nothing reach its accountant.
+        |
+        | All three are behind ODOO_ENABLED and ODOO_AUTO_ENQUEUE_ENABLED, both off as shipped, and each command says which switch
+        | stopped it. The cadences differ because the three cost different things: queueing is a row in our own table and contacts
+        | nobody, so it is cheap and frequent; the drain talks to Odoo and asks it about every reference before any create, so it is
+        | ten-minutely; the reconciliation reads three sources for a whole period, so it is daily and after the hour the channels'
+        | own statements have landed. Draining is still behind ODOO_EXTERNAL_WRITES_ENABLED, ODOO_DRAFT_CREATION_ENABLED and the
+        | connection's own write permission and recorded approval, which the run asks for itself -- so none of this being scheduled
+        | can by itself put a line in anybody's books.
+        */
+        $schedule->command('odoo:enqueue')->everyFiveMinutes()->withoutOverlapping(30)->runInBackground();
+        $schedule->command('odoo:drain')->everyTenMinutes()->withoutOverlapping(30);
+        $schedule->command('odoo:reconcile')->dailyAt('05:25')->withoutOverlapping(60)->runInBackground();
+        $schedule->command('channels:prune')->dailyAt('03:55');
+        $schedule->command('channels:dispatch')->everyFiveMinutes()->withoutOverlapping(30)->runInBackground();
+        $schedule->command('channels:dispatch-sync')->everyFiveMinutes()->withoutOverlapping(30);
+        $schedule->command('channels:purge-buyer-data')->hourlyAt(23)->withoutOverlapping(30);
+        $schedule->command('channels:find-shipments')->everyTenMinutes()->withoutOverlapping(30)->runInBackground();
+        // Amazon's reports, and the two cadences are what Amazon's own limits allow rather than a preference. `--discover` asks
+        // getReports what Amazon holds: it is the ONLY way a settlement report is reached (Amazon schedules those and refuses to
+        // let them be requested) and the only way a request whose reply was lost finds its report instead of making a second
+        // one -- so it runs daily, after a settlement would have been deposited. The plain run only polls and reads what is
+        // ready, which is cheap: getReport is rated at 2 requests a second while createReport allows one a minute.
+        $schedule->command('channels:amazon-reports --discover')->dailyAt('04:40')->withoutOverlapping(60)->runInBackground();
+        $schedule->command('channels:amazon-reports')->everyThirtyMinutes()->withoutOverlapping(30)->runInBackground();
+        // What a person decided: the customer returns they answered and the packages they asked to be cut. Both tables are
+        // written by a screen and carried by this run, so without it an approved return is never refunded. Every five minutes
+        // because a refused return is somebody waiting, and both pipelines refuse to send twice whatever the pacing.
+        $schedule->command('channels:decisions')->everyFiveMinutes()->withoutOverlapping(30)->runInBackground();
+
         // Heartbeat: record the last scheduler run in the DB (not cache, which optimize:clear wipes) so
         // the admin dashboard can warn when the server cron `schedule:run` has stopped firing — the
         // failure mode where settlements silently never mature.
@@ -132,6 +207,56 @@ class ScheduleDefinition
         // every day missing, permanently, once the raw rows aged out.
         $schedule->command('telemetry:rollup --date=yesterday')->dailyAt('00:20')->withoutOverlapping();
         $schedule->command('telemetry:rollup --prune')->dailyAt('01:30')->withoutOverlapping();
+
+        /*
+        | MyFatoorah: verify payments in flight and settle any that turn out to be paid.
+        |
+        | On this scheduler rather than a cron entry of its own — the server already runs
+        | `schedule:run` every minute, and a second crontab line would be a second thing to install, to
+        | remember and to get wrong.
+        |
+        | Registered only while MYFATOORAH_ENABLED and MYFATOORAH_SCHEDULE_ENABLED are both on, and both
+        | ship off: running the migrations must not start a job that calls a payment provider. Ten
+        | minutes is the window a customer whose webhook was lost waits for their order, and
+        | `withoutOverlapping` matters more here than elsewhere — two sweeps would each verify the same
+        | attempts and spend the provider's rate limit twice to reach the same answer.
+        */
+        if (config('myfatoorah.enabled') && config('myfatoorah.schedule_enabled')) {
+            $schedule->command('myfatoorah:reconcile')->everyTenMinutes()->withoutOverlapping(30);
+        }
+
+        /*
+        | Buy-now-pay-later: ask the provider about payments and operations it never answered, and finish an order
+        | release that was interrupted.
+        |
+        | Registered only while GCC_BNPL_MODE is `prepared`, which ships `off`, for the reason and at the interval of the
+        | entry above it.
+        */
+        if (app(BnplMode::class)->isOn()) {
+            $schedule->command('payments:reconcile-bnpl')->everyTenMinutes()->withoutOverlapping(30);
+        }
+
+        /*
+        | The invoices of what was sold and that nobody has opened, each numbered in the series of the company that sold it.
+        |
+        | Registered only while GCC_INVOICE_SERIES_ENABLED is on, and it ships off. Five minutes is how long a sale may wait for its
+        | number when neither the customer nor an operator opens its invoice.
+        */
+        if (config('gcc.invoice.series.enabled') === true) {
+            $schedule->command('gcc:invoice-numbers:issue')->everyFiveMinutes()->withoutOverlapping(30);
+        }
+
+        /*
+        | The platform owner's alerts, told to the phones of the operators who may see their market.
+        |
+        | Registered only while GCC_PLATFORM_ADMIN_ALERT_PUSH is on, and it ships off: which severities are
+        | sent and through which push project are the owner's to name. An alert is told once while it stands
+        | however often this runs, so a quarter of an hour is how long one may stand before anybody is told,
+        | and not how often they are.
+        */
+        if (config('gcc.platform_admin.alerts.push.enabled') === true) {
+            $schedule->command('gcc:platform-admin:alerts:push')->everyFifteenMinutes()->withoutOverlapping(30);
+        }
 
         /*
         | An API surface snapshot, weekly.

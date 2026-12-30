@@ -5,9 +5,12 @@ namespace App\Services;
 use Exception;
 use App\Mail\TestEmailSender;
 use Illuminate\Support\Facades\Mail;
+use Symfony\Component\Mailer\Exception\TransportException;
 
 class MailService
 {
+    private const SIGN_IN_REFUSED = 535;
+
     public function getData(object $request): array
     {
         return [
@@ -23,18 +26,18 @@ class MailService
         ];
     }
 
-    public function getMailData(object|array $mailData): array
+    public function getMailData(array $mailData): array
     {
         return [
             "status" => 0,
-            "name" => $mailData['name'],
-            "host" => $mailData['host'],
-            "driver" => $mailData['driver'],
-            "port" => $mailData['port'],
-            "username" => $mailData['username'],
-            "email_id" => $mailData['email_id'],
-            "encryption" => $mailData['encryption'],
-            "password" => $mailData['password']
+            "name" => $mailData['name'] ?? '',
+            "host" => $mailData['host'] ?? '',
+            "driver" => $mailData['driver'] ?? '',
+            "port" => $mailData['port'] ?? '',
+            "username" => $mailData['username'] ?? '',
+            "email_id" => $mailData['email_id'] ?? '',
+            "encryption" => $mailData['encryption'] ?? '',
+            "password" => $mailData['password'] ?? ''
         ];
     }
 
@@ -52,7 +55,8 @@ class MailService
                 $status = 1;
             }
         } catch (Exception $exception) {
-            $message = $exception->getMessage();
+            report($exception);
+            $message = $this->whyItWasNotSent(failure: $exception);
             $status = 2;
         }
         return [
@@ -61,4 +65,15 @@ class MailService
         ];
     }
 
+    /** What whoever tests the settings can act on, in the shop's own words. What the mail host answered is in the log. */
+    private function whyItWasNotSent(Exception $failure): string
+    {
+        $replyOfTheMailHost = $failure instanceof TransportException ? $failure->getCode() : null;
+
+        return match ($replyOfTheMailHost) {
+            self::SIGN_IN_REFUSED => translate('wrong_credential'),
+            0 => translate('connection_status_failed'),
+            default => translate('something_went_wrong'),
+        };
+    }
 }

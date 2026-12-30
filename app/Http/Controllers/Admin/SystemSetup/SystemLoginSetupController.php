@@ -9,6 +9,8 @@ use App\Contracts\Repositories\SettingRepositoryInterface;
 use App\Enums\GlobalConstant;
 use App\Http\Controllers\BaseController;
 use App\Http\Requests\Admin\LoginSetupRequest;
+use App\Http\Requests\Admin\OtpSetupRequest;
+use App\Models\LoginSetup;
 use App\Traits\CacheManagerTrait;
 use App\Traits\FileManagerTrait;
 use App\Traits\SettingsTrait;
@@ -45,11 +47,7 @@ class SystemLoginSetupController extends BaseController
     public function getCustomerLoginSetupView(): View
     {
         $loginOptionsValue = $this->loginSetupRepo->getFirstWhere(params: ['key' => 'login_options']);
-        $loginOptions = $loginOptionsValue ? json_decode($loginOptionsValue?->value ?? [], true) : [
-            'manual_login' => 0,
-            'otp_login' => 0,
-            'social_login' => 0,
-        ];
+        $loginOptions = json_decode($loginOptionsValue?->value ?? '', true) ?? LoginSetup::WAYS_UNTIL_SOMEBODY_CHOOSES;
         $socialMediaForLoginValue = $this->loginSetupRepo->getFirstWhere(params: ['key' => 'social_media_for_login']);
         $socialMediaLoginOptions = $socialMediaForLoginValue ? json_decode($socialMediaForLoginValue?->value ?? [], true) : [
             'google' => 0,
@@ -152,7 +150,7 @@ class SystemLoginSetupController extends BaseController
             'temporaryBlockTime', 'maximumLoginHit', 'temporaryLoginBlockTime'));
     }
 
-    public function updateOtpSetup(Request $request): RedirectResponse
+    public function updateOtpSetup(OtpSetupRequest $request): RedirectResponse
     {
         $this->businessSettingRepo->updateOrInsert(type: 'maximum_otp_hit', value: $request['maximum_otp_hit']);
         $this->businessSettingRepo->updateOrInsert(type: 'otp_resend_time', value: $request['otp_resend_time']);
@@ -160,7 +158,7 @@ class SystemLoginSetupController extends BaseController
         $this->businessSettingRepo->updateOrInsert(type: 'maximum_login_hit', value: $request['maximum_login_hit']);
         $this->businessSettingRepo->updateOrInsert(type: 'temporary_login_block_time', value: $request['temporary_login_block_time']);
         clearWebConfigCacheKeys();
-        ToastMagic::success(translate('Settings_updated'));
+        ToastMagic::success(translate('settings_updated'));
         return back();
     }
 
@@ -172,18 +170,20 @@ class SystemLoginSetupController extends BaseController
     public function updateLoginSetupView(LoginSetupRequest $request): RedirectResponse
     {
         $currentUrl = strtolower($request->url);
+        // `LoginSetupRequest` is the bound: `type` is one of GlobalConstant::ADMIN_PANEL_LOGIN_URL_KEYS, so this no longer re-asks the
+        // question the request already answered -- and no longer falls through to a `back()` that tells the admin nothing at all.
+        $anotherType = collect(GlobalConstant::ADMIN_PANEL_LOGIN_URL_KEYS)
+            ->first(fn (string $key): bool => $key !== $request['type']);
+        $anotherLoginUrl = $this->businessSettingRepo->getFirstWhere(params: ['type' => $anotherType])->value ?? '';
 
-        if ($request['type'] == 'admin_login_url' || $request->type == 'employee_login_url') {
-            $anotherType = ($request['type'] == 'admin_login_url') ? 'employee_login_url' : 'admin_login_url';
-            $anotherLoginUrl = $this->businessSettingRepo->getFirstWhere(['type' => $anotherType])->value ?? '';
+        if ($anotherLoginUrl == $currentUrl) {
+            ToastMagic::error(translate('admin_and_employee_URL_cannot_be_same'));
 
-            if ($anotherLoginUrl != $currentUrl) {
-                $this->businessSettingRepo->updateOrInsert(type: $request['type'], value: $currentUrl);
-                ToastMagic::success(translate('Updated_successfully'));
-            } else {
-                ToastMagic::error(translate('admin_and_employee_URL_cannot_be_same'));
-            }
+            return back();
         }
+
+        $this->businessSettingRepo->updateOrInsert(type: $request['type'], value: $currentUrl);
+        ToastMagic::success(translate('Updated_successfully'));
 
         return back();
     }

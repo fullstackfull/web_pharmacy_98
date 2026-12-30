@@ -2,6 +2,7 @@
 
 namespace App\Repositories;
 
+use App\Enums\PagedList;
 use App\Contracts\Repositories\ProductRepositoryInterface;
 use App\Models\Cart;
 use App\Models\DealOfTheDay;
@@ -18,6 +19,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use App\Services\Catalog\ProductCodeScope;
+use App\Services\Catalog\ProductShelf;
+use App\Services\Catalog\ShopWindow;
+use App\Services\Fulfillment\ProductSource;
 
 class ProductRepository implements ProductRepositoryInterface
 {
@@ -71,7 +76,7 @@ class ProductRepository implements ProductRepositoryInterface
 
     public function getFirstWhereWithoutGlobalScope(array $params, array $relations = []): ?Model
     {
-        return $this->product->withoutGlobalScopes()->where($params)->with($relations)->first();
+        return $this->product->withoutGlobalScope('translate')->where($params)->with($relations)->first();
     }
 
     public function getFirstWhereActive(array $params, array $relations = []): ?Model
@@ -160,36 +165,38 @@ class ProductRepository implements ProductRepositoryInterface
                     return $query->where(['user_id' => $filters['seller_id']]);
                 });
         })->when($searchValue, function ($query) use ($filters, $searchValue) {
-            $product_ids = $this->translation->where('translationable_type', 'App\Models\Product')
-                ->where('key', 'name')
-                ->where('value', 'like', "%{$searchValue}%")
-                ->pluck('translationable_id')?->toArray() ?? [];
+            $query->where(function ($query) use ($filters, $searchValue) {
+                $product_ids = $this->translation->where('translationable_type', 'App\Models\Product')
+                    ->where('key', 'name')
+                    ->where('value', 'like', "%{$searchValue}%")
+                    ->pluck('translationable_id')?->toArray() ?? [];
 
-            $getProductIds = $this->product->where('name', 'like', "%{$searchValue}%")->get()?->pluck('id')?->toArray() ?? [];
-            $product_ids = array_merge($product_ids, $getProductIds);
-            return $query->where('name', 'like', "%{$searchValue}%")
-                ->orWhere(function ($query) use ($filters) {
-                    if (isset($filters['code'])) {
-                        $query->where('code', 'like', "%{$filters['code']}%")
-                            ->orWhere('barcode', 'like', "%{$filters['code']}%");
-                    }
-                })
-                ->when(isset($filters['added_by']) && !$this->isAddedByInHouse($filters['added_by']), function ($query) use ($filters, $product_ids) {
-                    return $query->when(!empty($product_ids) && count($product_ids) > 0, function ($query) use ($product_ids) {
-                            return $query->whereIn('id', $product_ids);
-                        })
-                        ->where(['added_by' => 'seller'])
-                        ->when(isset($filters['seller_id']), function ($query) use ($filters) {
-                            return $query->where(['user_id' => $filters['seller_id']]);
-                        });
-                })
-                ->when(isset($filters['added_by']) && $this->isAddedByInHouse($filters['added_by']), function ($query) use ($filters, $product_ids) {
-                    return $query->when(!empty($product_ids) && count($product_ids) > 0, function ($query) use ($product_ids) {
-                        return $query->where(function ($query) use ($product_ids) {
-                            return $query->orWhereIn('id', $product_ids);
-                        });
-                    })->where(['added_by' => 'admin']);
-                });
+                $getProductIds = $this->product->where('name', 'like', "%{$searchValue}%")->get()?->pluck('id')?->toArray() ?? [];
+                $product_ids = array_merge($product_ids, $getProductIds);
+                return $query->where('name', 'like', "%{$searchValue}%")
+                    ->orWhere(function ($query) use ($filters) {
+                        if (isset($filters['code'])) {
+                            $query->where('code', 'like', "%{$filters['code']}%")
+                                ->orWhere('barcode', 'like', "%{$filters['code']}%");
+                        }
+                    })
+                    ->when(isset($filters['added_by']) && !$this->isAddedByInHouse($filters['added_by']), function ($query) use ($filters, $product_ids) {
+                        return $query->when(!empty($product_ids) && count($product_ids) > 0, function ($query) use ($product_ids) {
+                                return $query->whereIn('id', $product_ids);
+                            })
+                            ->where(['added_by' => 'seller'])
+                            ->when(isset($filters['seller_id']), function ($query) use ($filters) {
+                                return $query->where(['user_id' => $filters['seller_id']]);
+                            });
+                    })
+                    ->when(isset($filters['added_by']) && $this->isAddedByInHouse($filters['added_by']), function ($query) use ($filters, $product_ids) {
+                        return $query->when(!empty($product_ids) && count($product_ids) > 0, function ($query) use ($product_ids) {
+                            return $query->where(function ($query) use ($product_ids) {
+                                return $query->orWhereIn('id', $product_ids);
+                            });
+                        })->where(['added_by' => 'admin']);
+                    });
+            });
         })->when(isset($filters['product_search_type']) && $filters['product_search_type'] == 'product_gallery', function ($query) use ($filters) {
             return $query->when(isset($filters['request_status']) && $filters['request_status'] != 'all', function ($query) use ($filters) {
                 return $query->where(['request_status' => $filters['request_status']]);
@@ -217,7 +224,10 @@ class ProductRepository implements ProductRepositoryInterface
         })->when(isset($filters['productIds']), function ($query) use ($filters) {
             return $query->whereIn('id', $filters['productIds']);
         })->when(!empty($orderBy), function ($query) use ($orderBy) {
-            $query->orderBy(array_key_first($orderBy), array_values($orderBy)[0]);
+            $query->when(isset($orderBy['pieces_delivered']), fn ($query) => $query->withSum(['orderDetails as pieces_delivered' => fn ($query) => $query->where('delivery_status', 'delivered')], 'qty'));
+            foreach ($orderBy as $column => $direction) {
+                $query->orderBy($column, $direction);
+            }
         });
 
         $filters += ['searchValue' => $searchValue];
@@ -278,6 +288,9 @@ class ProductRepository implements ProductRepositoryInterface
                         return $query->where(['user_id' => $filters['seller_id']]);
                     });
             })
+            ->when(isset($filters['storefront_country']), function ($query) use ($filters) {
+                return app(ProductCodeScope::class)->restrictToCountry(query: $query, country: $filters['storefront_country']);
+            })
             ->when(isset($filters['brand_id']), function ($query) use ($filters) {
                 return $query->where(['brand_id' => $filters['brand_id']]);
             })->when(isset($filters['category_id']), function ($query) use ($filters) {
@@ -326,11 +339,12 @@ class ProductRepository implements ProductRepositoryInterface
                 return $query->with($relations['reviews'], function ($query) use ($relations) {
                     return $query->active();
                 });
-            })->when(in_array('clearanceSale', $relations), function ($query) {
+            })->when(in_array('clearanceSale', $relations, true) || isset($relations['clearanceSale']), function ($query) {
                 return $query->with('clearanceSale', function ($query) {
                     return $query->active();
                 });
             })
+            ->when(isset($relations['brand']), static fn ($query) => $query->with($relations['brand']))
             ->when(isset($relations['seller.shop']), function ($query) use ($relations) {
                 return $query->with($relations['seller.shop']);
             })
@@ -386,7 +400,17 @@ class ProductRepository implements ProductRepositoryInterface
                 });
             })->when(isset($filters['seller_id']), function ($query) use ($filters) {
                 return $query->where('user_id', $filters['seller_id']);
-            })->when(isset($filters['brand_id']), function ($query) use ($filters) {
+            })
+            // The execution source each product is fulfilled from (C-01), which the admin product LIST and its EXPORT both run through
+            // here. Not a plain whereIn: in-house is an EMPTY value and "a carrier we do not know" is the negation of the ones we do, so
+            // the rule lives in ProductSource rather than being spelt out at every caller.
+            ->when(!empty($filters['fulfillment_sources']), function ($query) use ($filters) {
+                return ProductSource::narrow(query: $query, sources: $filters['fulfillment_sources']);
+            })
+            ->when(isset($filters['is_shipping_cost_updated']), static fn ($query) => $query->where('is_shipping_cost_updated', $filters['is_shipping_cost_updated']))
+            ->when(isset($filters['shelf']), static fn ($query) => ProductShelf::narrow(products: $query, state: $filters['shelf']))
+            ->when(isset($filters['window']), static fn ($query) => ShopWindow::narrow(products: $query, state: $filters['window']))
+            ->when(isset($filters['brand_id']), function ($query) use ($filters) {
                 return $query->where(['brand_id' => $filters['brand_id']]);
             })->when(isset($filters['category_id']), function ($query) use ($filters) {
                 return $query->where(['category_id' => $filters['category_id']]);
@@ -446,7 +470,9 @@ class ProductRepository implements ProductRepositoryInterface
                     fn($values, $column) => $query->whereNotIn($column, $values)
                 );
             })->when(!empty($orderBy), function ($query) use ($orderBy) {
-                $query->orderBy(array_key_first($orderBy), array_values($orderBy)[0]);
+                foreach ($orderBy as $column => $direction) {
+                    $query->orderBy($column, $direction);
+                }
             });
         $filters += ['searchValue' => $searchValue];
 
@@ -454,8 +480,9 @@ class ProductRepository implements ProductRepositoryInterface
             return $query->get();
         }
 
+        $dataLimit = PagedList::sizeOrTheShopsDefault(asked: $dataLimit);
         $currentPage = LengthAwarePaginator::resolveCurrentPage();
-        $currentPageItems = $query->get()->slice(($currentPage - 1) * $dataLimit, $dataLimit);
+        $currentPageItems = (clone $query)->forPage(page: $currentPage, perPage: $dataLimit)->get();
 
         return new LengthAwarePaginator(
             $currentPageItems->values(),
@@ -472,7 +499,9 @@ class ProductRepository implements ProductRepositoryInterface
     public function update(string $id, array $data): bool
     {
         cacheRemoveByType(type: 'products');
-        return $this->product->find($id)->update($data);
+        $product = $this->product->find($id);
+
+        return $product ? $product->update($data) : false;
     }
 
     public function updateByParams(array $params, array $data): bool
@@ -496,9 +525,31 @@ class ProductRepository implements ProductRepositoryInterface
         })->get();
     }
 
-    public function getTopRatedList(array $filters = [], array $relations = [], int|string $dataLimit = DEFAULT_DATA_LIMIT, ?int $offset = null): Collection|LengthAwarePaginator
+    /**
+     * Keeps only the rows a caller's `whereIn` names, column by column.
+     *
+     * `getTopSellList()` has declared `array $whereIn` since it was written and applied it nowhere, so a caller that passed one
+     * was answered the unbounded list -- which is a dangerous shape for a parameter whose whole purpose is to narrow. It is
+     * implemented here once and `getTopRatedList()` is given the same parameter, because the two are read as a pair by every
+     * dashboard that shows them and a bound that one honours and the other drops is the gap this closes.
+     *
+     * @param  array<string, array<int|string>>  $whereIn
+     */
+    private function keepOnly(Builder $query, array $whereIn): Builder
+    {
+        foreach ($whereIn as $column => $values) {
+            $query->whereIn($query->qualifyColumn($column), $values);
+        }
+
+        return $query;
+    }
+
+    public function getTopRatedList(array $filters = [], array $whereIn = [], array $relations = [], int|string $dataLimit = DEFAULT_DATA_LIMIT, ?int $offset = null): Collection|LengthAwarePaginator
     {
         $query = $this->product->with($relations)->where($filters)
+            ->when($whereIn, function ($query) use ($whereIn) {
+                return $this->keepOnly(query: $query, whereIn: $whereIn);
+            })
             ->with('reviews', function ($query) {
                 return $query->whereHas('product', function ($query) {
                     $query->active();
@@ -508,21 +559,34 @@ class ProductRepository implements ProductRepositoryInterface
                 return $query->whereNull('delivery_man_id');
             }])
             ->withAvg('rating as ratings_average', 'rating')
-            ->having('reviews_count', '>', 0)
-            ->orderByDesc('reviews_count');
-
-        $result = $query->get();
+            // The same condition as the count above, asked as a clause every engine parses: at least one review that is not a
+            // courier's. It was `having('reviews_count', '>', 0)` with no `group by`, and `reviews_count` is the alias of a
+            // `withCount` subquery, not an aggregate of this query. Measured on the engines rather than assumed:
+            //
+            // | engine | what it answered |
+            // | --- | --- |
+            // | MariaDB, `sql_mode=STRICT_TRANS_TABLES` | answers, filtered correctly |
+            // | MariaDB, `sql_mode=ONLY_FULL_GROUP_BY` -- MySQL 8's own default | `ERROR 1463 Non-grouping field is used in HAVING clause` |
+            // | SQLite | `General error: 1 HAVING clause on a non-aggregate query` |
+            //
+            // So the seller app's most-popular list, the admin dashboard's two lists and the vendor dashboard's were a 500 on
+            // a default production server, and the lenient server this application ships `'strict' => false` for was the only
+            // place they worked. `top_delivery_man` in the v3 seller controller carries the same note about the same family.
+            ->whereHas('reviews', function ($query) {
+                return $query->whereNull('delivery_man_id');
+            })
+            ->orderByDesc('reviews_count')->orderBy('id');
 
         if ($dataLimit === 'all') {
-            return $result;
+            return $query->get();
         } else {
             $page = $offset ?? 1;
-            $perPage = $dataLimit;
-            $paged = $result->slice(($page - 1) * $perPage, $perPage)->values();
+            $perPage = PagedList::sizeOrTheShopsDefault(asked: $dataLimit);
+            $paged = (clone $query)->forPage(page: $page, perPage: $perPage)->get();
 
             return new LengthAwarePaginator(
                 $paged,
-                $result->count(),
+                $query->count(),
                 $perPage,
                 $page,
                 ['path' => request()->url(), 'query' => request()->query()]
@@ -534,6 +598,9 @@ class ProductRepository implements ProductRepositoryInterface
     public function getTopSellList(array $orderBy = [], array $filters = [], array $whereHas = [], array $whereIn = [], array $whereNotIn = [], array $relations = [], array $withCount = [], array $withSum = [], int|string $dataLimit = DEFAULT_DATA_LIMIT, ?int $offset = null): Collection|LengthAwarePaginator
     {
         $query = $this->product->with($relations)
+            ->when($whereIn, function ($query) use ($whereIn) {
+                return $this->keepOnly(query: $query, whereIn: $whereIn);
+            })
             ->when(isset($filters['added_by']) && $this->isAddedByInHouse(addedBy: $filters['added_by']), function ($query) {
                 return $query->where(['added_by' => 'admin']);
             })->when(isset($filters['added_by']) && !$this->isAddedByInHouse($filters['added_by']), function ($query) use ($filters) {
@@ -560,18 +627,18 @@ class ProductRepository implements ProductRepositoryInterface
             ])->when(in_array('reviews', $withCount), function ($query) use ($withCount) {
                 return $query->withCount($withCount['reviews']);
             });
-        $result = $query->get()->sortByDesc('total_qty_sold')->values();
+        $query->orderByDesc('total_qty_sold')->orderBy('id');
 
         if ($dataLimit === 'all') {
-            return $result;
+            return $query->get();
         } else {
             $page = $offset ?? 1;
-            $perPage = $dataLimit;
-            $paged = $result->slice(($page - 1) * $perPage, $perPage)->values();
+            $perPage = PagedList::sizeOrTheShopsDefault(asked: $dataLimit);
+            $paged = (clone $query)->forPage(page: $page, perPage: $perPage)->get();
 
             return new LengthAwarePaginator(
                 $paged,
-                $result->count(),
+                $query->count(),
                 $perPage,
                 $page,
                 ['path' => request()->url(), 'query' => request()->query()]
@@ -623,8 +690,11 @@ class ProductRepository implements ProductRepositoryInterface
             ->when($stockLimit > 0, function ($query) use ($stockLimit) {
                 return $query->where('current_stock', '<', $stockLimit);
             })
+            ->when(isset($filters['level']), static fn ($query) => $query->where('current_stock', $filters['level'] === 'gone' ? '<=' : '>', 0))
             ->when(!empty($orderBy), function ($query) use ($orderBy) {
-                return $query->orderBy(array_key_first($orderBy), array_values($orderBy)[0]);
+                foreach ($orderBy as $column => $direction) {
+                    $query->orderBy($column, $direction);
+                }
             });
 
         $filters += ['searchValue' => $searchValue];
@@ -638,6 +708,13 @@ class ProductRepository implements ProductRepositoryInterface
         })->when(isset($filters['user_id']), function ($query) use ($filters) {
             return $query->where('user_id', $filters['user_id']);
         })->pluck('id');
+    }
+
+    public function addArrayAndGetIds(array $data): array
+    {
+        cacheRemoveByType(type: 'products');
+
+        return DB::transaction(static fn (): array => array_map(static fn (array $row): int => (int) DB::table('products')->insertGetId($row), $data));
     }
 
     public function addArray(array $data): bool

@@ -4,24 +4,53 @@ declare(strict_types=1);
 
 namespace App\Packages\AdvanceSearch;
 
-use Illuminate\Http\JsonResponse;
-use stdClass;
-use App\Models\Translation;
-use Illuminate\Support\Str;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Cache;
-use PHPUnit\Framework\Attributes\After;
-use App\Packages\AdvanceSearch\Traits\ModelsWithRoutesTrait;
 use App\Packages\AdvanceSearch\Traits\AdminMenuWithRoutesTrait;
+use App\Packages\AdvanceSearch\Traits\ModelsWithRoutesTrait;
+use App\Services\Address\AddressCountry;
+use App\Services\Address\AddressSchema;
+use App\Services\DeliverySyria\DeliverySyriaConfigService;
+use App\Services\Staff\StaffCountryScope;
+use App\Services\Storefront\HomeCountry;
+use App\Services\Storefront\StorefrontResolver;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\File;
 
 class AdvanceSearch
 {
     use ModelsWithRoutesTrait;
     use AdminMenuWithRoutesTrait;
 
+    public const PAGE_TYPE = 'page';
+    public const MENTION_TYPE = 'mention';
+
+    /** Pages first, then the rows of the tables and at the foot of each kind the list that holds them all, and last the pages that only mention the words. */
+    private const PRIORITY_OF_A_PAGE = 2;
+    private const PRIORITY_OF_A_ROW = 3;
+    private const PRIORITY_OF_A_LIST = 4;
+    private const PRIORITY_OF_A_MENTION = 5;
+    private const PAGES_A_TELLING_WORD_STANDS_ON = 12;
+
+    /** The pages about what goes from one country into another: a shop of one country is not led to them. */
+    private const PAGES_BETWEEN_COUNTRIES = ['admin/shipping/cross-border-pairs', 'admin/shipping/destination-permissions', self::PAGE_OF_THE_ROUTE_RATES];
+
+    private const PAGE_OF_THE_ROUTE_RATES = 'admin/shipping/route-rates';
+
+    /** The regions and cities of the Saudi addresses, found where the menu leads to them. */
+    private const PAGES_OF_THE_ADDRESS_SYSTEM = [
+        'admin/address-system', 'admin/address-system/regions', 'admin/address-system/cities', 'admin/address-system/legacy', 'admin/address-system/import',
+    ];
+
+    /** Pages of several markets that a shop of one country still needs, by the name they carry there. */
+    private const NAMES_IN_ONE_COUNTRY = ['admin/notification-accounts' => 'messages_that_were_never_delivered'];
+
+    /** Pages that name the country of a Saudi shop. */
+    private const NAMES_IN_A_SAUDI_SHOP = ['admin/third-party/payment-method/myfatoorah' => 'MyFatoorah_Saudi_Arabia'];
+
     protected string $keyword = '';
     protected string $type = '';
+    private ?array $staffCountries = null;
+    private bool $staffCountriesAreKnown = false;
+    private ?WordsOfThePanel $words = null;
 
     public function __construct(string $type = '', ?string $keyword = null)
     {
@@ -30,444 +59,187 @@ class AdvanceSearch
     }
 
 
-    public function searchAllList(): array
+    /** The names of the groups a search comes back in: the menu, the pages of the route index and one for each searched table. */
+    public function getResultTypes(): array
     {
-        $result = array_merge(
-            $this->searchModelList(),
-            $this->searchPageList(),
-            $this->searchMenuList(),
-        );
-
-        $searchTerm = strtolower($this->keyword);
-        $themeWiseSkipRoutes = $this->getThemeWiseSkipRoutesList();
-        $scored = collect($result)->filter(function ($item) use ($themeWiseSkipRoutes) {
-            return isset($item['priority']) && (!in_array($item['uri'], $themeWiseSkipRoutes));
-        })->map(function ($item) use ($searchTerm, $themeWiseSkipRoutes) {
-            $score = 0;
-            if (isset($item['page_title']) && str_contains(strtolower($item['page_title']), $searchTerm)) {
-                $score += 1;
-            }
-            $item['match_score'] = $score;
-            return $item;
-        });
-
-        $sorted = $scored->sort(function ($a, $b) {
-            if ($a['match_score'] === $b['match_score']) {
-                return $a['priority'] <=> $b['priority'];
-            }
-            return $b['match_score'] <=> $a['match_score'];
-        })->values();
-
-        return $sorted->groupBy('type')->map(function ($items) {
-            return $items->unique('uri')->values();
-        })->toArray();
+        return array_values(array_unique([
+            ...array_column($this->adminMenuWithRoutes(), 'type'),
+            self::PAGE_TYPE,
+            self::MENTION_TYPE,
+            ...array_keys($this->getModels()),
+        ]));
     }
 
+    /** @return array<string, list<array<string, mixed>>> the hits of every group, the group and the hit whose name holds the typed words first */
+    public function searchAllList(): array
+    {
+        $typed = TypedWords::of(typed: $this->keyword);
+        $menu = $this->searchMenuList();
+        $hits = [...$menu, ...array_filter($this->searchPageList(), static fn (array $page): bool => !in_array($page['uri'], array_column($menu, 'uri'), true)), ...$this->searchModelList()];
+
+        return collect($hits)
+            ->whereNotIn('uri', $this->getThemeWiseSkipRoutesList())
+            ->map(static fn (array $hit): array => $hit + ['match_score' => (int) TypedWords::allStandIn(text: (string) $hit['page_title_value'], words: $typed)])
+            ->sortBy([['match_score', 'desc'], ['priority', 'asc']])
+            ->groupBy('type')
+            ->map(static fn ($hits) => $hits->unique('uri')->values())
+            ->toArray();
+    }
+
+    /** @return list<string> the pages the search leads nobody to, among them the one whose own switch keeps it closed */
     public function getThemeWiseSkipRoutesList(): array
     {
         return [
             'admin/pages-and-media/features-section',
             'admin/brand/add-new',
+            ...StorefrontResolver::fromConfig()->isEnabled() ? [] : self::PAGES_BETWEEN_COUNTRIES,
+            ...config('gcc.shipping.cross_border_rates.screen', false) ? [] : [self::PAGE_OF_THE_ROUTE_RATES],
+            ...app(DeliverySyriaConfigService::class)->isOfferedToThisShop() ? [] : [DeliverySyriaConfigService::PAGE],
+            ...AddressSchema::isOfferedToThisShop() ? [] : self::PAGES_OF_THE_ADDRESS_SYSTEM,
         ];
     }
-    public function searchMenuList()
+
+    /** @return list<array<string, mixed>> the pages of the menu whose name or whose English words hold what was typed */
+    public function searchMenuList(): array
     {
-        $keyword = strtolower($this->keyword);
-
-        if ($this->type == "admin") {
-            $result = $this->getAdminMenuWithRoutes();
-
-            $translatedMenus = [];
-            if (getDefaultLanguage() != 'en') {
-                $messageArray = include(base_path('resources/lang/'.getDefaultLanguage().'/messages.php'));
-                $newMessageArray = include(base_path('resources/lang/'.getDefaultLanguage().'/new-messages.php'));
-                $allMessages = array_merge($messageArray, $newMessageArray);
-
-                $allMessageKeys = [];
-                foreach ($allMessages as $key => $value) {
-                    if (str_contains(strtolower((string)$value), $keyword)) {
-                        $allMessageKeys[] = strtolower($key);
-                    }
-                }
-
-                $translatedMenus = collect($result)->filter(function ($item) use ($keyword, $allMessageKeys) {
-                    $value = strtolower((string)($item['page_title_value'] ?? ''));
-                    return in_array($value, $allMessageKeys);
-                })->unique('uri')->values()->toArray();
-            }
-
-            $getRawValues = collect($result)->filter(function ($item) use ($keyword) {
-                $value = strtolower((string)($item['page_title_value'] ?? ''));
-                $keywords = strtolower((string)($item['keywords'] ?? ''));
-                if ($value === $keyword || str_contains($value, $keyword)) {
-                    return true;
-                }
-                $keywordList = array_map('trim', explode(',', $keywords));
-                foreach ($keywordList as $key) {
-                    if ($key === $keyword || str_contains($key, $keyword)) {
-                        return true;
-                    }
-                }
-                return false;
-            })->unique('uri')->values()->toArray();
-
-            return collect(array_merge($translatedMenus, $getRawValues))
-                ->map(function ($item) {
-                    $item['page_title_value'] = translate($item['page_title']);
-                    return $item;
-                })
-                ->unique('uri')
-                ->values()
-                ->toArray();
+        if ($this->type !== 'admin') {
+            return [];
         }
 
-        return [];
+        $found = [];
+        foreach ($this->getAdminMenuWithRoutes() as $page) {
+            $asked = [$page['page_title'], ...array_map(trim(...), explode(',', $page['keywords']))];
+            if ($this->words()->firstThatHoldsWhatWasTyped(keys: $asked) !== null) {
+                $found[$page['uri']] ??= ['page_title_value' => $this->words()->say(key: $page['page_title'])] + $page;
+            }
+        }
+
+        return array_values($found);
     }
 
-
-    public function searchPageList(): JsonResponse|array
+    /**
+     * The pages of the panel by their name, and after the rows of the tables those that only show a sentence with the typed words, each with that sentence. A
+     * sentence of very many pages, like the word on a button, tells nothing of any of them; of the lists that differ in their state alone the first is named.
+     * `generate:admin-routes-json` writes which words a page asks for.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function searchPageList(): array
     {
-        // json search
-        $keyword = strtolower($this->keyword);
-        $routesPath = public_path('json/admin/lang/' . getDefaultLanguage() . '.json');
-        if (!File::exists($routesPath)) {
-            $eng = public_path('json/admin/lang/en.json');
-            $filename = public_path('json/admin/lang/' . getDefaultLanguage() . '.json');
-            if (!file_exists(dirname($filename))) {
-                File::makeDirectory(public_path('json/admin/lang'), 0777, true, true);
-            }
-            if (file_exists($eng)) {
-                $content = file_get_contents($eng);
-                file_put_contents($filename, $content);
-            } else {
-                file_put_contents($filename, json_encode(new stdClass(), JSON_PRETTY_PRINT));
-            }
-        }
+        $routes = array_column($this->indexOfThePages(file: 'admin_formatted_routes'), null, 'key');
+        $pages = array_filter($this->indexOfThePages(file: 'lang/en'), static fn (array $page): bool => isset($routes[$page['key']]));
+        $pagesWithTheWord = array_count_values(array_merge([], ...array_map(static fn (array $page): array => array_keys($page['keywords']), array_values($pages))));
+        $namesHere = $this->namesInThisShop();
+        $saidNowhereHere = array_diff(self::NAMES_IN_A_SAUDI_SHOP, $namesHere);
 
-        $adminFormatedRoutes = public_path('json/admin/admin_formatted_routes.json');
-        $data = json_decode(File::get($routesPath), true);
-
-        $adminData = json_decode(File::get($adminFormatedRoutes), true);
-
-        if (json_last_error() !== JSON_ERROR_NONE) {
-            return response()->json(['error' => 'Invalid JSON in routes.json'], 500);
-        }
-
-        $matchedRoutes = [];
-
-        foreach ($data as $key => $route) {
-            if (empty($route['keywords'])) {
+        $found = [];
+        foreach ($pages as $page) {
+            $route = $routes[$page['key']];
+            $title = $namesHere[$route['uri']] ?? $page['page_title'];
+            $name = $this->words()->say(key: $title);
+            if ($this->words()->holdWhatWasTyped(key: $title)) {
+                $found[$route['uri']] = $this->hit(type: self::PAGE_TYPE, name: $name, uri: $route['uri'], priority: self::PRIORITY_OF_A_PAGE);
                 continue;
             }
 
-            $title = $this->formatTitle($route['page_title_value']);
-            if ($title == $keyword) {
-                $matchedRoutes[] = $route['key'];
-            } elseif (preg_match('/' . preg_quote($keyword, '/') . '/i', $title)) {
-                $matchedRoutes[] = $route['key'];
-            } else {
-                foreach ($route['keywords'] as $value) {
-                    $normalizedValue = strtolower(trim($value));
-                    if (strpos($normalizedValue, $keyword) !== false) {
-                        $matchedRoutes[] = $route['key'];
-                        break;
-                    }
+            $ofFewPages = array_filter(array_diff(array_keys($page['keywords']), $saidNowhereHere), static fn (string|int $word): bool => $pagesWithTheWord[$word] <= self::PAGES_A_TELLING_WORD_STANDS_ON);
+            $sentence = $this->words()->firstThatHoldsWhatWasTyped(keys: array_map(strval(...), $ofFewPages));
+            if ($sentence !== null) {
+                $found['view ' . $route['view']] ??= $this->hit(type: self::MENTION_TYPE, name: $name, uri: $route['uri'], priority: self::PRIORITY_OF_A_MENTION)
+                    + ['about' => $this->words()->say(key: $sentence)];
+            }
+        }
+
+        return array_values($found);
+    }
+
+    /** @return array<string, string> the pages that go by another name in this shop than the index gives them */
+    private function namesInThisShop(): array
+    {
+        return [
+            ...StorefrontResolver::fromConfig()->isEnabled() ? [] : self::NAMES_IN_ONE_COUNTRY,
+            ...AddressCountry::isSaudi(HomeCountry::code()) ? self::NAMES_IN_A_SAUDI_SHOP : [],
+        ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function indexOfThePages(string $file): array
+    {
+        $path = public_path('json/admin/' . $file . '.json');
+
+        return File::exists($path) ? (json_decode(File::get($path), true) ?? []) : [];
+    }
+
+    private function words(): WordsOfThePanel
+    {
+        return $this->words ??= new WordsOfThePanel(language: getDefaultLanguage(), typed: TypedWords::of(typed: $this->keyword));
+    }
+
+    /** The countries a restricted employee works with, when this is the search of the admin header; null for everyone else. */
+    private function staffCountries(): ?array
+    {
+        if (!$this->staffCountriesAreKnown) {
+            $this->staffCountries = $this->type === 'admin' ? app(StaffCountryScope::class)->countriesHeldBy(admin: auth('admin')->user()) : null;
+            $this->staffCountriesAreKnown = true;
+        }
+
+        return $this->staffCountries;
+    }
+
+    /** @return list<array<string, mixed>> the rows of the tables that hold the typed words, and the list of a kind that has more of them or whose rows have no page of their own */
+    public function searchModelList(): array
+    {
+        if (trim($this->keyword) === '') {
+            return [];
+        }
+
+        $hits = [];
+        foreach ($this->getModels() as $type => $kind) {
+            $found = app(RowsThatHoldTheWords::class)->of(kind: $kind, typed: $this->keyword, countries: $this->staffCountries())
+                ->map(static fn (Model $row): FoundRow => new FoundRow(type: $type, kind: $kind, row: $row));
+
+            foreach ($found->take(RowsThatHoldTheWords::AT_MOST) as $row) {
+                if ($row->itsPage() !== null) {
+                    $hits[] = $this->hit(type: $type, name: $row->isCalled(), uri: $row->itsPage(), priority: self::PRIORITY_OF_A_ROW)
+                        + [$row->standsBesideItOnlyNow() ? 'now' : 'about' => $row->besideItsName(), 'image' => $row->picture()];
+                }
+            }
+            foreach ($found->filter(static fn (FoundRow $row): bool => $found->count() > RowsThatHoldTheWords::AT_MOST || $row->itsPage() === null)->unique(static fn (FoundRow $row): ?string => $row->itsList()) as $row) {
+                if ($row->itsList() !== null) {
+                    $hits[] = $this->hit(type: $type, name: $row->itsListIsCalled(), uri: $row->itsList(), priority: self::PRIORITY_OF_A_LIST) + ['is_a_list' => true];
                 }
             }
         }
 
-        $matchedRoutes = array_unique($matchedRoutes);
-
-        $finalMatchedRoutes = [];
-        foreach ($adminData as $route) {
-            if (in_array($route['key'], $matchedRoutes)) {
-                $finalMatchedRoutes[] = [
-                    "page_title" => translate($route['page_title']) ?? translate('Unknown'),
-                    "page_title_value" => translate($route['page_title']) ?? translate('Unknown'),
-                    "key" => $route['key'] ?? base64_encode("page_search_" . ($route['uri'] ?? '')),
-                    "uri" => $route['uri'] ?? '',
-                    "uri_count" => isset($route['uri']) ? count(explode('/', $route['uri'])) : 0,
-                    "method" => $route['method'] ?? "GET",
-                    "keywords" => $keyword,
-                    "productNames" => [],
-                    "items_count" => 1,
-                    "priority" => 2,
-                    "type" => 'page',
-                ];
-            }
-        }
-        return $finalMatchedRoutes;
-    }
-    function formatTitle($input)
-    {
-        $withSpaces = str_replace('_', ' ', $input);
-        return strtolower(ucwords($withSpaces));
+        return $hits;
     }
 
-
-    public function getImageType($model)
+    /** The name of the field a list of the search is searched by, or null for an address that is no such list. */
+    public function fieldThatSearches(string $uri): ?string
     {
-        if ($model == 'products') {
-            return 'product';
-        } else {
-            return 'backend-basic';
-        }
-    }
-
-    public function getCacheTimeoutByDays(int $days = 3): int
-    {
-        return 60 * 60 * 24 * $days;
-    }
-
-    public function searchModelList(): JsonResponse|array
-    {
-        $result = [];
-
-        $models = $this->getModels();
-
-        $allTranslation = Cache::remember("cache_translations_table_for_advance_search", $this->getCacheTimeoutByDays(days: 2), function () {
-            return Translation::all();
-        })->where('locale', getDefaultLanguage());
-
-        if (!empty($this->keyword)) {
-            $keyword = strtolower($this->keyword);
-
-            if (!empty($models)) {
-                foreach ($models as $key => $table) {
-                    if (!empty($table['access_type']) && in_array($this->type, $table['access_type'])) {
-
-                        $cache_key = $this->getModelPrefix() . $table['model'];
-
-                        // Walking customer (email walking@customer.com) is a POS-only placeholder
-                        // — never a real customer the admin would want to navigate to from search.
-                        // Append a cache-key suffix so any pre-existing cache that still contains
-                        // it gets bypassed.
-                        if ($table['model'] === 'App\Models\User') {
-                            $cache_key .= '-skip-walking';
-                        }
-
-                        $allItems = Cache::remember($cache_key, $this->getCacheTimeoutByDays(days: 2), function () use ($table) {
-                            $query = $table['model']::query();
-                            $query->select($table['column']);
-                            if (!empty($table['relations'])) {
-                                $query->with(array_keys($table['relations']));
-                            }
-
-                            if ($table['model'] === 'App\Models\User') {
-                                $query->whereNot('email', 'walking@customer.com');
-                            }
-
-                            return $query->get();
-                        });
-
-                        $filteredItems = $allItems->filter(function ($item) use ($keyword, $table, $allTranslation) {
-                            foreach ($table['column'] as $column) {
-                                $value = strtolower((string)($item->{$column} ?? ''));
-                                if (preg_match('/(?<![a-zA-Z0-9])' . preg_quote($keyword, '/') . '(?![a-zA-Z0-9])/i', $value)) {
-                                    return true;
-                                }
-                            }
-                            if (!empty($table['relations'])) {
-                                foreach ($table['relations'] as $relationName => $relationData) {
-                                    $relatedItems = $item->{$relationName} ?? null;
-
-                                    if ($relatedItems) {
-                                        //hasMany
-                                        if ($relatedItems instanceof \Illuminate\Support\Collection) {
-                                            foreach ($relatedItems as $relatedItem) {
-                                                foreach ($relationData['columns'] as $relColumn) {
-                                                    $relValue = strtolower((string)($relatedItem->{$relColumn} ?? ''));
-                                                    if (preg_match('/(?<![a-zA-Z0-9])' . preg_quote($keyword, '/') . '(?![a-zA-Z0-9])/i', $relValue)) {
-                                                        return true;
-                                                    }
-                                                }
-                                            }
-                                        } else {
-                                            //hasOne/belongsTo
-                                            foreach ($relationData['columns'] as $relColumn) {
-                                                $relValue = strtolower((string)($relatedItems->{$relColumn} ?? ''));
-                                                if (preg_match('/(?<![a-zA-Z0-9])' . preg_quote($keyword, '/') . '(?![a-zA-Z0-9])/i', $relValue)) {
-                                                    return true;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Translation logic for product names
-                            if ($table['type'] == "brands" || $table['type'] == "categories" || $table['type'] == "products") {
-                                // $matches = collect($allTranslation)->first(function ($translation) use ($item, $keyword, $table) {
-                                //     return $translation['translationable_type'] === $table['translationable_type']
-                                //         && $translation['key'] === 'name'
-                                //         && str_contains(strtolower($translation['value']), strtolower($keyword));
-                                // });
-                                // if ($matches) {
-                                //     return true;
-                                // }
-
-                                // $matches = collect($allTranslation)->filter(function ($translation) use ($item, $keyword, $table) {
-                                //     return $translation['translationable_type'] === $table['translationable_type']
-                                //         && $translation['key'] === 'name'
-                                //         && str_contains(strtolower($translation['value']), strtolower($keyword)) ? $translation : [];
-                                // });
-
-                                // if (count($matches) > 0) {
-                                //     return true;
-                                // }
-                            }
-
-                            return false;
-                        })->values();
-
-
-
-                        //  search result output
-                        if ($filteredItems->count() > 0) {
-                            foreach ($filteredItems as $item) {
-                                $strictMatchRoutes = [
-                                    'admin/customer/view/{id}',
-                                    'admin/orders/details/{id}',
-                                    'admin/products/update/{id}',
-                                    'admin/vendors/view/{id}',
-                                    'refund-section/refund/details/{id}',
-                                    'admin/auction/products/view?id={id}',
-                                ];
-
-                                foreach ($table['routes'] as $route) {
-                                    $finalRoute = $route;
-                                    if (in_array($route, $strictMatchRoutes)) {
-                                        $isExactMatch = false;
-                                        foreach ($table['column'] as $column) {
-                                            $value = strtolower((string)($item->{$column} ?? ''));
-                                            if ($value === strtolower($keyword)) {
-                                                $isExactMatch = true;
-                                                break;
-                                            }
-                                        }
-                                        if (!$isExactMatch) {
-                                            continue;
-                                        }
-                                    }
-
-                                    if (strpos($route, '{id}') !== false && isset($item->id)) {
-                                        $finalRoute = str_replace('{id}', (string)$item->id, $route);
-                                    }
-
-                                    $thumbnail = getStorageImages(path: '', type: 'backend-basic');
-
-
-                                    if (isset($item->thumbnail_full_url)) {
-                                        $thumbnail = getStorageImages(path: $item->thumbnail_full_url, type: $this->getImageType($table['model']));
-                                    } elseif (isset($item->image_full_url)) {
-                                        $thumbnail = getStorageImages(path: $item->image_full_url, type: $this->getImageType($table['model']));
-                                    }
-
-                                    $result[] = [
-                                        "page_title" => $item->name ?? ucfirst($this->getRouteName($route)),
-                                        "page_title_value" => $item->name ?? ucfirst($this->getRouteName($route)),
-                                        "key" => base64_encode("dbsearch" . $route . '' . $item->id),
-                                        "uri" => $finalRoute,
-                                        "uri_count" => count(explode('/', $route)),
-                                        "method" => "GET",
-                                        "keywords" => $keyword,
-                                        "type" => $key,
-                                        "relations" => [],
-                                        "image" => $thumbnail,
-                                        "priority" => 3
-                                    ];
-
-
-                                    //  related data in result
-                                    if (!empty($table['relations'])) {
-                                        foreach ($table['relations'] as $relationName => $relationData) {
-                                            $relatedData = $item->{$relationName} ?? null;
-
-                                            if ($relatedData) {
-                                                $relatedData = is_array($relatedData) || $relatedData instanceof \Illuminate\Support\Collection
-                                                    ? collect($relatedData)
-                                                    : collect([$relatedData]);
-
-                                                $relationRoutes = $this->type === 'admin'
-                                                    ? ($relationData['admin_routes'] ?? [])
-                                                    : ($relationData['vendor_routes'] ?? []);
-
-                                                foreach ($relatedData as $relatedItem) {
-                                                    foreach ($relationRoutes as $relRoute => $label) {
-                                                        if (strpos($relRoute, '{id}') !== false && isset($relatedItem->id)) {
-                                                            $finalRelRoute = str_replace('{id}', (string)$relatedItem->id, $relRoute);
-                                                        } else {
-                                                            $finalRelRoute = $relRoute;
-                                                        }
-
-                                                        $result[] = [
-                                                            "page_title" => ucfirst($label),
-                                                            "page_title_value" => ucfirst($label),
-                                                            "uri" => $finalRelRoute,
-                                                            "key" => base64_encode("dbsearch" . $relRoute . '' . $relatedItem->id),
-                                                            "uri_count" => count(explode('/', $finalRelRoute)),
-                                                            "method" => "GET",
-                                                            "keywords" => $keyword,
-                                                            "type" => $key,
-                                                            "relations" => [
-                                                                $relationName => collect($relatedItem)->only($relationData['columns']),
-                                                            ],
-                                                        ];
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        return response()->json(['error' => 'Access type not found'], 500);
-                    }
-                }
+        foreach ($this->getModels() as $kind) {
+            $list = '/^' . preg_replace('/\\\{\w+\\\}/', '[\w-]+', preg_quote((string) $kind['list'], '/')) . '$/';
+            if ($kind['list'] !== null && preg_match($list, trim($uri, '/')) === 1) {
+                return $kind['asks'] ?? 'searchValue';
             }
         }
 
-        return $result;
+        return null;
     }
 
-
-    private function getRouteName($actualRouteName)
+    /** @return array<string, mixed> */
+    private function hit(string $type, string $name, string $uri, int $priority): array
     {
-        $actualRouteName = preg_replace('/\{[^}]+\}/', '', $actualRouteName);
-        $routeNameParts = explode('/', $actualRouteName);
-        if (count($routeNameParts) >= 2) {
-            $lastPart = $routeNameParts[count($routeNameParts) - 1];
-            $secondLastPart = $routeNameParts[count($routeNameParts) - 2];
-
-            if (strtolower($lastPart) === 'index') {
-                $lastPart = 'List';
-            }
-
-            $lastPartWords = explode(' ', str_replace(['_', '-'], ' ', $lastPart));
-            $secondLastPartWords = explode(' ', str_replace(['_', '-'], ' ', $secondLastPart));
-            $allWords = array_merge($secondLastPartWords, $lastPartWords);
-            $uniqueWords = [];
-
-            foreach ($allWords as $word) {
-                $lowerWord = strtolower($word);
-                if (empty($uniqueWords) || strtolower(end($uniqueWords)) !== $lowerWord) {
-                    $uniqueWords[] = $word;
-                }
-            }
-
-            if (count($uniqueWords) > 1 && strtolower($uniqueWords[0]) === strtolower(end($uniqueWords))) {
-                array_shift($uniqueWords);
-            }
-
-            $uniqueWords = array_filter($uniqueWords, function ($word) {
-                return strtolower($word) !== 'rental';
-            });
-
-            $routeName = ucwords(implode(' ', $uniqueWords));
-        } else {
-            $routeName = ucwords(str_replace(['.', '_', '-'], ' ', Str::afterLast($actualRouteName, '.')));
-        }
-        return $routeName;
+        return [
+            'page_title' => $name,
+            'page_title_value' => $name,
+            'key' => base64_encode('dbsearch' . $uri),
+            'uri' => $uri,
+            'uri_count' => count(explode('/', $uri)),
+            'method' => 'GET',
+            'keywords' => mb_strtolower($this->keyword),
+            'type' => $type,
+            'priority' => $priority,
+        ];
     }
 }

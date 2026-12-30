@@ -4,6 +4,7 @@ namespace App\Repositories;
 
 use App\Contracts\Repositories\NotificationRepositoryInterface;
 use App\Models\Notification;
+use App\Services\Notification\BroadcastMarkets;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -38,8 +39,11 @@ class NotificationRepository implements NotificationRepositoryInterface
     public function getListWhere(array $orderBy = [], ?string $searchValue = null, array $filters = [], array $relations = [], int|string $dataLimit = DEFAULT_DATA_LIMIT, ?int $offset = null): Collection|LengthAwarePaginator
     {
         $query =  $this->notification->with($relations)
-            ->when(isset($filters['send_to']),function ($query)use($filters){
-                return $query->where('send_to',$filters['send_to']);
+            ->when(isset($filters['sent_to']), function ($query) use ($filters) {
+                return $query->where('sent_to', $filters['sent_to']);
+            })
+            ->when($filters['of_the_operators_markets'] ?? false, function ($query) {
+                return app(BroadcastMarkets::class)->onlyListedForTheOperator(query: $query);
             })
             ->when(isset($searchValue),function ($query)use($searchValue){
                 return $query->where('title', 'like', "%{$searchValue}%");
@@ -48,6 +52,8 @@ class NotificationRepository implements NotificationRepositoryInterface
                 $query->orderBy(array_key_first($orderBy),array_values($orderBy)[0]);
             });
 
+        // Who is asking is read from the session on every page, so it is not written into the links between them.
+        unset($filters['of_the_operators_markets']);
         $filters += ['searchValue' => $searchValue];
         return $dataLimit == 'all' ? $query->get() : $query->paginate($dataLimit)->appends($filters);
     }
@@ -59,7 +65,9 @@ class NotificationRepository implements NotificationRepositoryInterface
 
     public function update(string $id, array $data): bool
     {
-        return $this->notification->find($id)->update($data);
+        $notification = $this->notification->find($id);
+
+        return $notification ? $notification->update($data) : false;
     }
 
     public function delete(array $params): bool

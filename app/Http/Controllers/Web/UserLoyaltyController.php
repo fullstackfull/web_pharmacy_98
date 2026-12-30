@@ -2,26 +2,30 @@
 
 namespace App\Http\Controllers\Web;
 
-use App\Contracts\Repositories\LoyaltyPointTransactionRepositoryInterface;
+use App\Enums\Wallet\MarketBalanceKind;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Web\LoyaltyExchangeCurrencyRequest;
 use App\Mail\AddFundToWallet;
 use App\Models\LoyaltyPointTransaction;
+use App\Services\Loyalty\PointsToWalletConversion;
+use App\Services\Loyalty\WhatAPointIsWorth;
+use App\Services\Storefront\LedgerOrigin;
 use App\Traits\CustomerTrait;
 use Brian2694\Toastr\Facades\Toastr;
-use Carbon\Carbon;
 use Exception;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
+use App\Services\Wallet\DaysOfALedger;
+use App\Services\Wallet\MarketBalanceReader;
 
 class UserLoyaltyController extends Controller
 {
     use CustomerTrait;
 
-    public function __construct(private readonly LoyaltyPointTransactionRepositoryInterface $loyaltyPointTransactionRepo)
+    public function __construct(private readonly PointsToWalletConversion $pointsToWallet)
     {
     }
 
@@ -30,10 +34,14 @@ class UserLoyaltyController extends Controller
         $loyaltyPointStatus = getWebConfig(name: 'loyalty_point_status');
         if ($loyaltyPointStatus == 1) {
             $walletStatus = getWebConfig(name: 'wallet_status');
-            $totalLoyaltyPoint = auth('customer')->user()->loyalty_point;
+            // The points of the market being served: its own account's once that market has been switched over, and the one balance the
+            // customer's row holds for every other market and for every request no storefront serves (E-01).
+            $totalLoyaltyPoint = app(MarketBalanceReader::class)->points(auth('customer')->user());
             $loyaltyPointMinimumPoint = getWebConfig(name: 'loyalty_point_minimum_point');
-            $loyaltyPointExchangeRate = getWebConfig(name: 'loyalty_point_exchange_rate');
-            $transactionTypes = $this->getSelectTransactionTypes(types: $request->get('types', []));
+            // The one place that reads this setting, so the legend beside the box gets a number or nothing: the admin field is nullable,
+            // and the raw empty string reached a float|null parameter in the view, which is a TypeError before the helper is entered.
+            $loyaltyPointExchangeRate = WhatAPointIsWorth::pointsPerUnit();
+            $transactionTypes = $this->getSelectTransactionTypes(types: (array) $request->get('types', []));
             $loyaltyPointList = $this->getLoyaltyPointTransactionList(request: $request, types: $transactionTypes);
             $filterCount = count($transactionTypes) + (int)!empty($request['transaction_range']) + (int)!empty($request['filter_by']);
 
@@ -41,6 +49,7 @@ class UserLoyaltyController extends Controller
                 'totalLoyaltyPoint' => $totalLoyaltyPoint,
                 'loyaltyPointMinimumPoint' => $loyaltyPointMinimumPoint,
                 'loyaltyPointExchangeRate' => $loyaltyPointExchangeRate,
+                'loyaltyPointExchangeWorth' => $loyaltyPointExchangeRate ? WhatAPointIsWorth::legendInTheCurrencyInForce(points: (float) $loyaltyPointExchangeRate) : null,
                 'loyaltyPointList' => $loyaltyPointList,
                 'loyaltyPointStatus' => $loyaltyPointStatus,
                 'walletStatus' => $walletStatus,
@@ -50,27 +59,23 @@ class UserLoyaltyController extends Controller
                 'transactionRange' => $request['transaction_range'] ?? '',
             ]);
         } else {
-            Toastr::warning(translate('access_denied'));
+            Toastr::warning(translate('access_Denied'));
             return redirect()->route('home');
         }
     }
 
     private function getLoyaltyPointTransactionList(object|array $request, array $types)
     {
-        $startDate = '';
-        $endDate = '';
-        if (!empty($request['transaction_range'])) {
-            // is_string first: explode() rejects an array, so the format check below — which is
-            // the real validation, and which toasts — could never be reached for one.
-            $dates = is_string($request['transaction_range']) ? explode(' - ', $request['transaction_range']) : [];
-            if (count($dates) !== 2 || !checkDateFormatInMDY($dates[0]) || !checkDateFormatInMDY($dates[1])) {
-                Toastr::error(translate('Invalid_date_range_format'));
-                return back();
-            }
-            $startDate = Carbon::createFromFormat('d/m/Y', $dates[0])->format('Y-m-d') . ' 00:00:00';
-            $endDate = Carbon::createFromFormat('d/m/Y', $dates[1])->format('Y-m-d') . ' 23:59:59';
+        $days = DaysOfALedger::between($request['transaction_range']);
+        if ($days === null && !empty($request['transaction_range'])) {
+            // The page stays and shows every day: an answer that leads elsewhere cannot stand where the list is read.
+            Toastr::error(translate('Invalid_date_range_format'));
         }
-        return LoyaltyPointTransaction::where('user_id', auth('customer')->id())
+        // The same switch as the points above: a market reading its own account is shown its own movements (E-04).
+        return app(MarketBalanceReader::class)->onlyTheMarketsRows(
+            LoyaltyPointTransaction::where('user_id', auth('customer')->id()),
+            MarketBalanceKind::Loyalty,
+        )
             ->when($request->has('filter_by') && in_array($request['filter_by'], ['debit', 'credit']), function ($query) use ($request) {
                 $query->when($request['filter_by'] == 'debit', function ($query) {
                     $query->where('debit', '!=', 0);
@@ -78,9 +83,7 @@ class UserLoyaltyController extends Controller
                     $query->where('debit', '=', 0);
                 });
             })
-            ->when(!empty($startDate) && !empty($endDate), function ($query) use ($startDate, $endDate) {
-                return $query->whereBetween('created_at', [$startDate, $endDate]);
-            })
+            ->when($days, fn ($query) => $query->whereBetween('created_at', $days))
             ->when(!empty($types) && !in_array('all', $types), function ($query) use ($types) {
                 return $query->whereIn('transaction_type', $types);
             })
@@ -115,7 +118,9 @@ class UserLoyaltyController extends Controller
         }
 
         $user = auth('customer')->user();
-        if ( $request['point'] > $user['loyalty_point'] ) {
+        // Judged against the points of the market this conversion is being made in, so a customer cannot convert points they hold in
+        // another market (E-01).
+        if ( $request['point'] > app(MarketBalanceReader::class)->points($user) ) {
             Toastr::warning(translate('conversion_is_limited_to_current_points_only'));
             return back();
         }
@@ -125,8 +130,15 @@ class UserLoyaltyController extends Controller
             return back();
         }
 
-        $walletTransaction = $this->createWalletTransaction(user_id: $user['id'], amount: $request['point'], transaction_type: 'loyalty_point', reference: 'point_to_wallet');
-        $this->loyaltyPointTransactionRepo->addLoyaltyPointTransaction(userId: $user['id'], reference: $walletTransaction['transaction_id'], amount: $request['point'], transactionType: 'point_to_wallet');
+        $walletTransaction = $this->pointsToWallet->convert(
+            customerId: $user['id'],
+            points: $request['point'],
+            creditWallet: fn (LedgerOrigin $conversion) => $this->createWalletTransaction(user_id: $user['id'], amount: $request['point'], transaction_type: 'loyalty_point', reference: 'point_to_wallet', origin: $conversion),
+        );
+        if ($walletTransaction === false) {
+            Toastr::warning(translate('conversion_is_limited_to_current_points_only'));
+            return back();
+        }
 
         try {
             Mail::to($user['email'])->send(new AddFundToWallet($walletTransaction));
@@ -137,11 +149,18 @@ class UserLoyaltyController extends Controller
         return back();
     }
 
+    /**
+     * What the points a customer is typing are worth, for the screen beside the box.
+     *
+     * The figure comes from WhatAPointIsWorth, which is the one place that knows: this method used to carry its own copy of
+     * loyaltyPointToLocalCurrency()'s multi-currency branch, which quoted 4 SAR for 100 points on a single-currency store where the
+     * wallet receives 1 SAR. Points that are not a number of points are worth nothing rather than a TypeError -- the box is a free-text
+     * field on a GET route with no validator, and `float * 'abc'` was a 500.
+     */
     public function getLoyaltyCurrencyAmount(Request $request): JsonResponse
     {
-        $loyaltyPointExchangeRate = getWebConfig(name: 'loyalty_point_exchange_rate');
-        $value = ((session('currency_exchange_rate') * 1) / $loyaltyPointExchangeRate) * $request['amount'];
-        $amount = setCurrencySymbol(amount: $value, currencyCode: session('currency_code'), type: 'web');
-        return response()->json($amount);
+        $points = is_numeric($request['amount']) ? max(0, (float) $request['amount']) : 0.0;
+
+        return response()->json(WhatAPointIsWorth::quoteInTheCurrencyInForce($points));
     }
 }

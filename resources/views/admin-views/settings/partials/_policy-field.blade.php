@@ -7,9 +7,13 @@
 @switch($field['type'])
     @case('toggle')
         <select class="form-control" id="{{ $key }}" name="{{ $key }}">
-            <option value="1" {{ $current ? 'selected' : '' }}>{{ translate('on') }}</option>
-            <option value="0" {{ $current ? '' : 'selected' }}>{{ translate('off') }}</option>
+            <option value="1" {{ $current ? 'selected' : '' }}>{{ translate('it_is_on') }}</option>
+            <option value="0" {{ $current ? '' : 'selected' }}>{{ translate('it_is_off') }}</option>
         </select>
+        <x-k.choose :for="$key" look="words" :label="translate($field['label'])">
+            <x-k.choice value="1">{{ translate('it_is_on') }}</x-k.choice>
+            <x-k.choice value="0">{{ translate('it_is_off') }}</x-k.choice>
+        </x-k.choose>
         @break
 
     @case('choice')
@@ -32,7 +36,11 @@
         <input type="time" class="form-control" id="{{ $key }}" name="{{ $key }}" value="{{ $current }}" required>
         @break
 
+    @case('days_by_country')
+        @include('admin-views.settings.partials._days-by-country')
+        @break
+
     @default
         <input type="number" class="form-control" id="{{ $key }}" name="{{ $key }}" value="{{ $current }}" required
-               step="{{ $field['type'] === 'int' ? '1' : '0.01' }}" min="{{ $field['min'] }}" max="{{ $field['max'] }}">
+               step="{{ $field['step'] ?? ($field['type'] === 'int' ? '1' : '0.01') }}" min="{{ $field['min'] }}" max="{{ $field['max'] }}">
 @endswitch

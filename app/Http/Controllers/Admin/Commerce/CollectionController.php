@@ -3,12 +3,15 @@
 namespace App\Http\Controllers\Admin\Commerce;
 
 use App\Http\Controllers\BaseController;
+use App\Http\Middleware\ScopePromotionsToStaffCountries;
 use App\Models\ProductCollection;
 use App\Models\ProductMetric;
 use App\Services\AuditLogger;
+use App\Services\Commerce\CollectionNames;
 use App\Services\Commerce\CollectionResolver;
 use App\Services\Commerce\CollectionRuleRegistry;
 use App\Services\Commerce\MerchandisingRules;
+use App\Services\Commerce\RuleWords;
 use App\Services\Theme\ThemePermissionService;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Contracts\View\View;
@@ -30,21 +33,25 @@ class CollectionController extends BaseController
         private readonly CollectionRuleRegistry $rules,
         private readonly MerchandisingRules $merchandising,
         private readonly CollectionResolver $resolver,
+        private readonly CollectionNames $names,
         private readonly ThemePermissionService $permissions,
         private readonly AuditLogger $audit,
     ) {
+        // Slice 4 of the staff country scopes (GCC-14c): a restricted employee reaches only the products of their own countries on
+        // these screens, and only the themes of their own markets. Inert while the switch is off.
+        $this->middleware(ScopePromotionsToStaffCountries::class);
     }
 
     public function index(?Request $request, ?string $type = null): View
     {
         $ready = $this->resolver->ready();
+        $collections = $ready ? ProductCollection::query()->orderBy('name')->get() : collect();
 
         return view('admin-views.commerce.collections', [
             'ready'       => $ready,
             'enabled'     => (bool) config('commerce.enabled', true),
-            'collections' => $ready
-                ? ProductCollection::query()->orderBy('name')->get()
-                : collect(),
+            'collections' => $collections,
+            'names'       => $this->names->namesIn(collections: $collections),
             'fields'      => CollectionRuleRegistry::FIELDS,
             'sorts'       => CollectionRuleRegistry::SORTS,
             'boostKinds'  => MerchandisingRules::BOOST_KINDS,
@@ -65,7 +72,7 @@ class CollectionController extends BaseController
         $checked = $this->rules->validate(json_decode((string) $request->input('rules', '[]'), true));
 
         if ($checked['errors'] !== []) {
-            ToastMagic::error(translate('these_rules_cannot_be_saved') . ': ' . implode(', ', $checked['errors']));
+            ToastMagic::error(translate('these_rules_cannot_be_saved') . ': ' . RuleWords::ofTheFaults(errors: $checked['errors']));
             return back();
         }
 
@@ -81,7 +88,7 @@ class CollectionController extends BaseController
         );
 
         if ($merch['errors'] !== []) {
-            ToastMagic::error(translate('this_merchandising_cannot_be_saved') . ': ' . implode(', ', $merch['errors']));
+            ToastMagic::error(translate('this_merchandising_cannot_be_saved') . ': ' . RuleWords::ofTheFaults(errors: $merch['errors']));
             return back();
         }
 
@@ -135,7 +142,7 @@ class CollectionController extends BaseController
             $checked = $this->rules->validate(json_decode((string) $request->input('rules', '[]'), true));
 
             if ($checked['errors'] !== []) {
-                ToastMagic::error(translate('these_rules_cannot_be_saved') . ': ' . implode(', ', $checked['errors']));
+                ToastMagic::error(translate('these_rules_cannot_be_saved') . ': ' . RuleWords::ofTheFaults(errors: $checked['errors']));
                 return back();
             }
 
@@ -149,7 +156,7 @@ class CollectionController extends BaseController
             );
 
             if ($merch['errors'] !== []) {
-                ToastMagic::error(translate('this_merchandising_cannot_be_saved') . ': ' . implode(', ', $merch['errors']));
+                ToastMagic::error(translate('this_merchandising_cannot_be_saved') . ': ' . RuleWords::ofTheFaults(errors: $merch['errors']));
                 return back();
             }
 
@@ -214,6 +221,7 @@ class CollectionController extends BaseController
                 'id'    => $product->id,
                 'name'  => $product->name,
                 'price' => (float) $product->unit_price,
+                'picture' => getStorageImages(path: $product->thumbnail_full_url, type: 'backend-product'),
             ])->all(),
         ]);
     }

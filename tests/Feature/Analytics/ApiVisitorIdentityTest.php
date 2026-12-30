@@ -12,6 +12,7 @@ use App\Services\Telemetry\ClientIdentity;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\BuildsTheSettingsTable;
 use Tests\TestCase;
 
 /**
@@ -25,11 +26,14 @@ use Tests\TestCase;
  */
 class ApiVisitorIdentityTest extends TestCase
 {
+    use BuildsTheSettingsTable;
+
     private const CONNECTION = 'analytics_identity';
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->buildTheSettingsTable();
 
         config()->set('database.connections.' . self::CONNECTION, [
             'driver' => 'sqlite',
@@ -44,7 +48,7 @@ class ApiVisitorIdentityTest extends TestCase
         DB::connection(self::CONNECTION)->getPdo();
 
         foreach (['*_create_analytics_tables.php', '*_add_identity_basis_to_analytics_sessions.php'] as $pattern) {
-            foreach (glob(database_path('migrations/' . $pattern)) as $migration) {
+            foreach (glob(database_path('installation-tables/' . $pattern)) as $migration) {
                 (require $migration)->up();
             }
         }

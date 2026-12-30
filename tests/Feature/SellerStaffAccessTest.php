@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Http\Middleware\SellerStaffAccessMiddleware;
 use App\Services\Marketplace\SellerPermissionService;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Route;
 use ReflectionMethod;
 use Tests\TestCase;
 
@@ -20,11 +21,15 @@ class SellerStaffAccessTest extends TestCase
 {
     private function requiredPermissionFor(string $method, string $path): string
     {
-        $middleware = new SellerStaffAccessMiddleware(new SellerPermissionService());
+        $middleware = app(SellerStaffAccessMiddleware::class);
         $ref = new ReflectionMethod($middleware, 'requiredPermission');
         $ref->setAccessible(true);
 
-        return $ref->invoke($middleware, Request::create($path, $method));
+        // The map reads the address of the route and never the one a client typed.
+        $request = Request::create($path, $method);
+        $request->setRouteResolver(static fn (): Route => new Route([$method], $path, []));
+
+        return $ref->invoke($middleware, $request);
     }
 
     public function test_navigation_areas_are_allowed_to_any_staff(): void

@@ -4,6 +4,8 @@ namespace App\Repositories;
 
 use App\Contracts\Repositories\DeliveryManRepositoryInterface;
 use App\Models\DeliveryMan;
+use App\Services\Delivery\RidersOnTheRoad;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -46,7 +48,7 @@ class DeliveryManRepository implements DeliveryManRepositoryInterface
                     foreach ($searchTerms as $term) {
                         $query->orWhere('f_name', 'like', "%$term%")
                             ->orWhere('l_name', 'like', "%$term%")
-                            ->orWhereRaw('CONCAT(f_name, " ", l_name) like ?', ["%$term%"])
+                            ->orWhereRaw("CONCAT(f_name, ' ', l_name) like ?", ["%$term%"])
                             ->orWhere('email', 'like', "%$term%")
                             ->orWhere('full_phone', 'like', "%$term%");
                     }
@@ -55,6 +57,8 @@ class DeliveryManRepository implements DeliveryManRepositoryInterface
             ->when(isset($filters['seller_id']), function ($query) use ($filters) {
                 $query->where('seller_id', $filters['seller_id']);
             })
+            ->when(in_array($filters['stands'] ?? null, RidersOnTheRoad::ALL, true), static fn (Builder $riders): Builder => RidersOnTheRoad::narrow(riders: $riders, stand: $filters['stands']))
+            ->when(!empty($filters['holds']), static fn (Builder $riders): Builder => app(RidersOnTheRoad::class)->narrowToHolders(riders: $riders))
             ->when(in_array('review', $relations), function ($query) use ($filters, $relations) {
                 return $query->withCount('review')
                     ->withAvg('review', 'rating');
@@ -110,7 +114,9 @@ class DeliveryManRepository implements DeliveryManRepositoryInterface
 
     public function update(string $id, array $data): bool
     {
-        return $this->deliveryMan->find($id)->update($data);
+        $deliveryMan = $this->deliveryMan->find($id);
+
+        return $deliveryMan ? $deliveryMan->update($data) : false;
     }
 
     public function delete(array $params): bool
@@ -124,9 +130,11 @@ class DeliveryManRepository implements DeliveryManRepositoryInterface
     {
         $query = $this->deliveryMan
             ->when(!empty($searchValue), function ($query) use ($searchValue) {
-                $query->where('f_name', 'like', "%$searchValue%")
-                    ->orWhere('l_name', 'like', "%$searchValue%")
-                    ->orWhere('phone', 'like', "%$searchValue%");
+                $query->where(function ($query) use ($searchValue) {
+                    $query->where('f_name', 'like', "%$searchValue%")
+                        ->orWhere('l_name', 'like', "%$searchValue%")
+                        ->orWhere('phone', 'like', "%$searchValue%");
+                });
             })
             ->when(!empty($filters) && isset($filters['order_seller']) && isset($filters['shipping_method']), function ($query) use ($filters) {
                 $query->when($filters['order_seller'] == 'seller' && $filters['shipping_method'] == 'sellerwise_shipping', function ($query) use ($filters) {

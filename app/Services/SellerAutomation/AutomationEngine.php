@@ -10,6 +10,7 @@ use App\Models\SellerAutomationRule;
 use App\Models\SellerAutomationRun;
 use App\Services\AuditLogger;
 use App\Services\Marketplace\PriceChangeRecorder;
+use App\Services\Marketplace\SellerMarketScope;
 use App\Services\Marketplace\SellerPermissionService;
 use App\Services\Marketplace\SellerPrincipal;
 use Illuminate\Support\Collection;
@@ -40,6 +41,7 @@ class AutomationEngine
         private readonly AutomationRegistry $registry,
         private readonly AuditLogger $audit,
         private readonly SellerPermissionService $permissions,
+        private readonly SellerMarketScope $markets,
     ) {
     }
 
@@ -49,6 +51,16 @@ class AutomationEngine
      * @return array{matched: int, capped: bool, subjects: array<int, array>}
      */
     public function preview(SellerAutomationRule $rule, int $limit = 25): array
+    {
+        $author = $this->markets->grantsAreRead() ? $this->authorOf($rule) : null;
+
+        return $author === null
+            ? $this->previewOf($rule, $limit)
+            : $this->markets->asHeldBy(principal: $author, work: fn (): array => $this->previewOf($rule, $limit));
+    }
+
+    /** @return array{matched: int, capped: bool, subjects: array<int, array>} */
+    private function previewOf(SellerAutomationRule $rule, int $limit): array
     {
         $trigger = $this->registry->triggerFor($rule);
         $action = $this->registry->actionFor($rule);
@@ -87,16 +99,38 @@ class AutomationEngine
      *
      * Returns the run row rather than a bare count: "matched nothing" and "did not run" are
      * different answers, and only one of them is a problem.
+     *
+     * It works in the markets its author holds today, with what they may do there: the sweep runs
+     * for nobody, so without this a rule written for one market changed the products of all.
      */
     public function run(SellerAutomationRule $rule): SellerAutomationRun
     {
-        $startedAt = now();
+        $author = $this->authorOf($rule);
 
-        $principal = $this->permissions->principalForSeller(
+        return $author === null
+            ? $this->runAs($rule, null)
+            : $this->markets->asHeldBy(principal: $author, work: fn (SellerPrincipal $principal): SellerAutomationRun => $this->runAs($rule, $principal));
+    }
+
+    /** Whoever wrote the rule, as they stand now, or null when they may no longer act for the shop. */
+    public function authorOf(SellerAutomationRule $rule): ?SellerPrincipal
+    {
+        return $this->permissions->principalForSeller(
             sellerId: $rule->seller_id,
             staffId: $rule->created_by_staff_id,
             apiKeyId: $rule->created_by_api_key_id,
         );
+    }
+
+    /** Whether this request may rewrite, switch or delete a rule: not when the rule reaches markets the request was not granted. */
+    public function mayBeChanged(SellerAutomationRule $rule): bool
+    {
+        return $this->markets->holdsTheMarketsOf(whoLeftIt: fn (): ?SellerPrincipal => $this->authorOf($rule));
+    }
+
+    private function runAs(SellerAutomationRule $rule, ?SellerPrincipal $principal): SellerAutomationRun
+    {
+        $startedAt = now();
 
         $trigger = $this->registry->triggerFor($rule);
         $action = $this->registry->actionFor($rule);
@@ -123,7 +157,9 @@ class AutomationEngine
                 $rule->scope ?? [],
             );
         } catch (Throwable $exception) {
-            return $this->fail($rule, $startedAt, 'automation_failed_trigger_error', detail: $exception->getMessage());
+            report($exception);
+
+            return $this->fail($rule, $startedAt, 'automation_failed_trigger_error');
         }
 
         if ($matched->count() > $rule->max_actions_per_run) {
@@ -197,10 +233,11 @@ class AutomationEngine
             return ['ok' => false, 'reason' => 'automation_reason_not_revertible'];
         }
 
-        $product = Product::withoutGlobalScope('translate')
-            ->where('id', $record->subject_id)
-            ->where(['added_by' => 'seller', 'user_id' => $principal->sellerId()])
-            ->first();
+        $product = $this->markets->narrowQuery(
+            Product::withoutGlobalScope('translate')
+                ->where('id', $record->subject_id)
+                ->where(['added_by' => 'seller', 'user_id' => $principal->sellerId()]),
+        )->first();
 
         if (!$product) {
             return ['ok' => false, 'reason' => 'automation_reason_subject_gone'];
@@ -272,10 +309,11 @@ class AutomationEngine
                         $result = $action->apply($subject, $rule->action_settings ?? [], $principal);
                     } catch (Throwable $exception) {
                         $failed++;
+                        report($exception);
                         $this->recordAction($run, $rule, $subject, $subjectType, [
                             'ok' => false,
                             'reason' => 'automation_reason_failed',
-                        ], SellerAutomationAction::STATUS_FAILED, $exception->getMessage());
+                        ], SellerAutomationAction::STATUS_FAILED);
 
                         continue;
                     }
@@ -331,7 +369,6 @@ class AutomationEngine
         string $subjectType,
         array $result,
         string $status,
-        ?string $detail = null,
     ): void {
         SellerAutomationAction::create([
             'run_id' => $run->id,
@@ -345,7 +382,7 @@ class AutomationEngine
             'subject_label' => $result['label'] ?? (method_exists($subject, 'getRawOriginal') ? $subject->getRawOriginal('name') : null),
             'action' => $rule->action,
             'status' => $status,
-            'reason' => $detail ? mb_substr($detail, 0, 191) : ($result['reason'] ?? null),
+            'reason' => $result['reason'] ?? null,
             'before' => $result['before'] ?? null,
             'after' => $result['after'] ?? null,
         ]);
@@ -379,7 +416,6 @@ class AutomationEngine
         \DateTimeInterface $startedAt,
         string $message,
         bool $suspend = false,
-        ?string $detail = null,
     ): SellerAutomationRun {
         $run = SellerAutomationRun::create([
             'rule_id' => $rule->id,
@@ -389,7 +425,7 @@ class AutomationEngine
             'applied_count' => 0,
             'skipped_count' => 0,
             'failed_count' => 1,
-            'message' => $detail ? $message . ': ' . mb_substr($detail, 0, 300) : $message,
+            'message' => $message,
             'started_at' => $startedAt,
             'finished_at' => now(),
         ]);

@@ -2,13 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Builders\AuditLogBuilder;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
  * One recorded action, anywhere in the system (Phase 3 — spec item 84).
  *
- * Append-only: never edited, never deleted by application code.
+ * Append-only: never edited, never deleted by application code. The query this model builds refuses both ({@see AuditLogBuilder}), and the screen that
+ * empties tables does not offer this one.
  */
 class AuditLog extends Model
 {
@@ -16,14 +18,28 @@ class AuditLog extends Model
         'actor_type', 'actor_id', 'actor_name', 'action',
         'subject_type', 'subject_id', 'before', 'after', 'context',
         'ip_address', 'user_agent',
+        // Which market and company the line concerns (G1-08). Null for a line written before they were recorded, and for a panel action
+        // that belongs to no one market -- an administrator sees every country, so filing it as the default market's would invent a fact.
+        'storefront_country', 'legal_entity_id',
     ];
 
     protected $casts = [
         'actor_id' => 'integer',
+        'legal_entity_id' => 'integer',
         'before' => 'array',
         'after' => 'array',
         'context' => 'array',
     ];
+
+    /**
+     * @param \Illuminate\Database\Query\Builder $query
+     *
+     * @return AuditLogBuilder<static>
+     */
+    public function newEloquentBuilder($query): AuditLogBuilder
+    {
+        return new AuditLogBuilder($query);
+    }
 
     /** Everything recorded against one record, newest first — the record's activity timeline. */
     public function scopeForSubject(Builder $query, string $type, int|string $id): Builder

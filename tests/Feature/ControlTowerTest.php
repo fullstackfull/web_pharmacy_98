@@ -60,14 +60,15 @@ class ControlTowerTest extends TestCase
             $table->string('f_name')->nullable();
             $table->string('l_name')->nullable();
             $table->string('status', 20)->default('approved');
-            $table->string('auth_token')->nullable();
+            $table->text('auth_token')->nullable();
+            $table->timestamp('deleted_at')->nullable();
             $table->timestamps();
         });
         Schema::create('orders', function (Blueprint $table) {
             $table->id();
             $table->string('seller_is', 20)->nullable();
             $table->unsignedBigInteger('seller_id')->nullable();
-            $table->string('order_status', 30)->nullable();
+            $table->string('order_status', 30);
             $table->decimal('order_amount', 24, 3)->default(0);
             $table->timestamps();
         });
@@ -83,7 +84,7 @@ class ControlTowerTest extends TestCase
         });
         Schema::create('refund_requests', function (Blueprint $table) {
             $table->id();
-            $table->unsignedBigInteger('order_id')->nullable();
+            $table->unsignedBigInteger('order_id');
             $table->string('status', 30)->default('pending');
             $table->decimal('amount', 24, 3)->default(0);
             $table->timestamps();
@@ -99,6 +100,7 @@ class ControlTowerTest extends TestCase
             $table->string('status', 20)->default('pending');
             $table->string('reference_type', 60)->nullable();
             $table->string('reference_id', 60)->nullable();
+            $table->string('currency', 10)->nullable();
             $table->timestamps();
         });
 
@@ -106,6 +108,12 @@ class ControlTowerTest extends TestCase
             ['id' => 1, 'f_name' => 'Owner', 'l_name' => 'One', 'status' => 'approved', 'auth_token' => self::OWNER_TOKEN],
             ['id' => 2, 'f_name' => 'Rival', 'l_name' => 'Two', 'status' => 'approved', 'auth_token' => 'rival-token-long-enough-to-clear-the-gate!!'],
         ]);
+    }
+
+    /** The orders these lines are of: a seller's money is that of the lines of their own orders. */
+    private function ordersOfTheSeller(int ...$ids): void
+    {
+        DB::table('orders')->insert(array_map(static fn (int $id): array => ['id' => $id, 'seller_is' => 'seller', 'seller_id' => 1, 'order_status' => 'delivered'], $ids));
     }
 
     private function issue(array $attributes = []): SellerInsight
@@ -310,6 +318,7 @@ class ControlTowerTest extends TestCase
 
     public function test_the_briefing_compares_today_with_yesterday(): void
     {
+        $this->ordersOfTheSeller(1, 2);
         DB::table('order_details')->insert([
             ['order_id' => 1, 'seller_id' => 1, 'delivery_status' => 'delivered', 'qty' => 2, 'price' => 100,
                 'created_at' => now()->subHours(2), 'updated_at' => now()],
@@ -326,6 +335,7 @@ class ControlTowerTest extends TestCase
 
     public function test_a_comparison_against_a_day_with_nothing_in_it_is_null_not_infinity(): void
     {
+        $this->ordersOfTheSeller(1);
         DB::table('order_details')->insert([
             'order_id' => 1, 'seller_id' => 1, 'delivery_status' => 'delivered', 'qty' => 2, 'price' => 100,
             'created_at' => now()->subHours(2), 'updated_at' => now(),
@@ -353,6 +363,7 @@ class ControlTowerTest extends TestCase
 
     public function test_briefing_revenue_is_net_of_the_line_discount(): void
     {
+        $this->ordersOfTheSeller(1);
         DB::table('order_details')->insert([
             'order_id' => 1, 'seller_id' => 1, 'delivery_status' => 'delivered', 'qty' => 2, 'price' => 100,
             'discount' => 10, 'created_at' => now()->subHours(2), 'updated_at' => now(),

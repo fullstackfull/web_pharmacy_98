@@ -3,6 +3,8 @@
 namespace Modules\TaxModule\app\Traits;
 
 
+use App\Services\Reports\ReportWindow;
+use App\Utils\RequestText;
 use Modules\TaxModule\app\Models\Tax;
 
 
@@ -18,18 +20,20 @@ trait AdminTaxReportManagement
             ...($request->tax_on_order_commission ?? []),
         ])->unique()->filter()->values();
 
-        $taxRates = Tax::whereIn('id', $allTaxIds)->get()->keyBy('id');
+        $isEveryRate = in_array('all', (array) $request['tax_rate'], true);
+        $taxRates = Tax::when(!$isEveryRate, static fn ($query) => $query->whereIn('id', $allTaxIds))->get()->keyBy('id');
+        $chosen = $isEveryRate ? $taxRates->keys()->all() : ($request['tax_rate'] ?? []);
 
         if ($request['calculate_tax_on'] == 'all_source') {
-            $taxOnDeliveryChargeCommission = $taxRates->only($request['tax_rate'] ?? []);
-            $taxOnOrderCommission = $taxRates->only($request['tax_rate'] ?? []);
+            $taxOnDeliveryChargeCommission = $taxRates->only($chosen);
+            $taxOnOrderCommission = $taxRates->only($chosen);
         } else {
             $taxOnDeliveryChargeCommission = $taxRates->only($request['tax_on_delivery_charge_commission'] ?? []);
             $taxOnOrderCommission = $taxRates->only($request['tax_on_order_commission'] ?? []);
         }
 
         return [
-            'tax_on_all_source' => $taxRates->only($request['tax_rate'] ?? []),
+            'tax_on_all_source' => $taxRates->only($chosen),
             'tax_on_delivery_charge_commission' => $taxOnDeliveryChargeCommission,
             'tax_on_order_commission' => $taxOnOrderCommission,
         ];
@@ -41,11 +45,9 @@ trait AdminTaxReportManagement
         if ($type == 'this_fiscal_year') {
             $dateRange = now()->startOfYear()->format('m/d/Y') . ' - ' . now()->format('m/d/Y');
         } else {
-            if ($dates) {
-                [$start, $end] = explode(' - ', $dates);
-                $startFormatted = \Carbon\Carbon::parse($start)->format('m/d/Y');
-                $endFormatted = \Carbon\Carbon::parse($end)->format('m/d/Y');
-                $dateRange = $startFormatted . ' - ' . $endFormatted;
+            $days = array_values(array_filter(array_map(ReportWindow::dayOf(...), explode(' - ', RequestText::of($dates)))));
+            if (count($days) === 2) {
+                $dateRange = $days[0]->format('m/d/Y') . ' - ' . $days[1]->format('m/d/Y');
             } else {
                 $dateRange = now()->subDays(6)->format('m/d/Y') . ' - ' . now()->format('m/d/Y');
             }

@@ -5,10 +5,10 @@ namespace App\Http\Controllers\Customer\Auth;
 use App\Services\Web\CustomerAuthService;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\Identity\PasswordOfAProviderAccount;
 use App\Utils\CartManager;
 use Brian2694\Toastr\Facades\Toastr;
 use Carbon\Carbon;
-use Carbon\CarbonInterval;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -77,16 +77,16 @@ class LoginController extends Controller
             if ($request->ajax()) {
                 return response()->json([
                     'status' => 'error',
-                    'message' => translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans(),
+                    'message' => translate('please_try_again_after_') . waitingTime(seconds: $time),
                     'redirect_url' => ''
                 ]);
             } else {
-                Toastr::error(translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans());
+                Toastr::error(translate('please_try_again_after_') . waitingTime(seconds: $time));
                 return back()->withInput();
             }
         }
 
-        if (isset($user) && auth('customer')->attempt(['email' => $user['email'], 'password' => $request['password']], $remember)) {
+        if (isset($user) && auth('customer')->attemptWhen(['email' => $user['email'], 'password' => $request['password']], PasswordOfAProviderAccount::isOneItsOwnerSet($request['password']), $remember)) {
 
             if (!$user->is_active) {
                 auth()->guard('customer')->logout();
@@ -139,10 +139,10 @@ class LoginController extends Controller
 
                 $ajax_message = [
                     'status' => 'error',
-                    'message' => translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans(),
+                    'message' => translate('please_try_again_after_') . waitingTime(seconds: $time),
                     'redirect_url' => ''
                 ];
-                Toastr::error(translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans());
+                Toastr::error(translate('please_try_again_after_') . waitingTime(seconds: $time));
 
             } elseif ($user->is_temp_blocked == 1 && Carbon::parse($user->temp_block_time)->diffInSeconds() >= $temp_block_time) {
 
@@ -169,10 +169,10 @@ class LoginController extends Controller
 
                 $ajax_message = [
                     'status' => 'error',
-                    'message' => translate('too_many_attempts._please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans(),
+                    'message' => translate('too_many_attempts._please_try_again_after_') . waitingTime(seconds: $time),
                     'redirect_url' => ''
                 ];
-                Toastr::error(translate('too_many_attempts._please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans());
+                Toastr::error(translate('too_many_attempts._please_try_again_after_') . waitingTime(seconds: $time));
             } else {
                 $ajax_message = [
                     'status' => 'error',
@@ -195,13 +195,14 @@ class LoginController extends Controller
 
     public function logout(Request $request)
     {
-        $authAttemptRedirectUrl = $this->customerAuthService->getCustomerAuthReturnURL();
+        $address = $this->customerAuthService->getAddressAfterSigningOut();
         auth()->guard('customer')->user()?->update(['cm_firebase_token_web' => null]);
         auth()->guard('customer')->logout();
         session()->forget('wish_list');
         session()->forget('customer_fcm_topic');
+        $this->customerAuthService->forgetPendingSocialLogin();
         Toastr::success(translate('come_back_soon') . '!');
-        return redirect($authAttemptRedirectUrl);
+        return redirect($address);
     }
 
     public function getLoginModalView(Request $request): JsonResponse

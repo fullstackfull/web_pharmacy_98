@@ -4,6 +4,7 @@ namespace App\Http\Requests\Vendor;
 
 use App\Models\VendorWithdrawMethodInfo;
 use App\Models\WithdrawalMethod;
+use App\Services\Marketplace\AccountsPerMarket;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
@@ -32,7 +33,7 @@ class PaymentInfoRequest extends FormRequest
                 'max:255'
             ],
             'withdraw_method_id' => 'required|exists:withdrawal_methods,id',
-        ];
+        ] + app(AccountsPerMarket::class)->rules(table: AccountsPerMarket::ACCOUNTS);
     }
 
     public function messages(): array
@@ -70,6 +71,8 @@ class PaymentInfoRequest extends FormRequest
                     $validator->errors()->add(
                         'withdraw_method_id', translate('The_selected_withdraw_method_is_invalid')
                     );
+
+                    return;
                 }
 
                 foreach ($fields['method_fields'] as $field) {

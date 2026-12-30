@@ -4,12 +4,13 @@ namespace App\Http\Controllers\Admin\Commerce;
 
 use App\Http\Controllers\BaseController;
 use App\Models\ExperienceExperiment;
-use App\Models\Theme;
 use App\Models\ThemeSection;
-use App\Models\ThemeVersion;
 use App\Services\AuditLogger;
 use App\Services\Commerce\ExperimentRules;
+use App\Services\Commerce\ExperimentVersions;
+use App\Services\Commerce\RuleWords;
 use App\Services\Theme\SectionRegistry;
+use App\Services\Theme\StorefrontThemeResolver;
 use App\Services\Theme\ThemePermissionService;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Contracts\View\View;
@@ -27,6 +28,8 @@ class ExperimentController extends BaseController
         private readonly SectionRegistry $registry,
         private readonly ThemePermissionService $permissions,
         private readonly AuditLogger $audit,
+        private readonly StorefrontThemeResolver $themes,
+        private readonly ExperimentVersions $versions,
     ) {
     }
 
@@ -37,9 +40,7 @@ class ExperimentController extends BaseController
         return view('admin-views.commerce.experiments', [
             'ready'       => $ready,
             'enabled'     => (bool) config('commerce.enabled', true),
-            // Who saw which variant: the number that makes an experiment an experiment rather
-            // than a coin flip nobody watched.
-            'reach'       => app(\App\Services\Commerce\ExperimentReach::class),
+            'versions'    => $this->versions,
             'experiments' => $ready ? ExperienceExperiment::query()->orderByDesc('id')->get() : collect(),
             // The sections an experiment can target: what is LIVE, because control means "as
             // published" and a draft section has no shoppers to measure.
@@ -61,7 +62,7 @@ class ExperimentController extends BaseController
 
         $section = $this->rules->publishedSection(
             (string) $request->input('section_uuid'),
-            $this->publishedVersionId(),
+            $this->liveVersionIds(),
         );
 
         if ($section === null) {
@@ -76,7 +77,7 @@ class ExperimentController extends BaseController
 
         if ($checked['errors'] !== [] || $checked['variants'] === []) {
             ToastMagic::error(translate('these_variants_cannot_be_saved')
-                . ($checked['errors'] !== [] ? ': ' . implode(', ', $checked['errors']) : ''));
+                . ($checked['errors'] !== [] ? ': ' . RuleWords::ofTheFaults(errors: $checked['errors']) : ''));
             return back();
         }
 
@@ -194,45 +195,36 @@ class ExperimentController extends BaseController
 
     // ---------------------------------------------------------------------------------------
 
-    /** @return array<int, array{uuid: string, label: string, type: string}> */
+    /** @return array<string, array<string, mixed>> of ExperimentVersions::sectionsToTry() */
     private function publishedSections(): array
     {
-        $versionId = $this->publishedVersionId();
+        $versionIds = $this->liveVersionIds();
 
-        if ($versionId === null) {
+        if ($versionIds === []) {
             return [];
         }
 
         try {
-            return ThemeSection::query()
-                ->where('theme_version_id', $versionId)
+            return $this->versions->sectionsToTry(sections: ThemeSection::query()
+                ->whereIn('theme_version_id', $versionIds)
                 ->whereNotNull('uuid')
                 ->orderBy('page')
                 ->orderBy('sort_order')
-                ->get(['uuid', 'type', 'page', 'sort_order'])
-                ->map(fn (ThemeSection $section) => [
-                    'uuid'  => $section->uuid,
-                    'type'  => $section->type,
-                    'label' => $section->page . ' · #' . $section->sort_order . ' · '
-                        . str_replace('_', ' ', $section->type),
-                ])
-                ->all();
+                ->get(['uuid', 'type', 'page', 'sort_order', 'settings'])
+                ->unique('uuid')
+                ->values());
         } catch (\Throwable) {
             return [];
         }
     }
 
-    private function publishedVersionId(): ?int
+    /** @return list<int> */
+    private function liveVersionIds(): array
     {
         try {
-            $theme = Theme::query()->where('is_active', true)->first();
-
-            return $theme === null ? null : ThemeVersion::query()
-                ->where('theme_id', $theme->id)
-                ->where('status', ThemeVersion::STATUS_PUBLISHED)
-                ->value('id');
+            return array_column($this->themes->versionsServedToCustomers(), 'id');
         } catch (\Throwable) {
-            return null;
+            return [];
         }
     }
 

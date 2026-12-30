@@ -2,25 +2,32 @@
 
 namespace App\Http\Controllers\RestAPI\v2\seller;
 
+use App\Services\DigitalProductFileService;
+use App\Services\Loyalty\PointsOfADelivery;
+use App\Services\Loyalty\WhenADeliveryEarnsPoints;
+use App\Services\DeliveryManWalletService;
+use App\Services\Payments\Bnpl\BnplOrderDesk;
+use App\Services\Refund\CancellationRefund;
+use App\Services\Fulfillment\FulfillmentOrderGuard;
+use App\Services\Marketplace\CustomersASellerMayServe;
+use App\Enums\LedgerActor;
 use App\Events\OrderStatusEvent;
 use App\Http\Controllers\Controller;
-use App\Models\DeliveryManTransaction;
-use App\Models\DeliverymanWallet;
+use App\Models\DeliveryMan;
 use App\Models\Order;
 use App\Models\OrderDetail;
 use App\Models\ReferralCustomer;
 use App\Traits\CommonTrait;
-use App\Utils\BackEndHelper;
-use App\Utils\Convert;
-use App\Utils\CustomerManager;
 use App\Utils\Helpers;
-use App\Utils\ImageManager;
 use App\Utils\OrderManager;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
-use Ramsey\Uuid\Uuid;
+use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use App\Services\Payments\DeliveryMoneyFacts;
+use App\Services\Payments\WhenADeliveryNeedsItsMoneyFirst;
 
 
 class OrderController extends Controller
@@ -41,12 +48,20 @@ class OrderController extends Controller
 
         $order_ids = OrderDetail::where(['seller_id' => $seller['id']])->pluck('order_id')->toArray();
         $orders = Order::with(['customer', 'shipping'])->where(['seller_is' => 'seller'])->whereIn('id', $order_ids)->get();
-        $orders->map(function ($data) {
-            $data['billing_address_data'] = json_decode($data['billing_address_data']);
-            return $data;
-        });
-
+        app(CustomersASellerMayServe::class)->leaveGuestsWithoutACustomer(orders: $orders, sellerId: (int) $seller['id']);
         return response()->json($orders, 200);
+    }
+
+    public function downloadDigitalFile(Request $request, $id): BinaryFileResponse|JsonResponse
+    {
+        $seller = Helpers::getSellerByToken($request);
+        if (!$seller) {
+            return response()->json(['auth-001' => translate('Your existing session token does not authorize you any more')], 401);
+        }
+        $digitalFiles = app(DigitalProductFileService::class);
+
+        return $digitalFiles->download(name: $digitalFiles->nameOfOrderLineOfSeller(sellerId: $seller['id'], id: $id))
+            ?? response()->json(['errors' => [['code' => 'file', 'message' => translate('file_not_found')]]], 404);
     }
 
     public function details(Request $request, $id):JsonResponse
@@ -61,7 +76,7 @@ class OrderController extends Controller
             ], 401);
         }
 
-        $details = OrderDetail::with(['order'])->where(['seller_id' => $seller['id'], 'order_id' => $id])->get();
+        $details = OrderDetail::ofSeller(sellerId: $seller['id'])->with(['order'])->where('order_id', $id)->get();
         foreach ($details as $det) {
             $det['product_details'] = Helpers::product_data_formatting(json_decode($det['product_details'], true));
         }
@@ -91,7 +106,13 @@ class OrderController extends Controller
             ], 401);
         }
 
-        $order = Order::where(['seller_id' => $seller['id'], 'id' => $request['order_id']])->first();
+        $order = Order::where(['seller_id' => $seller['id'], 'seller_is' => 'seller'])->find($request['order_id']);
+        if (!$order) {
+            return response()->json(['success' => 0, 'message' => translate('Order_not_found')], 404);
+        }
+        if (!DeliveryMan::where(['id' => $request['delivery_man_id'], 'seller_id' => $seller['id']])->exists()) {
+            return response()->json(['success' => 0, 'message' => translate('delivery_man_not_found')], 404);
+        }
 
         $order->delivery_man_id = $request['delivery_man_id'];
         $order->delivery_type = 'self_delivery';
@@ -106,6 +127,14 @@ class OrderController extends Controller
 
     public function amount_date_update(Request $request):JsonResponse
     {
+        // Same rule as the v3 twin: see it for what an unchecked figure did to a courier's wallet.
+        $validator = Validator::make($request->all(), [
+            'deliveryman_charge' => ['required', ...Order::DELIVERY_CHARGE_RULES],
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['errors' => Helpers::validationErrorProcessor($validator)], 403);
+        }
+
         $data = Helpers::get_seller_by_token($request);
         if ($data['success'] == 1) {
             $seller = $data['data'];
@@ -144,7 +173,7 @@ class OrderController extends Controller
             OrderStatusEvent::dispatch('expected_delivery_date', 'delivery_man', $order);
         }
 
-        return response()->json(['success' => 0, 'message' => translate('Updated successfully!')], 200);
+        return response()->json(['success' => 0, 'message' => translate('updated_successfully')], 200);
     }
 
     /**
@@ -171,9 +200,9 @@ class OrderController extends Controller
             return response()->json(['errors' => Helpers::validationErrorProcessor($validator)]);
         }
 
-        $order_details = OrderDetail::where('seller_id', $seller['id'])->find($request->order_id);
+        $order_details = OrderDetail::ofSeller(sellerId: $seller['id'])->find($request->order_id);
         if ($order_details) {
-            $order_details->digital_file_after_sell = ImageManager::update('product/digital-product/', $order_details->digital_file_after_sell, $request->digital_file_after_sell->getClientOriginalExtension(), $request->file('digital_file_after_sell'), 'file');
+            $order_details->digital_file_after_sell = app(DigitalProductFileService::class)->replace(oldName: $order_details->digital_file_after_sell, file: $request->file('digital_file_after_sell'));
             $order_details->save();
             return response()->json(['success' => 1, 'message' => translate('File_upload_successfully')], 200);
         } else {
@@ -183,6 +212,14 @@ class OrderController extends Controller
 
     public function order_detail_status(Request $request):JsonResponse
     {
+        // One of the eight the column may hold; see the v3 twin for what it was before.
+        $validator = Validator::make($request->all(), [
+            'order_status' => ['required', Rule::in(Order::ORDER_STATUSES)],
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['errors' => Helpers::validationErrorProcessor($validator)], 403);
+        }
+
         $data = Helpers::get_seller_by_token($request);
 
         if ($data['success'] == 1) {
@@ -197,19 +234,75 @@ class OrderController extends Controller
         if (!$order) {
             return response()->json(['success' => 0, 'message' => translate('Order_not_found')], 404);
         }
-        if (empty($order->customer)) {
+        // `Order::customer()` is `belongsTo(User::class, 'customer_id')` and a guest order carries a guest id in that column, so the relation
+        // is null for every guest order as well as for a customer whose account was deleted. Asking `empty($order->customer)` alone told a
+        // seller that the account of a buyer who never had one had been deleted, and no guest order could be moved out of pending at all.
+        // v3's `order_detail_status` has always asked both halves.
+        if (!$order->is_guest && empty($order->customer)) {
             return response()->json(['success' => 0, 'message' => translate("Customer account has been deleted. you can't update status!")], 202);
         }
 
-        $wallet_status = getWebConfig(name: 'wallet_status');
-        $loyalty_point_status = getWebConfig(name: 'loyalty_point_status');
+        /*
+         * The four money conditions the admin panel, the vendor panel and v3 all ask before they move an order's status, and this route
+         * asked none of them: it reads neither `edit_due_amount` nor `edit_return_amount` anywhere. Its own rule below is stricter about
+         * the ORIGINAL payment and says nothing about either -- an order paid and THEN edited keeps `payment_status = 'paid'` while the
+         * newly owed money waits in `edit_due_amount` for `orderDueAmountMarkAsPaid`, so such an order passed the rule below, was marked
+         * delivered, and the delivery settled the shop and the platform's commission with the edited amount never collected. That rule
+         * also only ever looks at a move to `delivered`, which is why the offline-payment condition has to be asked here too.
+         *
+         * Same order, same conditions and same words as the three surfaces that already ask them; nothing here is stricter than they are.
+         */
+        if ($order['payment_method'] == 'offline_payment' && $order['payment_status'] == 'unpaid') {
+            return response()->json(['success' => 0, 'message' => translate('Please confirm the offline payment information before changing the order status.')], 200);
+        }
 
-        if ($request->order_status == 'delivered' && $order->payment_status != 'paid') {
-            return response()->json(['success' => 0, 'message' => translate('Before delivered you need to make payment status paid!')], 200);
+        if ($order['payment_method'] !== 'cash_on_delivery' && $order['edit_due_amount'] > 0 && $order?->latestEditHistory?->order_due_payment_method !== 'cash_on_delivery' && $order?->latestEditHistory?->order_due_payment_status == 'unpaid') {
+            return response()->json(['success' => 0, 'message' => translate('After admin confirm the due amount payment as paid then you can change this status.')], 200);
+        }
+
+        if ($order['payment_method'] !== 'cash_on_delivery' && $order['edit_return_amount'] > 0 && $order?->latestEditHistory?->order_due_payment_method !== 'cash_on_delivery' && $order?->latestEditHistory?->order_return_payment_status == 'pending') {
+            return response()->json(['success' => 0, 'message' => translate('After admin confirm the return amount payment as returned then you can change this status.')], 200);
+        }
+
+        if ($order['edit_due_amount'] > 0 && $order?->latestEditHistory?->order_due_payment_method == 'cash_on_delivery' && $order?->latestEditHistory?->order_due_payment_status == 'unpaid' && $order['shipping_responsibility'] == 'inhouse_shipping' && $request['order_status'] == 'delivered') {
+            return response()->json(['success' => 0, 'message' => translate('Please mark as paid before delivered this order.')], 200);
+        }
+
+        // The one question every channel that writes `delivered` asks about the order's money, because the move also writes
+        // `payment_status` paid and settles the books (D1-11). This channel asks for every payment to be recorded first, cash on delivery
+        // included, and that is its own answer in the reader: nothing here loosens it.
+        if ($moneyFirst = WhenADeliveryNeedsItsMoneyFirst::refusalKey(channel: WhenADeliveryNeedsItsMoneyFirst::SELLER_API_V2, facts: new DeliveryMoneyFacts(
+            statusIsDelivered: $request->order_status == 'delivered',
+            paymentMethod: (string) $order->payment_method,
+            paymentIsPaid: $order->payment_status == 'paid',
+        ))) {
+            return response()->json(['success' => 0, 'message' => translate($moneyFirst)], 200);
         }
 
         if ($order->order_status == 'delivered') {
-            return response()->json(['success' => 0, 'message' => translate('order is already delivered')], 200);
+            return response()->json(['success' => 0, 'message' => translate('order_is_already_delivered')], 200);
+        }
+
+        if ($blockedReason = app(FulfillmentOrderGuard::class)->statusChangeBlockedReason(orderId: (int) $order->id, newStatus: (string) $request->order_status)) {
+            return response()->json(['success' => 0, 'message' => $blockedReason], 200);
+        }
+
+        // The move to delivered IS the claim on everything that move pays -- the shop's earnings, the courier's charge, the buyer's points
+        // (E-12, RF-04). The check above is a READ, which two taps on one order both pass before either writes, so both paid. A cancellation
+        // pays too, where the owner has chosen that it does, and is claimed and paid back here under the same rule as in the panels (e:331).
+        $move = app(CancellationRefund::class)->claimAMoveThatPays(
+            order: $order,
+            status: (string) $request->order_status,
+            channel: WhenADeliveryNeedsItsMoneyFirst::SELLER_API_V2,
+            by: LedgerActor::Seller,
+        );
+        if ($move->closedMeanwhile) {
+            return response()->json(['success' => 0, 'message' => translate('status_not_changeable_now')], 200);
+        }
+        if ($request->order_status == 'delivered' && !$move->claimed) {
+            $blockedReason = app(FulfillmentOrderGuard::class)->statusChangeBlockedReason(orderId: (int) $order->id, newStatus: 'delivered');
+
+            return response()->json(['success' => 0, 'message' => $blockedReason ?? translate('order_is_already_delivered')], 200);
         }
 
         OrderStatusEvent::dispatch($request['order_status'], 'customer', $order);
@@ -223,47 +316,33 @@ class OrderController extends Controller
         if ($request->order_status == 'delivered' && $order['seller_id'] != null) {
             OrderManager::getWalletManageOnOrderStatusChange($order, 'seller');
             OrderDetail::where('order_id', $order->id)->update(
-                ['delivery_status' => 'delivered']
+                ['delivery_status' => 'delivered', 'refund_started_at' => now()]
             );
         }
 
         $order->save();
+        app(BnplOrderDesk::class)->afterTheMove(orderId: $order->id, status: $request->order_status);
 
         if ($order->delivery_man_id && $request->order_status == 'delivered') {
-            $dm_wallet = DeliverymanWallet::where('delivery_man_id', $order->delivery_man_id)->first();
-            $cash_in_hand = $order->payment_method == 'cash_on_delivery' ? $order->order_amount : 0;
-
-            if (empty($dm_wallet)) {
-                DeliverymanWallet::create([
-                    'delivery_man_id' => $order->delivery_man_id,
-                    'current_balance' => BackEndHelper::currency_to_usd($order->deliveryman_charge) ?? 0,
-                    'cash_in_hand' => BackEndHelper::currency_to_usd($cash_in_hand),
-                    'pending_withdraw' => 0,
-                    'total_withdraw' => 0,
-                ]);
-            } else {
-                $dm_wallet->current_balance += BackEndHelper::currency_to_usd($order->deliveryman_charge) ?? 0;
-                $dm_wallet->cash_in_hand += BackEndHelper::currency_to_usd($cash_in_hand);
-                $dm_wallet->save();
-            }
-
-            if ($order->deliveryman_charge && $request->order_status == 'delivered') {
-                DeliveryManTransaction::create([
-                    'delivery_man_id' => $order->delivery_man_id,
-                    'user_id' => $seller->id,
-                    'user_type' => 'seller',
-                    'credit' => BackEndHelper::currency_to_usd($order->deliveryman_charge) ?? 0,
-                    'transaction_id' => Uuid::uuid4(),
-                    'transaction_type' => 'deliveryman_charge'
-                ]);
-            }
+            // Both figures are base money as they stand -- `order_amount` is computed at checkout from base-money prices and
+            // `deliveryman_charge` is converted INTO base by the admin write -- and the credit itself is one write under the wallet's own
+            // row lock, with its ledger row in the same transaction.
+            app(DeliveryManWalletService::class)->creditTheDelivery(
+                deliveryManId: $order->delivery_man_id,
+                chargeInBaseMoney: $order->deliveryman_charge ?? 0,
+                cashInHandInBaseMoney: $order->payment_method == 'cash_on_delivery' ? $order->order_amount : 0,
+                creditedBy: 'seller',
+                creditorId: $seller->id,
+                order: $order,
+            );
         }
 
-        if ($wallet_status == 1 && $loyalty_point_status == 1) {
-            if ($request->order_status == 'delivered' && $order->payment_status == 'paid') {
-                CustomerManager::create_loyalty_point_transaction($order->customer_id, $order->id, Convert::default($order->order_amount - $order->shipping_cost), 'order_place');
-            }
-        }
+        app(PointsOfADelivery::class)->credit(
+            channel: WhenADeliveryEarnsPoints::SELLER_API_V2,
+            order: $order,
+            isDelivered: $request->order_status == 'delivered',
+            surface: 'seller_api_v2.order_detail_status',
+        );
 
         OrderManager::generateReferBonusForFirstOrder(orderId: $order['id']);
         if ($request['order_status'] == 'delivered') {
@@ -275,7 +354,7 @@ class OrderController extends Controller
         }
         self::add_order_status_history($order->id, $seller->id, $request->order_status, 'seller');
 
-        return response()->json(['success' => 1, 'message' => translate('order_status_updated_successfully')], 200);
+        return response()->json(['success' => 1, 'message' => $move->told(translate('order_status_updated_successfully'))], 200);
     }
 
     public function assign_third_party_delivery(Request $request):JsonResponse
@@ -329,7 +408,7 @@ class OrderController extends Controller
 
         $validator = Validator::make($request->all(), [
             'order_id' => 'required',
-            'payment_status' => 'required|in:paid,unpaid'
+            'payment_status' => ['required', Rule::in(Order::PAYMENT_STATUSES)]
         ]);
 
         if ($validator->fails()) {
@@ -342,13 +421,29 @@ class OrderController extends Controller
                 return response()->json(['success' => 0, 'message' => translate("Customer account has been deleted. you can't update status!")], 202);
             }
 
+            /*
+             * Recording a payment is what this route is for; UN-recording one is not, and the seller's two other surfaces refuse it --
+             * `Vendor\Order\OrderController::updatePaymentStatus` by its own sentence and `RestAPI\v3\seller\OrderController` by this
+             * exact condition. Only the ADMIN may put a paid order back to unpaid, which is a deliberate role difference
+             * (`AnOrderPaymentStatusIsOneOfTheTwoTest`). Here it took money the shop had received out of the record, and two readers of
+             * that column act on it: the customer's digital download is refused unless the order is paid (`RestAPI\v1\OrderController`,
+             * `Payment_must_be_confirmed_first`), and a third-party courier is dispatched to collect the whole order amount in cash on
+             * an order already paid by card (`OrderManager`, `$cashCollection`), so the buyer is asked to pay a second time at the door.
+             */
+            if ($order->payment_status == 'paid' && $request['payment_status'] != 'paid') {
+                return response()->json([
+                    'success' => 0,
+                    'message' => translate('when_payment_status_paid_then_you_can`t_change_payment_status_paid_to_unpaid') . '.',
+                ], 403);
+            }
+
             $order->payment_status = $request['payment_status'];
             $order->save();
             return response()->json(['message' => translate('Payment status updated')], 200);
         }
         return response()->json([
             'errors' => [
-                ['code' => 'order', 'message' => translate('not found!')]
+                ['code' => 'order', 'message' => translate('not_found')]
             ]
         ], 404);
     }

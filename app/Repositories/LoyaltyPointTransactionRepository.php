@@ -3,23 +3,18 @@
 namespace App\Repositories;
 
 use App\Contracts\Repositories\LoyaltyPointTransactionRepositoryInterface;
-use App\Models\BusinessSetting;
+use App\Services\Customer\CustomerPointsWriter;
 use App\Models\LoyaltyPointTransaction;
-use App\Models\User;
-use Exception;
+use App\Services\Storefront\LedgerOrigin;
+use App\Utils\DateRangeFilter;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class LoyaltyPointTransactionRepository implements LoyaltyPointTransactionRepositoryInterface
 {
-    public function __construct(
-        private readonly LoyaltyPointTransaction $loyaltyPointTransaction,
-        private readonly BusinessSetting         $businessSetting,
-        private readonly User                    $user,
-    )
+    public function __construct(private readonly LoyaltyPointTransaction $loyaltyPointTransaction)
     {
     }
 
@@ -86,76 +81,37 @@ class LoyaltyPointTransactionRepository implements LoyaltyPointTransactionReposi
 
     public function getListWhereSelect(array $orderBy = [], ?string $searchValue = null, array $filters = [], array $relations = [], int|string $dataLimit = DEFAULT_DATA_LIMIT, ?int $offset = null): Collection|LengthAwarePaginator
     {
+        // The same single-row aggregate as the wallet report's, and the same error 1140 under ONLY_FULL_GROUP_BY: a sort of an
+        // implicit group by a column the group does not name. Sorting one row changes nothing.
         $query = $this->loyaltyPointTransaction->selectRaw('sum(credit) as total_credit, sum(debit) as total_debit')
-            ->when(($filters['from'] && $filters['to']), function ($query) use ($filters) {
-                $query->whereBetween('created_at', [$filters['from'] . ' 00:00:00', $filters['to'] . ' 23:59:59']);
-            })
+            ->tap(fn (Builder $query) => DateRangeFilter::keepDays(query: $query, from: $filters['from'] ?? null, to: $filters['to'] ?? null))
             ->when($filters['transaction_type'], function ($query) use ($filters) {
                 $query->where('transaction_type', $filters['transaction_type']);
             })
             ->when(isset($filters['customer_id']) && $filters['customer_id'] != 'all', function ($query) use ($filters) {
                 $query->where('user_id', $filters['customer_id']);
-            })->latest();
+            });
 
         return $dataLimit == 'all' ? $query->get() : $query->paginate($dataLimit)->appends(['searchValue' => $searchValue]);
     }
 
-    public function update(string $id, array $data): bool
+    /**
+     * Moves points into or out of a customer's balance and records it.
+     *
+     * The write itself lives in {@see CustomerPointsWriter}, which is the one place a customer's points are read and written: this
+     * method and `App\Utils\CustomerManager::create_loyalty_point_transaction()` each held a copy of it, and two writers of one
+     * customer's points are two answers to every question asked about them. What each copy did differently, and which answer the one
+     * writer keeps, is named in that class.
+     */
+    public function addLoyaltyPointTransaction(string|int $userId, string $reference, string|int|float $amount, string $transactionType, ?LedgerOrigin $origin = null): bool
     {
-        return $this->loyaltyPointTransaction->find($id)->update($data);
+        return CustomerPointsWriter::write(
+            customerId: $userId,
+            reference: $reference,
+            amount: $amount,
+            transactionType: $transactionType,
+            origin: $origin,
+        );
     }
 
-    public function delete(array $params): bool
-    {
-        $this->loyaltyPointTransaction->where($params)->delete();
-        return true;
-    }
-
-    public function addLoyaltyPointTransaction(string|int $userId, string $reference, string|int|float $amount, string $transactionType): bool
-    {
-        $settings = array_column($this->businessSetting->whereIn('type', ['loyalty_point_status', 'loyalty_point_exchange_rate', 'loyalty_point_item_purchase_point'])->get()->toArray(), 'value', 'type');
-        if ($settings['loyalty_point_status'] != 1) {
-            return true;
-        }
-        $credit = 0;
-        $debit = 0;
-        $user = $this->user->find($userId);
-        if ($transactionType == 'order_place') {
-            $credit = (int)($amount * $settings['loyalty_point_item_purchase_point'] / 100);
-        } else if ($transactionType == 'point_to_wallet') {
-            $debit = $amount;
-        } else if ($transactionType == 'refund_order') {
-            $debit = $amount;
-        }
-
-        if ($credit == 0 && $debit == 0) {
-            return false;
-        }
-        $currentBalance = $user['loyalty_point'] + $credit - $debit;
-
-        $loyaltyPointTransaction = [
-            'user_id' => $user['id'],
-            'transaction_id' => Str::uuid(),
-            'transaction_type' => $transactionType,
-            'reference' => $reference,
-            'balance' => $currentBalance,
-            'credit' => $credit,
-            'debit' => $debit,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ];
-
-        try {
-            DB::beginTransaction();
-            $user->loyalty_point = $currentBalance;
-            $user->save();
-            $this->loyaltyPointTransaction->create($loyaltyPointTransaction);
-            DB::commit();
-            return true;
-        } catch (Exception $ex) {
-            info($ex);
-            DB::rollback();
-        }
-        return false;
-    }
 }

@@ -26,6 +26,7 @@ use App\Http\Controllers\Vendor\POS\POSOrderController;
 use App\Http\Controllers\Vendor\Product\ProductController;
 use App\Http\Controllers\Vendor\ProfileController;
 use App\Http\Controllers\Vendor\Promotion\ClearanceSaleController;
+use App\Http\Controllers\Vendor\Promotion\PlatformOfferController;
 use App\Http\Controllers\Vendor\RefundController;
 use App\Http\Controllers\Vendor\ReviewController;
 use App\Http\Controllers\Vendor\Shipping\CategoryShippingCostController;
@@ -84,7 +85,7 @@ Route::group(['middleware' => ['maintenance_mode', 'actch:admin_panel']], functi
             });
         });
 
-        Route::group(['middleware' => ['seller', 'seller_staff_access']], function () {
+        Route::group(['middleware' => ['seller', 'seller_staff_access', 'seller_panel_market']], function () {
             Route::controller(FirebaseController::class)->group(function () {
                 Route::post('system/save-fcm-web-token', 'saveSellerWebToken')->name('system.save-fcm-web-token');
             });
@@ -109,16 +110,19 @@ Route::group(['middleware' => ['maintenance_mode', 'actch:admin_panel']], functi
                     Route::get('/', 'index')->name('index');
                     Route::get('order-status/{type}', 'getOrderStatus')->name('order-status');
                     Route::get('earning-statistics', 'getEarningStatistics')->name('earning-statistics');
-                    Route::post('withdraw-request', 'getWithdrawRequest')->name('withdraw-request');
+                    Route::post('withdraw-request', 'getWithdrawRequest')->middleware('seller_shop_markets:panel')->name('withdraw-request');
                     Route::get('withdraw-request', 'getMethodList')->name('method-list');
-                    Route::post('withdraw-request-update', 'updateWithdrawRequest')->name('withdraw-request-update');
+                    Route::post('withdraw-request-update', 'updateWithdrawRequest')->middleware('seller_shop_markets:panel')->name('withdraw-request-update');
                     Route::get('real-time-activities', 'getRealTimeActivities')->name('real-time-activities');
                 });
             });
-            Route::group(['prefix' => 'pos', 'as' => 'pos.'], function () {
+            // Two switches open this group and nothing inside it asks again: the platform's `seller_pos` and the
+            // seller's own `pos_status`. `pos_status` defaults to 0, so a newly approved seller has no till.
+            Route::group(['prefix' => 'pos', 'as' => 'pos.', 'middleware' => ['vendor.till']], function () {
                 Route::controller(POSController::class)->group(function () {
                     Route::get(POS::INDEX[URI], 'index')->name('index');
                     Route::any(POS::CHANGE_CUSTOMER[URI], 'changeCustomer')->name('change-customer');
+                    Route::get('customer-by-number', 'getCustomerByNumber')->name('customer-by-number');
                     Route::post(POS::UPDATE_DISCOUNT[URI], 'updateDiscount')->name('update-discount');
                     Route::post(POS::COUPON_DISCOUNT[URI], 'getCouponDiscount')->name('coupon-discount');
                     Route::get(POS::QUICK_VIEW[URI], 'getQuickView')->name('quick-view');
@@ -136,7 +140,6 @@ Route::group(['middleware' => ['maintenance_mode', 'actch:admin_panel']], functi
                     Route::get('new-cart-id', 'addNewCartId')->name('new-cart-id');
                 });
                 Route::controller(POSOrderController::class)->group(function () {
-                    Route::post(POSOrder::ORDER_DETAILS[URI] . '/{id}', 'index')->name('order-details');
                     Route::post(POSOrder::ORDER_PLACE[URI], 'placeOrder')->name('order-place');
                     Route::any(POSOrder::CANCEL_ORDER[URI], 'cancelOrder')->name('cancel-order');
                     Route::any(POSOrder::HOLD_ORDERS[URI], 'getAllHoldOrdersView')->name('view-hold-orders');
@@ -151,7 +154,9 @@ Route::group(['middleware' => ['maintenance_mode', 'actch:admin_panel']], functi
                 });
             });
 
-            Route::group(['prefix' => 'products', 'as' => 'products.'], function () {
+            // A seller's price is typed, shown and stored in the money of its product's own market, as an operator's is (b:52): the market
+            // the product is stored in, and the market the shop works in for a new one. Every route of this group works on one or the other.
+            Route::group(['prefix' => 'products', 'as' => 'products.', 'middleware' => 'money.market:seller-product'], function () {
                 Route::controller(ProductController::class)->group(function () {
                     Route::get('list/{type}', 'index')->name('list');
                     Route::get('add', 'getAddView')->name('add');
@@ -160,9 +165,13 @@ Route::group(['middleware' => ['maintenance_mode', 'actch:admin_panel']], functi
                     Route::post('sku-combination', 'getSkuCombinationView')->name('sku-combination');
                     Route::post('digital-variation-combination', 'getDigitalVariationCombinationView')->name('digital-variation-combination');
                     Route::post('digital-variation-file-delete', 'deleteDigitalVariationFile')->name('digital-variation-file-delete');
+                    Route::get('digital-file/{id}/{fileName?}', 'downloadDigitalFile')->name('digital-file');
+                    Route::get('digital-variation-file/{id}/{fileName?}', 'downloadDigitalVariationFile')->name('digital-variation-file');
                     Route::post('status-update', 'updateStatus')->name('status-update');
                     Route::get('export-excel/{type}', 'exportList')->name('export-excel');
                     Route::get('view/{id}', 'getView')->name('view');
+                    Route::get('quick-view/{id}', 'getQuickView')->name('quick-view');
+                    Route::get('price-as-met', 'getPriceAsMet')->name('price-as-met');
                     Route::get('barcode/{id}', 'getBarcodeView')->name('barcode');
                     Route::delete('delete/{id}', 'delete')->name('delete');
                     Route::get('stock-limit-list', 'getStockLimitListView')->name('stock-limit-list');
@@ -170,7 +179,7 @@ Route::group(['middleware' => ['maintenance_mode', 'actch:admin_panel']], functi
                     Route::get('update/{id}', 'getUpdateView')->name('update');
                     Route::post('update/{id}', 'update');
                     Route::post('update-product-images/{id}', 'updateProductImages')->name('update-product-images');
-                    Route::get('delete-image', 'deleteImage')->name('delete-image');
+                    Route::post('delete-image', 'deleteImage')->name('delete-image');
                     Route::get('get-variations', 'getVariations')->name('get-variations');
                     Route::get('bulk-import', 'getBulkImportView')->name('bulk-import');
                     Route::post('bulk-import', 'importBulkProduct');
@@ -193,12 +202,14 @@ Route::group(['middleware' => ['maintenance_mode', 'actch:admin_panel']], functi
                     Route::get('export-excel/{status}', 'exportList')->name('export-excel');
                     Route::get('generate-invoice/{id}', 'generateInvoice')->name('generate-invoice');
                     Route::get('details/{id}', 'getView')->name('details');
+                    Route::get('quick-view/{id}', 'getQuickView')->name('quick-view');
                     Route::post('address-update', 'updateAddress')->name('address-update');// update address from order details
                     Route::post('payment-status', 'updatePaymentStatus')->name('payment-status');
                     Route::post('update-deliver-info', 'updateDeliverInfo')->name('update-deliver-info');
-                    Route::get('add-delivery-man/{order_id}/{d_man_id}', 'addDeliveryMan')->name('add-delivery-man');
+                    Route::post('add-delivery-man/{order_id}/{d_man_id}', 'addDeliveryMan')->name('add-delivery-man');
                     Route::post('amount-date-update', 'updateAmountDate')->name('amount-date-update');
                     Route::post('digital-file-upload-after-sell', 'uploadDigitalFileAfterSell')->name('digital-file-upload-after-sell');
+                    Route::get('digital-file/{id}/{fileName?}', 'downloadDigitalFile')->name('digital-file');
                     Route::post('status', 'updateStatus')->name('status');
                     Route::post('customer-return-amount', 'orderReturnAmountToCustomer')->name('customer-return-amount');
                     Route::post('customer-due-amount', 'orderDueAmountSwitchToCOD')->name('customer-due-amount');
@@ -225,30 +236,44 @@ Route::group(['middleware' => ['maintenance_mode', 'actch:admin_panel']], functi
             Route::group(['prefix' => 'reviews', 'as' => 'reviews.'], function () {
                 Route::controller(ReviewController::class)->group(function () {
                     Route::get(Review::INDEX[URI], 'index')->name('index');
-                    Route::get(Review::UPDATE_STATUS[URI] . '/{id}/{status}', 'updateStatus')->name('update-status');
+                    Route::post(Review::UPDATE_STATUS[URI] . '/{id}/{status}', 'updateStatus')->where('status', '0|1')->name('update-status');
                     Route::get(Review::EXPORT[URI], 'exportList')->name('export');
                     Route::post(Review::REVIEW_REPLY[URI], 'addReviewReply')->name('add-review-reply');
                 });
             });
 
-            Route::group(['prefix' => 'coupon', 'as' => 'coupon.'], function () {
+            // A seller's coupon is typed, read and re-typed in the money of the market they work in, and offered by that market's
+            // storefront (i:285). Every route of this group works on the shop's own coupons, so every one of them is that market's.
+            Route::group(['prefix' => 'coupon', 'as' => 'coupon.', 'middleware' => 'money.market:seller-coupon'], function () {
                 Route::controller(CouponController::class)->group(function () {
                     Route::get(Coupon::INDEX[URI], 'index')->name('index');
                     Route::post(Coupon::ADD[URI], 'add')->name('add');
                     Route::get(Coupon::UPDATE[URI] . '/{id}', 'getUpdateView')->name('update');
                     Route::post(Coupon::UPDATE[URI] . '/{id}', 'update');
-                    Route::get(Coupon::UPDATE_STATUS[URI] . '/{id}/{status}', 'updateStatus')->name('update-status');
+                    Route::post(Coupon::UPDATE_STATUS[URI] . '/{id}/{status}', 'updateStatus')->where('status', '0|1')->name('update-status');
                     Route::delete(Coupon::DELETE[URI] . '/{id}', 'delete')->name('delete');
                     Route::get(Coupon::QUICK_VIEW[URI], 'getQuickView')->name('quick-view');
                     Route::get(Coupon::EXPORT[URI], 'exportList')->name('export');
                 });
             });
 
+            // The platform's discounts that ask the shop to pay a part. An answer holds in every market the shop sells in.
+            Route::group(['prefix' => 'platform-offers', 'as' => 'platform-offers.'], function () {
+                Route::controller(PlatformOfferController::class)->group(function () {
+                    Route::get('/', 'index')->name('index');
+                    Route::middleware('seller_shop_markets:panel')->group(function () {
+                        Route::post('answer', 'answer')->name('answer');
+                        Route::post('standing-agreement', 'agreeBeforehand')->name('agree-beforehand');
+                        Route::delete('standing-agreement', 'endTheAgreement')->name('end-the-agreement');
+                    });
+                });
+            });
+
             Route::group(['prefix' => 'clearance-sale', 'as' => 'clearance-sale.'], function () {
                 Route::controller(ClearanceSaleController::class)->group(function () {
                     Route::get('/', 'index')->name('index');
-                    Route::post('status-update', 'updateStatus')->name('status-update');
-                    Route::post('update-config', 'updateClearanceConfig')->name('update-config');
+                    Route::post('status-update', 'updateStatus')->middleware('seller_shop_markets:panel')->name('status-update');
+                    Route::post('update-config', 'updateClearanceConfig')->middleware('seller_shop_markets:panel')->name('update-config');
                     Route::post('update-seo-meta', 'updateClearanceSeoConfig')->name('update-seo-meta');
                     Route::get('search', 'getSearchedProductsView')->name('search-product-for-clearance');
                     Route::get('multiple-product-details', 'getMultipleProductDetailsView')->name('multiple-clearance-product-details');
@@ -294,7 +319,7 @@ Route::group(['middleware' => ['maintenance_mode', 'actch:admin_panel']], functi
                         Route::get('order-history-status/{order}', 'getOrderStatusHistory')->name('order-status-history');
                         Route::get('earning/{id}', 'getEarningListView')->name('earning');
                         Route::get('cash-collect/{id}', 'getCashCollectView')->name('cash-collect');
-                        Route::post('cash-collect/{id}', 'collectCash');
+                        Route::post('cash-collect/{id}', 'collectCash')->middleware('seller_shop_markets:panel');
                     });
                 });
 
@@ -303,7 +328,7 @@ Route::group(['middleware' => ['maintenance_mode', 'actch:admin_panel']], functi
                         Route::get('index', 'index')->name('index');
                         Route::post('index', 'getFiltered');
                         Route::get('details/{withdrawId}', 'getDetails')->name('details');
-                        Route::post('update-status/{withdrawId}', 'updateStatus')->name('update-status');
+                        Route::post('update-status/{withdrawId}', 'updateStatus')->middleware('seller_shop_markets:panel')->name('update-status');
                         Route::any('export', 'exportList')->name('export');
                     });
                 });
@@ -327,7 +352,7 @@ Route::group(['middleware' => ['maintenance_mode', 'actch:admin_panel']], functi
                     Route::post('update/{id}', 'update');
                     Route::patch('update/{id}', 'updatePassword');
                     Route::get('update-bank-info/{id}', 'getBankInfoUpdateView')->name('update-bank-info');
-                    Route::post('update-bank-info/{id}', 'updateBankInfo');
+                    Route::post('update-bank-info/{id}', 'updateBankInfo')->middleware('seller_market_named:panel');
                 });
             });
 
@@ -335,10 +360,10 @@ Route::group(['middleware' => ['maintenance_mode', 'actch:admin_panel']], functi
                 Route::controller(ShopController::class)->group(function () {
                     Route::get('index', 'index')->name('index');
                     Route::get('update/{id}', 'getUpdateView')->name('update');
-                    Route::post('update/{id}', 'update');
-                    Route::post('add-vacation', 'updateVacation')->name('update-vacation');
-                    Route::post('close-shop-temporary', 'closeShopTemporary')->name('close-shop-temporary');
-                    Route::post('update-other-settings', 'updateOtherSettings')->name('update-other-settings');
+                    Route::post('update/{id}', 'update')->middleware('seller_shop_markets:panel');
+                    Route::post('add-vacation', 'updateVacation')->middleware('seller_shop_markets:panel')->name('update-vacation');
+                    Route::post('close-shop-temporary', 'closeShopTemporary')->middleware('seller_shop_markets:panel')->name('close-shop-temporary');
+                    Route::post('update-other-settings', 'updateOtherSettings')->middleware('seller_shop_markets:panel')->name('update-other-settings');
 
                     Route::get('other-setup', 'getOtherSetupView')->name('other-setup');
                 });
@@ -346,13 +371,17 @@ Route::group(['middleware' => ['maintenance_mode', 'actch:admin_panel']], functi
                 Route::group(['prefix' => 'payment-information', 'as' => 'payment-information.'], function () {
                     Route::controller(VendorPaymentInfoController::class)->group(function () {
                         Route::get('', 'index')->name('index');
-                        Route::post('add', 'add')->name('add');
-                        Route::post('update', 'update')->name('update');
-                        Route::get('edit/{id?}', 'getUpdateView')->name('update-view');
-                        Route::get('delete/{id?}', 'delete')->name('delete');
-                        Route::post('default', 'updateDefault')->name('default');
-                        Route::post('status', 'updateStatus')->name('update-status');
                         Route::get('dynamic-fields', 'getDynamicPaymentInformationView')->name('dynamic-fields');
+
+                        // An account that names a market is looked after by whoever holds that market; the shop's own, by whoever holds them all.
+                        Route::middleware('seller_market_named:panel,vendor_withdraw_method_infos')->group(function () {
+                            Route::post('add', 'add')->name('add');
+                            Route::post('update', 'update')->name('update');
+                            Route::get('edit/{id?}', 'getUpdateView')->name('update-view');
+                            Route::post('delete/{id?}', 'delete')->name('delete');
+                            Route::post('default', 'updateDefault')->name('default');
+                            Route::post('status', 'updateStatus')->name('update-status');
+                        });
                     });
                 });
             });
@@ -381,7 +410,7 @@ Route::group(['middleware' => ['maintenance_mode', 'actch:admin_panel']], functi
                     Route::controller(WithdrawController::class)->group(function () {
                         Route::get('index', 'index')->name('index');
                         Route::post('index', 'getListByStatus');
-                        Route::get('close/{id}', 'closeWithdrawRequest')->name('close');
+                        Route::post('close/{id}', 'closeWithdrawRequest')->middleware('seller_shop_markets:panel')->name('close');
                         Route::get('export', 'exportList')->name('export-withdraw-list');
                         Route::post('render-withdraw-method-infos', 'renderInfosView')->name('render-withdraw-method-infos');
                     });
@@ -402,9 +431,11 @@ Route::group(['middleware' => ['maintenance_mode', 'actch:admin_panel']], functi
                 // sees each one's review state. Alongside payouts because verification gates them.
                 Route::group(['prefix' => 'seller-verification', 'as' => 'seller-verification.'], function () {
                     Route::controller(\App\Http\Controllers\Vendor\Marketplace\SellerVerificationController::class)->group(function () {
-                        Route::get('/', 'index')->name('index');
-                        Route::get('document/{id}', 'document')->whereNumber('id')->name('document');
-                        Route::post('/', 'store')->name('store');
+                        Route::middleware('seller_market_named:panel,seller_verification_documents')->group(function () {
+                            Route::get('/', 'index')->name('index');
+                            Route::get('document/{id}', 'document')->whereNumber('id')->name('document');
+                            Route::post('/', 'store')->name('store');
+                        });
                     });
                 });
 
@@ -428,13 +459,15 @@ Route::group(['middleware' => ['maintenance_mode', 'actch:admin_panel']], functi
                 Route::group(['prefix' => 'staff', 'as' => 'staff.'], function () {
                     Route::controller(\App\Http\Controllers\Vendor\Marketplace\SellerStaffController::class)->group(function () {
                         Route::get('/', 'index')->name('index');
-                        Route::post('/', 'storeStaff')->name('store');
-                        Route::put('{id}', 'updateStaff')->whereNumber('id')->name('update');
-                        Route::delete('{id}', 'destroyStaff')->whereNumber('id')->name('destroy');
-                        Route::group(['prefix' => 'roles', 'as' => 'roles.'], function () {
-                            Route::post('/', 'storeRole')->name('store');
-                            Route::put('{id}', 'updateRole')->whereNumber('id')->name('update');
-                            Route::delete('{id}', 'destroyRole')->whereNumber('id')->name('destroy');
+                        Route::middleware('seller_market_named:panel')->group(function () {
+                            Route::post('/', 'storeStaff')->name('store');
+                            Route::put('{id}', 'updateStaff')->whereNumber('id')->name('update');
+                            Route::delete('{id}', 'destroyStaff')->whereNumber('id')->name('destroy');
+                            Route::group(['prefix' => 'roles', 'as' => 'roles.'], function () {
+                                Route::post('/', 'storeRole')->name('store');
+                                Route::put('{id}', 'updateRole')->whereNumber('id')->name('update');
+                                Route::delete('{id}', 'destroyRole')->whereNumber('id')->name('destroy');
+                            });
                         });
                     });
                 });

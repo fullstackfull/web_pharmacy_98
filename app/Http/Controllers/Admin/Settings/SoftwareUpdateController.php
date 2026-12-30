@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin\Settings;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\SoftwareUpdateRequest;
+use App\Services\Migrations\MigrationWatch;
 use App\Traits\ActivationClass;
 use App\Traits\SettingsTrait;
 use App\Traits\UpdateClass;
@@ -70,15 +71,19 @@ class SoftwareUpdateController extends Controller
 
         $file = $request->file('update_file');
         $fileName = 'update.' . $file->getClientOriginalExtension();
-        $file->storeAs('uploads', $fileName);
+        $file->storeAs('uploads', $fileName, 'local');
 
         $status = true;
         $message = translate('software_updated_successfully');
 
         $execute = 0;
+        $migrations = [];
         $zip = new ZipArchive;
         if ($zip->open(base_path('storage/app/uploads/update.zip')) === TRUE) {
             for ($i = 0; $i < $zip->numFiles; $i++) {
+                if (preg_match('#(?:^|/)migrations/([^/]+)\.php$#i', (string) $zip->getNameIndex($i), $migration)) {
+                    $migrations[] = $migration[1];
+                }
                 if (strpos($zip->getNameIndex($i), 'Library/Constant.php') && !strpos($zip->getNameIndex($i), '.env')) {
                     $matchesResult = [];
                     if (preg_match("/const\s+SOFTWARE_VERSION\s*=\s*['\"]?([\d\.]+)['\"]?/", $zip->getFromIndex($i), $matches)) {
@@ -93,6 +98,9 @@ class SoftwareUpdateController extends Controller
         }
 
         if ($execute) {
+            // Asked here and not only when they run: by then the new code would already be unpacked over the old.
+            app(MigrationWatch::class)->refuseTheUnrehearsed($this->notYetRun($migrations));
+
             $zip = new ZipArchive;
             if ($zip->open(base_path('storage/app/uploads/update.zip')) === TRUE) {
                 $zip->open(base_path('storage/app/uploads/update.zip'));
@@ -132,5 +140,14 @@ class SoftwareUpdateController extends Controller
         }
 
         return back();
+    }
+
+    /**
+     * @param list<string> $migrations
+     * @return list<string>
+     */
+    private function notYetRun(array $migrations): array
+    {
+        return array_values(array_diff($migrations, app('migrator')->getRepository()->getRan()));
     }
 }

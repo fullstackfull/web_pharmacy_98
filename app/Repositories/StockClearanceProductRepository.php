@@ -36,7 +36,10 @@ class StockClearanceProductRepository implements StockClearanceProductRepository
                 return $query->orderBy(array_key_first($orderBy), array_values($orderBy)[0]);
             });
 
-        return $dataLimit == 'all' ? $query->get() : $query->paginate($dataLimit);
+        // The page the caller asked for, which this method declares and used to drop. Laravel's own resolver reads `page`,
+        // and both apps send the page as `offset`, so `paginate($dataLimit)` alone answered page 1 to every scroll. `page`
+        // still wins when a caller sends it, which is what the panel's "load more" endpoints send.
+        return $dataLimit == 'all' ? $query->get() : $query->paginate($dataLimit, ['*'], 'page', request()->get('page', $offset));
     }
 
     public function getListWhere(array $orderBy = [], ?string $searchValue = null, array $filters = [], array $relations = [], int|string $dataLimit = DEFAULT_DATA_LIMIT, ?int $offset = null): Collection|LengthAwarePaginator
@@ -68,10 +71,18 @@ class StockClearanceProductRepository implements StockClearanceProductRepository
             })
             ->when(isset($filters['theme']), function ($query) use ($filters) {
                 return $query->where('theme', $filters['theme']);
+            })
+            // The market bound of the seller API, in the vocabulary this repository takes (K-09). A clearance row carries no
+            // market of its own -- it belongs to the market its product does -- so the bound arrives as the product ids the
+            // request's grant reaches. `isset()` is false for null, which is what
+            // `SellerMarketScope::productIdsInTheGrant()` answers while a request is not narrowed: no clause at all, and the
+            // list every seller reads today.
+            ->when(isset($filters['product_ids']), function ($query) use ($filters) {
+                return $query->whereIn('product_id', $filters['product_ids']);
             });
 
         $filters += ['searchValue' => $searchValue];
-        return $dataLimit == 'all' ? $query->get() : $query->paginate($dataLimit)->appends($filters);
+        return $dataLimit == 'all' ? $query->get() : $query->paginate($dataLimit, ['*'], 'page', request()->get('page', $offset))->appends($filters);
     }
 
     public function update(string $id, array $data): bool
@@ -92,10 +103,22 @@ class StockClearanceProductRepository implements StockClearanceProductRepository
         return $this->stockClearanceProduct->updateOrCreate($params, $value);
     }
 
+    /**
+     * `product_ids` is the market bound and not a column: a list of ids the delete is kept to (K-09).
+     *
+     * The shop-wide "remove every clearance product" of the seller API passes it, because a token granted one market must not
+     * take another market's rows with it; absent, which is every other caller, the delete is exactly the `where` it always was.
+     */
     public function delete(array $params): bool
     {
         cacheRemoveByType(type: 'business_settings');
-        return $this->stockClearanceProduct->where($params)->delete();
+        $productIds = $params['product_ids'] ?? null;
+        unset($params['product_ids']);
+
+        return $this->stockClearanceProduct
+            ->where($params)
+            ->when($productIds !== null, fn ($query) => $query->whereIn('product_id', $productIds))
+            ->delete();
     }
 
 }

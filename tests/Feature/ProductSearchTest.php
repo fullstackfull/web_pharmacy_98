@@ -10,6 +10,8 @@ use App\Services\Search\ProductSearchIndexer;
 use App\Services\Search\ProductSearchService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\BuildsTheSellersTable;
+use Tests\Support\BuildsTheSettingsTable;
 use Tests\TestCase;
 
 /**
@@ -21,12 +23,16 @@ use Tests\TestCase;
  */
 class ProductSearchTest extends TestCase
 {
+    use BuildsTheSettingsTable;
+    use BuildsTheSellersTable;
+
     private ProductSearchIndexer $indexer;
     private ProductSearchService $search;
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->buildTheSettingsTable();
 
         $normalizer = new ArabicTextNormalizer();
         $this->indexer = new ProductSearchIndexer($normalizer);
@@ -38,9 +44,16 @@ class ProductSearchTest extends TestCase
 
         Schema::create('products', function (Blueprint $t) {
             $t->id();
-            $t->string('name')->nullable();
-            $t->string('slug')->nullable();
-            $t->text('details')->nullable();
+            $t->string('name');
+            $t->string('slug');
+            $t->longText('details');
+            // What makes a product one that customers see.
+            $t->string('added_by', 191)->default('admin');
+            $t->unsignedBigInteger('user_id')->nullable();
+            $t->unsignedBigInteger('brand_id')->nullable();
+            $t->boolean('status')->default(true);
+            $t->boolean('request_status')->default(true);
+            $t->string('product_type', 20)->default('physical');
             $t->timestamps();
         });
         Schema::create('translations', function (Blueprint $t) {
@@ -48,8 +61,8 @@ class ProductSearchTest extends TestCase
             $t->string('translationable_type');
             $t->unsignedBigInteger('translationable_id');
             $t->string('locale', 20);
-            $t->string('key');
-            $t->text('value')->nullable();
+            $t->string('key')->nullable();
+            $t->longText('value');
         });
         Schema::create('product_search_index', function (Blueprint $t) {
             $t->id();
@@ -60,11 +73,12 @@ class ProductSearchTest extends TestCase
             $t->timestamps();
             $t->unique(['product_id', 'locale']);
         });
+        $this->buildTheSellersTable();
     }
 
     private function product(string $name, ?string $arabicName = null, ?string $details = null): Product
     {
-        $product = Product::create(['name' => $name, 'slug' => str($name)->slug(), 'details' => $details]);
+        $product = Product::create(['name' => $name, 'slug' => str($name)->slug(), 'details' => (string) $details]);
 
         if ($arabicName !== null) {
             Translation::create([
@@ -267,7 +281,7 @@ class ProductSearchTest extends TestCase
     /** Indexing must never be able to break the save that triggered it. */
     public function test_a_missing_index_table_degrades_instead_of_fataling(): void
     {
-        $product = Product::create(['name' => 'Serum']);
+        $product = Product::create(['name' => 'Serum', 'slug' => 'serum', 'details' => '']);
         Schema::dropIfExists('product_search_index');
 
         $this->assertSame(0, $this->indexer->index($product));

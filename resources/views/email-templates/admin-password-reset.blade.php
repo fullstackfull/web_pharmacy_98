@@ -1,44 +1,13 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <meta http-equiv="x-ua-compatible" content="ie=edge">
-    <title>{{ translate('Password Reset') }}</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/back-end/css/email-basic.css') }}">
-</head>
-<body>
-
-<?php
-
-$companyPhone = getWebConfig(name: 'company_phone');
-$companyEmail = getWebConfig(name: 'company_email');
-$companyName = getWebConfig(name: 'company_name');
-$companyLogo = getWebConfig(name: 'company_web_logo');
-?>
-
-<div class="d-flex justify-content-center align-items-center m-auto vh-100">
-    <div class="card">
-        <div class="m-auto bg-white pt-40px pb-40px text-center">
-            <div class="d-block">
-                <div class="d-flex justify-content-center align-items-center gap-1">
-                    <img src="{{ getStorageImages(path: $companyLogo, type: 'backend-logo') }}" alt="{{ $companyName }}"
-                         class="width-auto h-50px">
-                    {{ $companyName }}
-                </div>
-            </div>
-        </div>
-
-        <div class="card-header mb-3 text-center">
-            {{ translate('Reset Your password') }}
-        </div>
-        <div class="card-body">
-            <a class="btn btn--primary d-block text-center width-100" href="{{$url}}">
-                {{ translate('Click to Reset') }}
-            </a>
-        </div>
-    </div>
-</div>
-</body>
-</html>
-
+{{-- A new password for somebody who runs the shop. --}}
+@use('App\Services\Notification\LetterLook')
+<x-letter :title="translate('reset_your_password')" :glimpse="translate('letter_press_to_choose_a_new_password')">
+    <x-letter.opening scene="lock" ground="round">{{ translate('reset_your_password') }}</x-letter.opening>
+    <x-letter.body>
+        <p {{ LetterLook::of(part: 'text') }}>{{ translate('letter_press_to_choose_a_new_password') }}</p>
+        <x-letter.press :href="$url">{{ translate('change_password') }}</x-letter.press>
+        <x-letter.way :href="$url"/>
+        <p {{ LetterLook::of(part: 'quiet') }}>{{ translate('letter_new_password_not_asked_for') }}</p>
+        <x-letter.note/>
+    </x-letter.body>
+    <x-letter.closing/>
+</x-letter>

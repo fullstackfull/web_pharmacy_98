@@ -10,6 +10,7 @@ use App\Services\Marketplace\VendorLedger;
 use App\Models\VendorLedgerEntry;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\BuildsTheSellersTable;
 use Tests\TestCase;
 
 /**
@@ -21,11 +22,14 @@ use Tests\TestCase;
  */
 class AuditLoggerTest extends TestCase
 {
+    use BuildsTheSellersTable;
+
     private AuditLogger $logger;
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->buildTheSellersTable();
 
         Schema::dropIfExists('audit_logs');
         Schema::create('audit_logs', function (Blueprint $t) {
@@ -40,7 +44,7 @@ class AuditLoggerTest extends TestCase
             $t->json('after')->nullable();
             $t->json('context')->nullable();
             $t->string('ip_address', 45)->nullable();
-            $t->string('user_agent', 255)->nullable();
+            $t->text('user_agent')->nullable();
             $t->timestamps();
         });
 
@@ -94,15 +98,13 @@ class AuditLoggerTest extends TestCase
 
     public function test_it_records_an_eloquent_model_by_class_and_key(): void
     {
-        $subject = new class extends \Illuminate\Database\Eloquent\Model {
-            protected $table = 'audit_logs';
-            public $id = 99;
-            public function getKey() { return 99; }
-        };
+        // A model of the shop: the name of a class without one carries the path of its file, longer than a real database keeps.
+        $subject = (new AuditLog())->forceFill(['id' => 99]);
 
         $log = $this->logger->record(action: 'thing.did', subject: $subject);
 
         $this->assertSame('99', (string) $log->subject_id);
+        $this->assertStringContainsString('AuditLog', (string) $log->subject_type);
     }
 
     public function test_a_missing_table_returns_null_rather_than_throwing(): void
@@ -171,8 +173,8 @@ class AuditLoggerTest extends TestCase
     public function test_approving_a_settlement_writes_an_audit_line(): void
     {
         $this->createFinancialTables();
-        $ledger = new VendorLedger();
-        $engine = new SettlementEngine();
+        $ledger = app(VendorLedger::class);
+        $engine = app(SettlementEngine::class);
 
         $ledger->record(5, VendorLedgerEntry::TYPE_ORDER_EARNING, credit: 400,
             status: VendorLedgerEntry::STATUS_AVAILABLE, referenceType: 'order_details', referenceId: 1);
@@ -189,8 +191,8 @@ class AuditLoggerTest extends TestCase
     public function test_paying_a_payout_writes_an_audit_line(): void
     {
         $this->createFinancialTables();
-        $ledger = new VendorLedger();
-        $payouts = new PayoutService($ledger);
+        $ledger = app(VendorLedger::class);
+        $payouts = app(PayoutService::class);
 
         $ledger->record(5, VendorLedgerEntry::TYPE_ORDER_EARNING, credit: 400,
             status: VendorLedgerEntry::STATUS_AVAILABLE, referenceType: 'order_details', referenceId: 1);
@@ -206,7 +208,7 @@ class AuditLoggerTest extends TestCase
     public function test_a_bank_change_writes_a_before_and_after_audit_line(): void
     {
         $this->createFinancialTables();
-        $payouts = new PayoutService(new VendorLedger());
+        $payouts = app(PayoutService::class);
 
         $payouts->recordBankChange(5, previous: ['account_no' => '111'], current: ['account_no' => '222'], changedBy: 5);
 

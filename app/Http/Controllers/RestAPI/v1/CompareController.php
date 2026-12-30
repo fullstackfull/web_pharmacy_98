@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\RestAPI\v1;
 
 use App\Http\Controllers\Controller;
+use App\Models\Product;
 use App\Models\ProductCompare;
 use App\Utils\Helpers;
 use Illuminate\Http\JsonResponse;
@@ -43,8 +44,12 @@ class CompareController extends Controller
         if ($compareList) {
             $compareList->delete();
             $productCount = $this->product_compare->where(['product_id' => $request['product_id']])->count();
-            return response()->json(['total_product_add' => $productCount, 'message' => 'Product removed from the compare list'], 200);
+            return response()->json(['total_product_add' => $productCount, 'message' => translate('answer_product_removed_from_the_compare_list')], 200);
         } else {
+            if (Product::inCurrentStorefront()->whereKey($request['product_id'])->doesntExist()) {
+                return response()->json(['message' => translate('product_not_found')], 404);
+            }
+
             $countCompareListExist = $this->product_compare->where('user_id', $request->user()->id)->count();
             if ($countCompareListExist == 3) {
                 $this->product_compare->where('user_id', $request->user()->id)->orderBY('id')->first()->delete();
@@ -56,33 +61,37 @@ class CompareController extends Controller
             $compareList->save();
 
             $productCount = $this->product_compare->where(['product_id' => $request['product_id']])->count();
-            return response()->json(['total_product_add' => $productCount, 'message' => 'Successfully added'], 200);
+            return response()->json(['total_product_add' => $productCount, 'message' => translate('answer_successfully_added')], 200);
         }
     }
 
     public function compare_product_replace(Request $request): JsonResponse
     {
-        $newCompareList = $this->product_compare->find($request['compare_id']);
+        if (Product::inCurrentStorefront()->whereKey($request['product_id'])->doesntExist()) {
+            return response()->json(['message' => translate('product_not_found')], 404);
+        }
+
+        $newCompareList = $this->product_compare->where('user_id', $request->user()->id)->find($request['compare_id']);
         if ($newCompareList) {
             $newCompareList->product_id = $request['product_id'];
             $newCompareList->save();
         } else {
             $compareList = $this->product_compare->where(['user_id' => $request->user()->id, 'product_id' => $request['product_id']])->first();
             if ($compareList) {
-                return response()->json(['message' => 'Product already eadded'], 403);
+                return response()->json(['message' => translate('answer_product_already_added')], 403);
             }
 
             $this->product_compare->insert([
-                'user_id' => auth('customer')->id(),
+                'user_id' => $request->user()->id,
                 'product_id' => $request['product_id']
             ]);
         }
-        return response()->json(['message' => 'Successfully added'], 200);
+        return response()->json(['message' => translate('answer_successfully_added')], 200);
     }
 
     public function clear_all(Request $request): JsonResponse
     {
         $this->product_compare->where('user_id', $request->user()->id)->delete();
-        return response()->json(['message' => 'Compare list removed'], 200);
+        return response()->json(['message' => translate('answer_compare_list_removed')], 200);
     }
 }

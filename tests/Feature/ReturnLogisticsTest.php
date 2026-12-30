@@ -101,14 +101,15 @@ class ReturnLogisticsTest extends TestCase
     }
 
     /** A minimal order_details table for the legacy-coordination tests. */
-    private function orderLine(int $qty, int $isStockDecreased): int
+    private function orderLine(int $productId, int $qty, int $isStockDecreased): int
     {
         Schema::dropIfExists('order_details');
         Schema::create('order_details', function (Blueprint $t) {
-            $t->id(); $t->integer('qty')->default(0); $t->boolean('is_stock_decreased')->default(1); $t->timestamps();
+            $t->id(); $t->unsignedBigInteger('order_id')->nullable(); $t->unsignedBigInteger('product_id')->nullable(); $t->integer('qty')->default(0);
+            $t->string('variant')->nullable(); $t->boolean('is_stock_decreased')->default(1); $t->timestamps();
         });
 
-        return DB::table('order_details')->insertGetId(['qty' => $qty, 'is_stock_decreased' => $isStockDecreased]);
+        return DB::table('order_details')->insertGetId(['product_id' => $productId, 'qty' => $qty, 'is_stock_decreased' => $isStockDecreased]);
     }
 
     private function linkedRma(int $productId, int $qty, int $detailId)
@@ -122,8 +123,8 @@ class ReturnLogisticsTest extends TestCase
 
     public function test_a_full_return_claims_the_line_so_the_legacy_path_cannot_double_restock(): void
     {
-        $detailId = $this->orderLine(qty: 3, isStockDecreased: 1);
         $productId = $this->product(100);
+        $detailId = $this->orderLine(productId: $productId, qty: 3, isStockDecreased: 1);
 
         $res = $this->svc->receive($this->linkedRma($productId, 3, $detailId), 42);
 
@@ -136,8 +137,8 @@ class ReturnLogisticsTest extends TestCase
 
     public function test_a_full_return_skips_restock_when_the_line_was_already_restored(): void
     {
-        $detailId = $this->orderLine(qty: 3, isStockDecreased: 0);   // legacy already restored it
         $productId = $this->product(100);
+        $detailId = $this->orderLine(productId: $productId, qty: 3, isStockDecreased: 0);   // legacy already restored it
 
         $res = $this->svc->receive($this->linkedRma($productId, 3, $detailId), 42);
 
@@ -150,8 +151,8 @@ class ReturnLogisticsTest extends TestCase
 
     public function test_a_partial_return_restocks_without_touching_the_marker(): void
     {
-        $detailId = $this->orderLine(qty: 5, isStockDecreased: 1);
         $productId = $this->product(100);
+        $detailId = $this->orderLine(productId: $productId, qty: 5, isStockDecreased: 1);
 
         $res = $this->svc->receive($this->linkedRma($productId, 2, $detailId), 42);   // partial: 2 of 5
 

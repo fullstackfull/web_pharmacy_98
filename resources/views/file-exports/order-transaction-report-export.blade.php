@@ -1,31 +1,18 @@
-<html>
+@use('App\Services\Documents\SheetFacts')
+@php
+    $facts = [
+        translate('filter_Criteria') => [
+            translate('status') => translateIfKnown($data['status'] ?? 'all'),
+            translate('store') => SheetFacts::shop(shop: $data['vendor'] ?? null),
+            translate('customer') => $data['customer'] === null ? translate('no_customer_found') : SheetFacts::person(person: $data['customer'] ?? null) ?? translate('All_Customers'),
+            ...SheetFacts::period(type: $data['dateType'] ?? null, from: $data['from'] ?? null, to: $data['to'] ?? null),
+            translate('search') => $data['search'] ?? null,
+        ],
+    ];
+@endphp
 <table>
     <thead>
-    <tr>
-        <th>{{translate('order_Transaction_Report_List')}}</th>
-    </tr>
-    <tr>
-        <th>{{ translate('filter_Criteria') .' '.'-'}}</th>
-        <th></th>
-        <th>
-            {{translate('search_Bar_Content').' '.'-'.' '. ($data['search'] ?? 'N/A')}}
-            <br>
-            {{translate('status').' '.'-'.' '. translate($data['status'] ?? translate('all'))}}
-            <br>
-            {{translate('store')}} - {{ucwords($data['vendor'] != 'all' && $data['vendor'] !='inhouse' ? $data['vendor']?->shop->name : $data['vendor'])}}
-            <br>
-            {{translate('customer')}} - {{ucwords($data['customer'] != 'all' ? ($data['customer']->f_name.' '.$data['customer']->l_name) : translate('all'))}}
-            <br>
-            {{translate('date_type').' '.'-'.' '.translate($data['dateType'])}}
-            <br>
-            @if($data['from'] && $data['to'])
-                {{translate('from').' '.'-'.' '.date('d M, Y',strtotime($data['from']))}}
-                <br>
-                {{translate('to').' '.'-'.' '.date('d M, Y',strtotime($data['to']))}}
-                <br>
-            @endif
-        </th>
-    </tr>
+    <x-sheet.head :title="translate('order_Transaction_Report_List')" :facts="$facts"/>
     <tr>
         <td> {{translate('SL')}}</td>
         <td> {{translate('order_ID')}}    </td>
@@ -59,14 +46,13 @@
         <tr>
             <td>{{ $key }}</td>
             <td>
-                <a class="title-color" href="{{ route('admin.orders.details', ['id' => $transaction['order_id']]) }}">
+                <a href="{{ route('admin.orders.details', ['id' => $transaction['order_id']]) }}">
                     {{ $transaction['order_id'] }}
                 </a>
             </td>
             @if(isset($data['data-from']) && $data['data-from'] == 'admin')
                 <td>
                     {{ $transaction['shop_name'] }}
-                    {{ $transaction['is_guest'] }}
                 </td>
             @endif
             <td>
@@ -79,27 +65,27 @@
                 @endif
             </td>
             <td>
-                {{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $transaction['total_product_amount']), currencyCode: getCurrencyCode() ) }}
+                {{ orderMoney(order: $transaction, amount: $transaction['total_product_amount']) }}
             </td>
-            <td>{{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $transaction['product_discount']), currencyCode: getCurrencyCode()) }}</td>
-            <td>{{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $transaction['coupon_discount']), currencyCode: getCurrencyCode()) }}</td>
-            <td>{{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $transaction['referral_discount']), currencyCode: getCurrencyCode()) }}</td>
-            <td>{{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $transaction['discounted_amount']), currencyCode: getCurrencyCode()) }}</td>
-            <td>{{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $transaction['tax']), currencyCode: getCurrencyCode()) }}</td>
-            <td>{{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $transaction['shipping_charge']), currencyCode: getCurrencyCode()) }}</td>
-            <td>{{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $transaction['order_amount']), currencyCode: getCurrencyCode()) }}</td>
-            <td>{{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $transaction['edit_due_amount']), currencyCode: getCurrencyCode()) }}</td>
-            <td>{{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $transaction['edit_return_amount']), currencyCode: getCurrencyCode()) }}</td>
-            <td>{{ $transaction['delivered_by'] }}</td>
-            <td>{{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $transaction['deliveryman_incentive']), currencyCode: getCurrencyCode()) }}</td>
-            <td>{{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $transaction['admin_discount']), currencyCode: getCurrencyCode()) }}</td>
-            <td>{{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $transaction['vendor_discount']), currencyCode: getCurrencyCode()) }}</td>
-            <td>{{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $transaction['admin_commission']), currencyCode: getCurrencyCode()) }}</td>
+            <td>{{ orderMoney(order: $transaction, amount: $transaction['product_discount']) }}</td>
+            <td>{{ orderMoney(order: $transaction, amount: $transaction['coupon_discount']) }}</td>
+            <td>{{ orderMoney(order: $transaction, amount: $transaction['referral_discount']) }}</td>
+            <td>{{ orderMoney(order: $transaction, amount: $transaction['discounted_amount']) }}</td>
+            <td>{{ orderMoney(order: $transaction, amount: $transaction['tax']) }}</td>
+            <td>{{ orderMoney(order: $transaction, amount: $transaction['shipping_charge']) }}</td>
+            <td>{{ orderMoney(order: $transaction, amount: $transaction['order_amount']) }}</td>
+            <td>{{ orderMoney(order: $transaction, amount: $transaction['edit_due_amount']) }}</td>
+            <td>{{ orderMoney(order: $transaction, amount: $transaction['edit_return_amount']) }}</td>
+            <td>{{ translateIfKnown($transaction['delivered_by']) }}</td>
+            <td>{{ orderMoney(order: $transaction, amount: $transaction['deliveryman_incentive']) }}</td>
+            <td>{{ orderMoney(order: $transaction, amount: $transaction['admin_discount']) }}</td>
+            <td>{{ orderMoney(order: $transaction, amount: $transaction['vendor_discount']) }}</td>
+            <td>{{ orderMoney(order: $transaction, amount: $transaction['admin_commission']) }}</td>
             @if(isset($data['data-from']) && $data['data-from'] == 'admin')
-                <td>{{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $transaction['admin_net_income']), currencyCode: getCurrencyCode()) }}</td>
+                <td>{{ orderMoney(order: $transaction, amount: $transaction['admin_net_income']) }}</td>
             @endif
-            <td>{{ setCurrencySymbol(amount: usdToDefaultCurrency(amount: $transaction['vendor_net_income']), currencyCode: getCurrencyCode()) }}</td>
-            <td>{{ ucwords(str_replace('_',' ', $transaction['payment_method'])) }}</td>
+            <td>{{ orderMoney(order: $transaction, amount: $transaction['vendor_net_income']) }}</td>
+            <td>{{ ucwords(translateIfKnown(str_replace('_',' ', $transaction['payment_method']))) }}</td>
             <td>
                 {{ translate(str_replace('_',' ', $transaction['payment_status'])) }}
             </td>
@@ -107,4 +93,3 @@
     @endforeach
     </thead>
 </table>
-</html>

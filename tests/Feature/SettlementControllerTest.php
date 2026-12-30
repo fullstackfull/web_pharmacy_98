@@ -8,6 +8,7 @@ use App\Services\Marketplace\SettlementEngine;
 use App\Services\Marketplace\VendorLedger;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Tests\Support\BuildsTheSellersTable;
 use Tests\TestCase;
 
 /**
@@ -23,6 +24,8 @@ use Tests\TestCase;
  */
 class SettlementControllerTest extends TestCase
 {
+    use BuildsTheSellersTable;
+
     private VendorLedger $ledger;
     private SettlementEngine $engine;
 
@@ -78,8 +81,9 @@ class SettlementControllerTest extends TestCase
             $t->timestamps();
         });
 
-        $this->ledger = new VendorLedger();
-        $this->engine = new SettlementEngine();
+        $this->buildTheSellersTable();
+        $this->ledger = app(VendorLedger::class);
+        $this->engine = app(SettlementEngine::class);
     }
 
     private function availableSale(int $sellerId = 5, int $ref = 1): void

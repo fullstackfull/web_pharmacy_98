@@ -11,6 +11,7 @@ use App\Http\Controllers\BaseController;
 use App\Http\Requests\Vendor\PasswordResetRequest;
 use App\Http\Requests\Vendor\VendorPasswordRequest;
 use App\Services\FirebaseService;
+use App\Services\Marketplace\SellerDevices;
 use App\Services\PasswordResetService;
 use App\Services\RecaptchaService;
 use App\Traits\EmailTemplateTrait;
@@ -25,6 +26,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Str;
+use App\Models\ZenderSetting;
+use App\Services\ZenderOtpService;
 
 class ForgotPasswordController extends BaseController
 {
@@ -41,6 +44,7 @@ class ForgotPasswordController extends BaseController
         private readonly PasswordResetRepositoryInterface $passwordResetRepo,
         private readonly PasswordResetService             $passwordResetService,
         private readonly FirebaseService                  $firebaseService,
+        private readonly SellerDevices                    $devices,
     )
     {
         $this->middleware('guest:seller', ['except' => ['logout']]);
@@ -69,7 +73,7 @@ class ForgotPasswordController extends BaseController
      * @return JsonResponse|RedirectResponse
      * @throws Exception
      */
-    public function getPasswordResetRequest(PasswordResetRequest $request): JsonResponse|RedirectResponse
+  public function getPasswordResetRequest(PasswordResetRequest $request): JsonResponse|RedirectResponse
     {
         session()->put(SessionKey::FORGOT_PASSWORD_IDENTIFY, $request['identity']);
         $verificationBy = getWebConfig('vendor_forgot_password_method') ?? 'phone';
@@ -134,12 +138,13 @@ class ForgotPasswordController extends BaseController
             if (isset($vendor)) {
                 $response = "not_found";
                 $smsErrorMsg = translate('something_went_wrong.') . ' ' . translate('please_try_again_after_sometime');
-                $token = (config('app.mode') == 'live') ? rand(111111, 999999) : 123456;
+
+                $token = (config('app.mode') == 'live') ? random_int(111111, 999999) : 123456;
 
                 $firebaseOTPVerification = getWebConfig(name: 'firebase_otp_verification') ?? [];
                 if ($firebaseOTPVerification && $firebaseOTPVerification['status']) {
                     try {
-                        $firebaseResponse = $this->firebaseService->sendOtp($request['identity']);
+                        $firebaseResponse = $this->firebaseService->sendOtp($vendor['phone']);
                         if ($firebaseResponse['status'] == 'success') {
                             $token = $firebaseResponse['sessionInfo'];
                             $response = $firebaseResponse['status'];
@@ -149,9 +154,16 @@ class ForgotPasswordController extends BaseController
                     } catch (Exception $e) {
                         $response = "not_found";
                         $smsErrorMsg = translate('something_went_wrong.') . ' ' . translate('please_try_again_after_sometime');
+
                     }
                 } else {
-                    $response = SMSModule::sendCentralizedSMS($request['identity'], $token);
+                    $zender = ZenderSetting::first();
+                    if ($zender && $zender->enabled) {
+                        $response = app(ZenderOtpService::class)->send($vendor['phone'], $token) ? 'success' : 'not_found';
+                    } else {
+                        $response = SMSModule::sendCentralizedSMS($vendor['phone'], $token);
+                    }
+
                     if (config('app.mode') == 'dev') {
                         $response = 'success';
                     }
@@ -159,19 +171,8 @@ class ForgotPasswordController extends BaseController
 
                 $this->passwordResetRepo->add($this->passwordResetService->getAddData(identity: $request['identity'], token: $token, userType: 'seller'));
 
-                if (config('app.mode') == 'dev') {
-                    if ($request->ajax()) {
-                        return response()->json([
-                            'verificationBy' => 'phone',
-                            'redirectRoute' => route('vendor.auth.forgot-password.otp-verification'),
-                            'success' => translate('Check_your_phone') . ', ' . translate('password_reset_otp_sent'),
-                        ]);
-                    }
-                    ToastMagic::success(translate('Check_your_phone') . ', ' . translate('password_reset_otp_sent'));
-                    return redirect()->route('vendor.auth.forgot-password.otp-verification');
-                }
-
-                if ($response === "not_found") {
+                // Whoever waits for a code that never left has nothing to go on: what the gateway refused is said here as it is to a customer.
+                if ($response !== 'success') {
                     if ($request->ajax()) {
                         return response()->json([
                             'error' => $smsErrorMsg,
@@ -194,12 +195,22 @@ class ForgotPasswordController extends BaseController
         }
         if ($request->ajax()) {
             return response()->json([
-                'error' => translate('no_such_user_found') . '!!',
+                'error' => translate('no_such_user_found'),
             ]);
         }
         ToastMagic::error(translate('no_such_user_found'));
         return back();
     }
+
+
+
+
+
+
+
+
+
+
 
 
     public function getOTPVerificationView(): View
@@ -212,45 +223,82 @@ class ForgotPasswordController extends BaseController
      * @return RedirectResponse
      * @throws Exception
      */
-    public function submitOTPVerificationCode(Request $request): RedirectResponse
-    {
-        $identity = session(SessionKey::FORGOT_PASSWORD_IDENTIFY);
-        $verificationData = $this->passwordResetRepo->getFirstWhere(params: ['user_type' => 'seller', 'identity' => $identity]);
-        $OTPVerificationData = $this->passwordResetRepo->getFirstWhere(params: ['user_type' => 'seller', 'identity' => $identity, 'token' => $request['token']]);
+   public function submitOTPVerificationCode(Request $request): RedirectResponse
+{
+    $identity = session(SessionKey::FORGOT_PASSWORD_IDENTIFY);
 
-        $tokenVerifyStatus = false;
-        $firebaseOTPVerification = getWebConfig(name: 'firebase_otp_verification') ?? [];
-        if ($firebaseOTPVerification && $firebaseOTPVerification['status']) {
-            $firebaseVerify = $this->firebaseService->verifyOtp($verificationData['token'], $verificationData['identity'], $request['token']);
-            $tokenVerifyStatus = (bool)($firebaseVerify['status'] == 'success');
-            if (!$tokenVerifyStatus) {
-                $verificationData = $this->passwordResetRepo->getFirstWhere(params: ['user_type' => 'seller', 'identity' => $identity]);
-                $this->passwordResetRepo->updateOrCreate(params: ['user_type' => 'seller', 'identity' => $identity], value: [
-                    'otp_hit_count' => ($verificationData['otp_hit_count'] + 1),
-                    'updated_at' => now(),
-                    'temp_block_time' => null,
-                ]);
-                ToastMagic::error(translate(strtolower($firebaseVerify['errors'])));
-                return redirect()->back();
-            }
-        } else {
-            $tokenVerifyStatus = (bool)$OTPVerificationData;
-        }
+    $tokenInput = $request->input('token');
 
-        if ($tokenVerifyStatus) {
-            return redirect()->route('vendor.auth.forgot-password.reset-password', [
-                'token' => $verificationData['token']
-            ]);
-        }
+    $enteredToken = is_array($tokenInput)
+        ? implode('', $tokenInput)
+        : trim((string) $tokenInput);
+
+    if (!$identity || !$enteredToken) {
         ToastMagic::error(translate('invalid_otp'));
         return redirect()->back();
     }
 
-    /**
-     * @param Request $request
-     * @return View|RedirectResponse
-     * @throws Exception
-     */
+    $firebaseOTPVerification = getWebConfig(name: 'firebase_otp_verification') ?? [];
+
+    if ($firebaseOTPVerification && $firebaseOTPVerification['status']) {
+
+        $verificationData = $this->passwordResetRepo->getFirstWhere(
+            params: [
+                'user_type' => 'seller',
+                'identity' => $identity,
+            ]
+        );
+
+        if (!$verificationData) {
+            ToastMagic::error(translate('invalid_otp'));
+            return redirect()->back();
+        }
+
+        $firebaseVerify = $this->firebaseService->verifyOtp(
+            $verificationData['token'],
+            $this->vendorRepo->getFirstWhere(['identity' => $verificationData['identity']])?->phone ?? $verificationData['identity'],
+            $enteredToken
+        );
+
+        if (($firebaseVerify['status'] ?? null) !== 'success') {
+            ToastMagic::error(
+                translate(strtolower($firebaseVerify['errors'] ?? 'invalid_otp'))
+            );
+
+            return redirect()->back();
+        }
+
+        return redirect()->route(
+            'vendor.auth.forgot-password.reset-password',
+            [
+                'token' => $verificationData['token']
+            ]
+        );
+    }
+
+    // Zender / SMS OTP
+    $otpVerificationData = $this->passwordResetRepo->getFirstWhere(
+        params: [
+            'user_type' => 'seller',
+            'identity' => $identity,
+            'token' => $enteredToken,
+        ]
+    );
+
+    if ($otpVerificationData) {
+
+        return redirect()->route(
+            'vendor.auth.forgot-password.reset-password',
+            [
+                'token' => $otpVerificationData['token']
+            ]
+        );
+    }
+
+    ToastMagic::error(translate('invalid_otp'));
+
+    return redirect()->back();
+}
     public function getPasswordResetView(Request $request): View|RedirectResponse
     {
         $passwordResetData = $this->passwordResetRepo->getFirstWhere(params: ['user_type' => 'seller', 'token' => $request['token']]);
@@ -258,7 +306,7 @@ class ForgotPasswordController extends BaseController
             $token = $request['token'];
             return view(ForgotPassword::RESET_PASSWORD[VIEW], compact('token'));
         }
-        ToastMagic::error(translate('Invalid_URL'));
+        ToastMagic::error(translate('invalid_URL'));
         return redirect()->route('vendor.auth.login');
     }
 
@@ -273,6 +321,7 @@ class ForgotPasswordController extends BaseController
         if ($passwordResetData) {
             $vendor = $this->vendorRepo->getFirstWhere(params: ['identity' => $passwordResetData['identity']]);
             $this->vendorRepo->update(id: $vendor['id'], data: ['password' => bcrypt($request['password'])]);
+            $this->devices->letGoOfThePerson(sellerId: (int) $vendor['id'], staffId: null);
             $this->passwordResetRepo->delete(params: ['id' => $passwordResetData['id']]);
             if ($request->ajax()) {
                 return response()->json([

@@ -1,15 +1,12 @@
+{{-- The door is open again, and the button leads through it. --}}
 <div>
-    <div class="text-center">
-        <img width="100" class="mb-4" id="view-mail-icon"
-             src="{{ $template->image_full_url['path'] ?? dynamicAsset(path: 'public/assets/back-end/img/email-template/registration-success.png')}}"
-             alt="">
-        <h3 class="mb-3 view-mail-title text-capitalize">
-            {{$title}}
-        </h3>
-    </div>
-    <div class="view-mail-body">
-        {!! $body !!}
-    </div>
-    <hr>
+    <x-letter.opening scene="door" ground="niche" :image="$template->image_full_url['path'] ?? null">
+        {{ $title }}
+    </x-letter.opening>
+    <x-letter.body>
+        <x-letter.words class="view-mail-body">{!! $body !!}</x-letter.words>
+        <x-letter.press :href="route('home')">{{ translate('shop_now') }}</x-letter.press>
+        @include('admin-views.business-settings.email-template.partials-design.footer-note')
+    </x-letter.body>
     @include('admin-views.business-settings.email-template.partials-design.footer')
 </div>

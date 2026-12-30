@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Vendor\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\Seller;
 use App\Models\SellerStaff;
+use App\Services\Marketplace\SellerDevices;
 use Devrabiul\ToastMagic\Facades\ToastMagic;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -47,22 +48,22 @@ class StaffLoginController extends Controller
             ->first(fn ($candidate) => $candidate->password && Hash::check($request->input('password'), $candidate->password));
 
         if (!$staff) {
-            ToastMagic::error(translate('credentials_doesnt_match') . '!');
+            ToastMagic::error(translate('credentials_doesnt_match'));
 
-            return back();
+            return back()->withInput($request->only('email'));
         }
 
         if ($staff->status !== SellerStaff::STATUS_ACTIVE) {
             ToastMagic::error(translate('your_staff_account_is_inactive') . '!');
 
-            return back();
+            return back()->withInput($request->only('email'));
         }
 
         $seller = Seller::find($staff->seller_id);
         if (!$seller || $seller->status !== 'approved') {
             ToastMagic::error(translate('the_shop_this_account_belongs_to_is_not_active') . '!');
 
-            return back();
+            return back()->withInput($request->only('email'));
         }
 
         // Sign in as the parent seller so all existing shop scoping applies, then mark the staff context.
@@ -75,8 +76,9 @@ class StaffLoginController extends Controller
         return redirect()->route('vendor.dashboard.index');
     }
 
-    public function logout(): RedirectResponse
+    public function logout(SellerDevices $devices): RedirectResponse
     {
+        $devices->letGoOfThisBrowser(sellerId: (int) Auth::guard('seller')->id(), staffId: session('seller_staff_id'));
         session()->forget('seller_staff_id');
         Auth::guard('seller')->logout();
 

@@ -3,14 +3,18 @@
 namespace App\Http\Controllers\Customer\Auth;
 
 use Carbon\Carbon;
+use App\Services\Identity\CustomerPhone;
+use App\Services\Identity\OneTimeCodeNumber;
+use App\Services\Identity\OneTimeCodeResendInterval;
 use App\Utils\Helpers;
+use App\Utils\RequestText;
 use App\Utils\SMSModule;
 use App\Utils\CartManager;
-use Carbon\CarbonInterval;
 use Illuminate\Http\Request;
 use App\Utils\CustomerManager;
 use App\Services\FirebaseService;
 use Illuminate\Http\JsonResponse;
+use App\Services\Marketing\MarketingConsentChoice;
 use App\Services\RecaptchaService;
 use Illuminate\Contracts\View\View;
 use App\Http\Controllers\Controller;
@@ -24,6 +28,12 @@ use Illuminate\Support\Facades\Validator;
 use App\Contracts\Repositories\CustomerRepositoryInterface;
 use App\Contracts\Repositories\LoginSetupRepositoryInterface;
 use App\Contracts\Repositories\PhoneOrEmailVerificationRepositoryInterface;
+use App\Models\LoginSetup;
+use App\Models\PhoneOrEmailVerification;
+use App\Models\User;
+use App\Rules\OneAccountPerPhone;
+use App\Services\Identity\PasswordOfAProviderAccount;
+use Illuminate\Support\Arr;
 
 class CustomerAuthController extends Controller
 {
@@ -67,8 +77,9 @@ class CustomerAuthController extends Controller
         }
         $authAttemptRedirectUrl = $this->customerAuthService->getCustomerAuthReturnURL();
 
-        $loginOptions = json_decode($this->loginSetupRepo->getFirstWhere(params: ['key' => 'login_options'])?->value ?? [], true);
+        $loginOptions = json_decode($this->loginSetupRepo->getFirstWhere(params: ['key' => 'login_options'])?->value ?? '', true) ?? LoginSetup::WAYS_UNTIL_SOMEBODY_CHOOSES;
         session()->forget('tempCustomerInfo');
+        $this->customerAuthService->forgetVerifiedPhone();
         if (isset($loginOptions['otp_login']) && $loginOptions['otp_login'] && $request['login_type'] == 'otp-login') {
             return $this->loginByOTP(request: $request);
         } elseif (isset($loginOptions['manual_login']) && $loginOptions['manual_login'] && $request['login_type'] == 'manual-login') {
@@ -97,19 +108,18 @@ class CustomerAuthController extends Controller
         }
 
 
-        $phoneNumber = $request['phone'];
-        $OTPIntervalTime = getWebConfig(name: 'otp_resend_time') ?? 60;
+        $phoneNumber = OneTimeCodeNumber::sentTo($request['phone']);
         $OTPVerificationData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $phoneNumber]);
 
-        if (isset($OTPVerificationData) && Carbon::parse($OTPVerificationData['created_at'])->DiffInSeconds() < $OTPIntervalTime) {
-            $time = $OTPIntervalTime - Carbon::parse($OTPVerificationData['created_at'])->DiffInSeconds();
+        if (isset($OTPVerificationData) && app(OneTimeCodeResendInterval::class)->tooSoonAfter($OTPVerificationData['created_at'])) {
+            $time = app(OneTimeCodeResendInterval::class)->remainingSecondsAfter($OTPVerificationData['created_at']);
             if (request()->ajax()) {
                 return response()->json([
                     'status' => 0,
-                    'message' => translate('please_try_again_after_') . $time . ' ' . translate('seconds')
+                    'message' => translate('please_try_again_after_') . countOf(of: 'second', count: $time)
                 ]);
             }
-            Toastr::error(translate('please_try_again_after_') . $time . ' ' . translate('seconds'));
+            Toastr::error(translate('please_try_again_after_') . countOf(of: 'second', count: $time));
             return redirect()->back();
         }
 
@@ -198,11 +208,11 @@ class CustomerAuthController extends Controller
             if ($request->ajax()) {
                 return response()->json([
                     'status' => 'error',
-                    'message' => translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans(),
+                    'message' => translate('please_try_again_after_') . waitingTime(seconds: $time),
                     'redirect_url' => ''
                 ]);
             }
-            Toastr::error(translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans());
+            Toastr::error(translate('please_try_again_after_') . waitingTime(seconds: $time));
             return back()->withInput();
         }
 
@@ -214,6 +224,7 @@ class CustomerAuthController extends Controller
             $this->getCustomerVerificationCheck($request, $user, $phoneVerification, $emailVerification);
             $verifyType = ($phoneVerification && !$user['is_phone_verified']) ? 'phone_verification' : 'email_verification';
             $verifyIdentity = ($phoneVerification && !$user['is_phone_verified']) ? $user['phone'] : $user['email'];
+            $this->customerAuthService->rememberPendingVerification(userId: $user['id']);
             if ($request->ajax()) {
                 return response()->json([
                     'status' => 'success',
@@ -225,7 +236,7 @@ class CustomerAuthController extends Controller
         }
 
         $loginMedia = $user['phone'] ? 'phone' : 'email';
-        if (auth('customer')->attempt([$loginMedia => $user[$loginMedia], 'password' => $request['password']], $remember)) {
+        if (auth('customer')->attemptWhen([$loginMedia => $user[$loginMedia], 'password' => $request['password']], PasswordOfAProviderAccount::isOneItsOwnerSet($request['password']), $remember)) {
             if (!$user['is_active']) {
                 auth()->guard('customer')->logout();
                 if ($request->ajax()) {
@@ -258,10 +269,10 @@ class CustomerAuthController extends Controller
                 $time = $tempBlockTime - Carbon::parse($user->temp_block_time)->diffInSeconds();
                 $ajaxMessage = [
                     'status' => 'error',
-                    'message' => translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans(),
+                    'message' => translate('please_try_again_after_') . waitingTime(seconds: $time),
                     'redirect_url' => ''
                 ];
-                Toastr::error(translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans());
+                Toastr::error(translate('please_try_again_after_') . waitingTime(seconds: $time));
             } elseif ($user['is_temp_blocked'] == 1 && Carbon::parse($user['temp_block_time'])->diffInSeconds() >= $tempBlockTime) {
 
                 $this->customerRepo->updateWhere(params: ['id' => $user['id']], data: $this->customerAuthService->getCustomerLoginDataReset());
@@ -282,10 +293,10 @@ class CustomerAuthController extends Controller
 
                 $ajaxMessage = [
                     'status' => 'error',
-                    'message' => translate('too_many_attempts._please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans(),
+                    'message' => translate('too_many_attempts._please_try_again_after_') . waitingTime(seconds: $time),
                     'redirect_url' => ''
                 ];
-                Toastr::error(translate('too_many_attempts._please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans());
+                Toastr::error(translate('too_many_attempts._please_try_again_after_') . waitingTime(seconds: $time));
             } else {
                 $ajaxMessage = [
                     'status' => 'error',
@@ -341,23 +352,23 @@ class CustomerAuthController extends Controller
         return $response;
     }
 
-    public function loginVerifyPhone(Request $request): View|JsonResponse
+    public function loginVerifyPhone(Request $request): View|JsonResponse|RedirectResponse
     {
-        $token = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $this->identityFrom($request)]);
-        $otpResendTime = getWebConfig(name: 'otp_resend_time') > 0 ? getWebConfig(name: 'otp_resend_time') : 0;
-        if ($token) {
-            $token_time = Carbon::parse($token['created_at']);
-            $convertTime = $token_time->addSeconds((int)$otpResendTime);
-            $getTimeInSecond = $convertTime > Carbon::now() ? Carbon::now()->diffInSeconds($convertTime) : 0;
-        } else {
-            $getTimeInSecond = 0;
+        if (!is_string($request['identity'])) {
+            return redirect()->route('customer.auth.login');
         }
+
+        $token = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $this->identityFrom($request)]);
+        $resendInterval = app(OneTimeCodeResendInterval::class);
+        // Counted from the moment the door of this page counts from: resendPhoneOTPRequest() reads the last change of the row, the others its making.
+        $isForANewPassword = base64_decode(RequestText::of($request['action'])) === 'password-reset';
+        $getTimeInSecond = $token ? $resendInterval->remainingSecondsAfter(issuedAt: $token[$isForANewPassword ? 'updated_at' : 'created_at']) : 0;
         $userVerify = 0;
 
         return view(VIEW_FILE_NAMES['customer_auth_verify_otp_login'], [
             'userVerify' => $userVerify,
             'identity' => $request['identity'],
-            'otpResendTime' => $otpResendTime,
+            'otpResendTime' => $resendInterval->seconds(),
             'getTimeInSecond' => $getTimeInSecond,
             'otpFromType' => $request['action'] ?? '',
         ]);
@@ -396,7 +407,7 @@ class CustomerAuthController extends Controller
         $firebaseOTPVerification = getWebConfig(name: 'firebase_otp_verification') ?? [];
         $identity = $this->identityFrom($request);
         $maxOTPHit = getWebConfig(name: 'maximum_otp_hit') ?? 5;
-        $maxOTPHitTime = getWebConfig(name: 'otp_resend_time') ?? 60; // seconds
+        $maxOTPHitTime = app(OneTimeCodeResendInterval::class)->seconds(); // seconds
         $tempBlockTime = getWebConfig(name: 'temporary_block_time') ?? 600; // seconds
         $verificationData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $identity]);
         $OTPVerificationData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $identity, 'token' => $request['token']]);
@@ -407,7 +418,7 @@ class CustomerAuthController extends Controller
             if (isset($verificationData->temp_block_time) && Carbon::parse($verificationData->temp_block_time)->DiffInSeconds() <= $tempBlockTime) {
                 $time = $tempBlockTime - Carbon::parse($verificationData->temp_block_time)->DiffInSeconds();
                 $validateBlock = 1;
-                $errorMsg = translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                $errorMsg = translate('please_try_again_after_') . waitingTime(seconds: $time);
             } else if ($verificationData['is_temp_blocked'] == 1 && Carbon::parse($verificationData['updated_at'])->DiffInSeconds() >= $tempBlockTime) {
                 $this->phoneOrEmailVerificationRepo->updateOrCreate(params: ['phone_or_email' => $identity], value: [
                     'otp_hit_count' => 0,
@@ -424,7 +435,7 @@ class CustomerAuthController extends Controller
 
                 $validateBlock = 1;
                 $time = $tempBlockTime - Carbon::parse($verificationData['temp_block_time'])->DiffInSeconds();
-                $errorMsg = translate('Too_many_attempts.') . ' ' . translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                $errorMsg = translate('Too_many_attempts.') . ' ' . translate('please_try_again_after_') . waitingTime(seconds: $time);
             }
             $verificationData = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $identity]);
             $this->phoneOrEmailVerificationRepo->updateOrCreate(params: ['phone_or_email' => $identity], value: [
@@ -463,7 +474,7 @@ class CustomerAuthController extends Controller
             if ($tokenVerifyStatus) {
                 if (isset($OTPVerificationData->temp_block_time) && \Illuminate\Support\Carbon::parse($OTPVerificationData->temp_block_time)->DiffInSeconds() <= $tempBlockTime) {
                     $time = $tempBlockTime - Carbon::parse($OTPVerificationData->temp_block_time)->DiffInSeconds();
-                    $errorMsg = translate('please_try_again_after_') . CarbonInterval::seconds($time)->cascade()->forHumans();
+                    $errorMsg = translate('please_try_again_after_') . waitingTime(seconds: $time);
                     if (request()->ajax()) {
                         return response()->json([
                             'status' => 0,
@@ -474,16 +485,19 @@ class CustomerAuthController extends Controller
                     return redirect()->back();
                 }
 
-                $this->customerRepo->updateWhere(params: ['phone' => $identity], data: [
+                $holder = OneTimeCodeNumber::accountItOpens(number: $identity);
+                $this->customerRepo->updateWhere(params: $holder?->only('id') ?? ['phone' => $identity], data: [
                     'is_phone_verified' => 1,
                 ]);
-                $user = $this->customerRepo->getByIdentity(filters: ['identity' => $identity]);
+                $user = $holder ?? $this->customerRepo->getByIdentity(filters: ['identity' => $identity]);
                 $this->phoneOrEmailVerificationRepo->delete(params: ['phone_or_email' => $identity]);
                 if (isset($request['type']) && $request['type'] == 'password-reset') {
                     auth('customer')->login($user);
                     CustomerManager::updateCustomerSessionData(userId: auth('customer')->id());
                     return redirect($authAttemptRedirectUrl);
                 } elseif ($user && ($user['name'] == null)) {
+                    session()->forget('tempCustomerInfo');
+                    $this->customerAuthService->rememberVerifiedPhone(phone: $identity);
                     return redirect()->route('customer.auth.login.update-info', ['identity' => base64_encode($identity)]);
                 } elseif ($user && $user['name']) {
                     auth('customer')->login($user);
@@ -492,9 +506,10 @@ class CustomerAuthController extends Controller
                 } else {
                     session()->put('tempCustomerInfo', [
                         'phone' => $identity,
-                        'password' => bcrypt(rand(11111111, 99999999)),
+                        'password' => PasswordOfAProviderAccount::nobodyKnows(),
                         'referral_code' => Helpers::generate_referer_code(),
                     ]);
+                    $this->customerAuthService->rememberVerifiedPhone(phone: $identity);
                     return redirect()->route('customer.auth.login.update-info', ['identity' => base64_encode($identity)]);
                 }
             }
@@ -513,12 +528,19 @@ class CustomerAuthController extends Controller
 
     public function updateInfo(Request $request): View|RedirectResponse
     {
-        $user = $this->customerRepo->getFirstWhere(params: ['phone' => $this->identityFrom($request)]);
+        $identity = $this->identityFrom($request);
+        if (!$this->customerAuthService->isVerifiedPhone(phone: $identity)) {
+            Toastr::error(translate('invalid_request'));
+            return redirect()->route('customer.auth.login');
+        }
+
+        $user = OneTimeCodeNumber::accountItOpens(number: $identity) ?? $this->customerRepo->getFirstWhere(params: ['phone' => $identity]);
         return view(VIEW_FILE_NAMES['customer_auth_verify_otp_update_info'], [
             'user' => $user,
             'tempUser' => session('tempCustomerInfo'),
             'updateType' => 'otp',
             'identity' => $request['identity'],
+            'marketingConsentCustomerId' => $user?->id,
         ]);
     }
 
@@ -530,8 +552,15 @@ class CustomerAuthController extends Controller
             return back();
         }
 
+        $identity = $this->identityFrom($request);
+        if (!$this->customerAuthService->isVerifiedPhone(phone: $identity)) {
+            Toastr::error(translate('invalid_request'));
+            return redirect()->route('customer.auth.login');
+        }
+
+        $holder = OneTimeCodeNumber::accountItOpens(number: $identity);
         $checkEmail = $this->customerRepo->getFirstWhere(params: ['email' => $request['email']]);
-        if (!empty($request['email']) && $checkEmail) {
+        if (!empty($request['email']) && $checkEmail && $checkEmail['id'] !== $holder?->id) {
             Toastr::error(translate('Email_already_exists'));
             return back();
         }
@@ -543,7 +572,12 @@ class CustomerAuthController extends Controller
         }
         $authAttemptRedirectUrl = $this->customerAuthService->getCustomerAuthReturnURL();
 
-        $user = $this->customerRepo->getFirstWhere(params: ['phone' => $this->identityFrom($request)]);
+        $user = $holder ?? $this->customerRepo->getFirstWhere(params: ['phone' => $identity]);
+        if (CustomerPhone::takenBy($identity, exceptId: $user?->id) !== null) {
+            Toastr::error(OneAccountPerPhone::alreadyRegistered());
+            return back();
+        }
+
         if ($user || session()->has('tempCustomerInfo')) {
             // trim() and explode() both reject an array, and this is a public registration flow —
             // a name that is not a string is a name that was not given.
@@ -561,19 +595,24 @@ class CustomerAuthController extends Controller
             if (session()->has('tempCustomerInfo')) {
                 $data = array_merge($data, session('tempCustomerInfo'));
             }
-            $this->customerRepo->updateOrCreate(params: ['phone' => $this->identityFrom($request)], data: $data);
-            if (!empty($request['email'])) {
-                $user = $this->customerRepo->getFirstWhere(params: ['email' => $request['email']]);
+            if ($holder) {
+                $this->completeTheProfileOf(holder: $holder, profile: $data);
             } else {
-                $user = $this->customerRepo->getFirstWhere(params: ['phone' => $data['phone']]);
+                $this->customerRepo->updateOrCreate(params: ['phone' => $identity], data: $data);
+                $user = $this->customerRepo->getFirstWhere(params: ['phone' => $identity]);
             }
 
+            // This form is where a customer who signs in with a code registers, so it asks and files like the sign-up form (A2-13).
+            app(MarketingConsentChoice::class)->recordAtRegistration(customerId: (int) $user['id'], input: $request->all(), drewTheSentence: true);
+
+            $this->customerAuthService->forgetVerifiedPhone();
+            session()->forget('tempCustomerInfo');
             auth('customer')->login($user);
             CustomerManager::updateCustomerSessionData(userId: auth('customer')->id());
             Toastr::success(translate('Update_successfully'));
             return redirect($authAttemptRedirectUrl);
         } else {
-            Toastr::error(translate('User_not_found'));
+            Toastr::error(translate('user_not_found'));
             return back();
         }
     }
@@ -582,11 +621,11 @@ class CustomerAuthController extends Controller
     {
         $user = $this->customerRepo->getFirstWhere(params: ['phone' => $this->identityFrom($request)]);
         if (!$user) {
-            Toastr::error(translate('User_not_found'));
+            Toastr::error(translate('user_not_found'));
             return back();
         }
         $token = $this->phoneOrEmailVerificationRepo->getFirstWhere(params: ['phone_or_email' => $user['phone']]);
-        $otpResendTime = getWebConfig(name: 'otp_resend_time') > 0 ? getWebConfig(name: 'otp_resend_time') : 0;
+        $otpResendTime = app(OneTimeCodeResendInterval::class)->seconds();
 
         // Time Difference in Minutes
         if ($token) {
@@ -597,7 +636,7 @@ class CustomerAuthController extends Controller
             $timeDifferance = 0;
         }
 
-        $newTokenGenerate = (config('app.mode') == 'live') ? rand(100000, 999999) : 123456;
+        $newTokenGenerate = (config('app.mode') == 'live') ? random_int(100000, 999999) : 123456;
         if ($timeDifferance == 0) {
             if ($token) {
                 $token->token = $newTokenGenerate;
@@ -608,7 +647,7 @@ class CustomerAuthController extends Controller
                 $token->save();
             } else {
                 $new_token = new PhoneOrEmailVerification();
-                $new_token->phone_or_email = $user['email'];
+                $new_token->phone_or_email = $user['phone'];
                 $new_token->token = $newTokenGenerate;
                 $new_token->created_at = now();
                 $new_token->updated_at = now();
@@ -698,8 +737,9 @@ class CustomerAuthController extends Controller
         }
         $authAttemptRedirectUrl = $this->customerAuthService->getCustomerAuthReturnURL();
 
-        $this->customerRepo->updateWhere(params: ['phone' => $responseData['phoneNumber']], data: ['is_phone_verified' => 1]);
-        $user = $this->customerRepo->getByIdentity(filters: ['identity' => $responseData['phoneNumber']]);
+        $holder = OneTimeCodeNumber::accountItOpens(number: $responseData['phoneNumber']);
+        $this->customerRepo->updateWhere(params: $holder?->only('id') ?? ['phone' => $responseData['phoneNumber']], data: ['is_phone_verified' => 1]);
+        $user = $holder ?? $this->customerRepo->getByIdentity(filters: ['identity' => $responseData['phoneNumber']]);
         if ($user && ($user['name'] == null || $user['email'] == null)) {
             return redirect()->route('customer.auth.login.update-info', ['identity' => base64_encode($user['email'])]);
         } elseif ($user && $user['name'] && $user['email']) {
@@ -709,24 +749,32 @@ class CustomerAuthController extends Controller
         } else {
             $user = $this->customerRepo->updateOrCreate(params: ['phone' => $responseData['phoneNumber']], data: [
                 'phone' => $responseData['phoneNumber'],
-                'password' => bcrypt(rand(11111111, 99999999)),
+                'password' => PasswordOfAProviderAccount::nobodyKnows(),
                 'referral_code' => Helpers::generate_referer_code(),
             ]);
             return redirect()->route('customer.auth.login.update-info', ['identity' => base64_encode($responseData['phoneNumber'])]);
         }
     }
+
     /**
-     * The phone or email this request is about, decoded.
+     * The account was there before this sign-in and the code has proved that it is the visitor's own, so the form that follows only completes
+     * it. An account that has a name is left as it is. One without a name, which is how the shop's staff add a customer, is given the name:
+     * its number and its password stay, and an e-mail address left empty on the form is not taken away from it.
      *
-     * Six methods on this controller carry the identity through the OTP flow as base64 in the
-     * request, and every one of them decoded it inline. base64_decode's parameter is typed, so
-     * `?identity[]=x` was a 500 on a PUBLIC registration and password-reset path — six times over,
-     * which is exactly why it is read in one place now.
-     *
-     * An identity that is not a string decodes to nothing, and nothing matches no account.
+     * @param array<string, mixed> $profile
      */
+    private function completeTheProfileOf(User $holder, array $profile): void
+    {
+        if ($holder['name'] !== null) {
+            return;
+        }
+
+        $kept = array_filter(['email' => empty($profile['email']), 'referral_code' => !empty($holder['referral_code'])]);
+        $this->customerRepo->update(id: $holder['id'], data: Arr::except($profile, ['phone', 'password', ...array_keys($kept)]));
+    }
+
     private function identityFrom(Request $request): string
     {
-        return is_string($request['identity']) ? base64_decode($request['identity']) : '';
+        return $this->customerAuthService->decodeIdentity(encodedIdentity: $request['identity']);
     }
 }

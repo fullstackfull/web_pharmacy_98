@@ -217,6 +217,7 @@ class SectionLocalisationTest extends TestCase
             'settings' => ['question' => 'Do you deliver?', 'question_ar' => 'هل توصلون؟', 'answer' => 'Yes.'],
         ]);
 
+        session(['local' => 'ar']);
         app()->setLocale('ar');
         app(StorefrontThemeRenderer::class)->flush();
         $html = view('theme-sections.home')->render();
@@ -225,6 +226,7 @@ class SectionLocalisationTest extends TestCase
         $this->assertStringContainsString('هل توصلون؟', $html, 'block text localises like section text');
         $this->assertStringNotContainsString('title_ar', $html);
 
+        session(['local' => 'en']);
         app()->setLocale('en');
         app(StorefrontThemeRenderer::class)->flush();
         Cache::flush();
