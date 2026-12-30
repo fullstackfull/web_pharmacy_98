@@ -7370,7 +7370,7 @@ ____________________________________________________on_search_engines_and_see_th
 	'Your_Order_Has_been_placed_successfully,_and_your_account_has_been_created_using_your_information' => 'تم استلام طلبك بنجاح، وأُنشئ حسابك بالبيانات التي أدخلتها.',
 	'aura_signature_glass' => 'سوريا كوزمتكس سيغنتشر غلاس',
 	'aura_pure_ivory' => 'سوريا كوزمتكس الصفاء',
-	'aura_forest' => 'سوريا كوزمتكس المساء',
+	'aura_forest' => 'سوريا كوزمتكس في المساء',
 	'aura_soft_beauty' => 'سوريا كوزمتكس النعومة',
 	'aura_celebration' => 'سوريا كوزمتكس الاحتفال',
 	'aura_classic' => 'سوريا كوزمتكس الكلاسيكي',
@@ -21337,4 +21337,7 @@ ____________________________________________________on_search_engines_and_see_th
 	'when_you_refund_an_order_the_money_goes_back_into_the_wallet_of_the_customer_by_itself' => 'عند رد مبلغ طلب، يعود المبلغ تلقائيًا إلى محفظة العميل.',
 	'digital_payment_lets_customers_pay_online_by_card_by_wallet_or_through_their_bank_before_the_product_is_shipped' => 'يتيح الدفع الإلكتروني للعملاء الدفع عبر الإنترنت بالبطاقة أو بالمحفظة أو عن طريق البنك قبل شحن المنتج.',
 	'digital_payment_lets_customers_pay_online_by_card_by_wallet_or_through_their_bank_when_they_place_the_order' => 'يتيح الدفع الإلكتروني للعملاء الدفع عبر الإنترنت بالبطاقة أو بالمحفظة أو عن طريق البنك عند تأكيد الطلب.',
+	'trendyol_storefront_TR' => 'تركيا',
+	'this_item_cannot_be_returned_here_so_ask_the_shop' => 'لا يمكن طلب إرجاع هذا المنتج من هنا، فتواصل مع المتجر',
+	'this_order_has_not_been_paid_so_there_is_nothing_to_refund' => 'لم يُدفع ثمن هذا الطلب بعد، فلا يوجد مبلغ لاسترداده',
 ];

@@ -36,8 +36,8 @@
     @endif
 
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="{{ url()->current() }}">
-    <meta name="twitter:url" content="{{ url()->current() }}">
+    <meta property="og:url" content="{{ $addressOfThePage ?? url()->current() }}">
+    <meta name="twitter:url" content="{{ $addressOfThePage ?? url()->current() }}">
 
     @if(isset($robotsMetaContentData) && isset($robotsMetaContentData?->meta_image_full_url) && $robotsMetaContentData?->meta_image_full_url['path'])
         <meta property="og:image" content="{{ $robotsMetaContentData?->meta_image_full_url['path'] }}">
@@ -51,9 +51,9 @@
         <meta property="og:image" content="{{ \App\Services\Seo\PictureOnASharedLink::firstOf($web_config['default_meta_content']->meta_image_full_url) }}"/>
         <meta name="twitter:image" content="{{ \App\Services\Seo\PictureOnASharedLink::firstOf($web_config['default_meta_content']->meta_image_full_url) }}"/>
         <meta name="twitter:card" content="summary_large_image"/>
-    @elseif(!data_get($web_config, 'web_logo.path'))
-        <meta property="og:image" content="{{ dynamicAsset(path: 'public/assets/aura/brand/share-1200x630.png') }}"/>
-        <meta name="twitter:image" content="{{ dynamicAsset(path: 'public/assets/aura/brand/share-1200x630.png') }}"/>
+    @elseif(!empty($pictureOfTheShop))
+        <meta property="og:image" content="{{ $pictureOfTheShop }}"/>
+        <meta name="twitter:image" content="{{ $pictureOfTheShop }}"/>
         <meta name="twitter:card" content="summary_large_image"/>
     @else
         <meta property="og:image" content="{{$web_config['web_logo']['path'] ?? ''}}"/>
@@ -70,6 +70,8 @@
     @endisset
 
 @endif
-@isset($marketPageCanonical)
+@if(isset($addressOfThePage))
+    <link rel="canonical" href="{{ $addressOfThePage }}">
+@elseif(isset($marketPageCanonical))
     <link rel="canonical" href="{{ $marketPageCanonical }}">
-@endisset
+@endif

@@ -26295,7 +26295,7 @@ current head after each merge; it is reproducible, so it is not frozen.
 | `resources/lang/ae/new-messages.php` | `look_option_alexandria` | الإسكندرية |
 | `resources/lang/ae/new-messages.php` | `look_option_jost` | يوست |
 | `resources/lang/ae/new-messages.php` | `aura_pure_ivory` | سوريا كوزمتكس الصفاء |
-| `resources/lang/ae/new-messages.php` | `aura_forest` | سوريا كوزمتكس المساء |
+| `resources/lang/ae/new-messages.php` | `aura_forest` | سوريا كوزمتكس في المساء |
 | `resources/lang/ae/new-messages.php` | `clear_illuminated_glass_over_warm_ivory_and_deep_green` | زجاج شفاف مضيء فوق ألوان المتجر الفاتحة والعميقة |
 | `resources/lang/ae/new-messages.php` | `quiet_ivory_surfaces_wide_margins_and_almost_no_glass` | أسطح فاتحة هادئة ومساحات واسعة وزجاج شبه معدوم |
 | `resources/lang/ae/new-messages.php` | `deep_green_scenes_with_ivory_type` | مشاهد عميقة اللون بنصوص فاتحة |
@@ -26958,7 +26958,7 @@ $best = ['product_slider', ['title' => ['ar' => 'الأكثر مبيعًا', 'en
 `app/Services/Theme/Starters/definitions/forest.php`
 
 ```php
-['slide', ['image' => ['picture' => 'wide-forest'], 'eyebrow' => ['ar' => 'سوريا كوزمتكس المساء', 'en' => AuraIdentity::NAME . ' Evening'], 'title' => ['ar' => 'عمق الطبيعة في عنايتك', 'en' => 'The depth of nature in your care'], 'button_text' => ['ar' => 'ادخل عالمنا', 'en' => 'Step inside'], 'link' => ['to' => 'collection', 'of' => 'all'], 'align' => 'center', 'overlay' => 50]],
+['slide', ['image' => ['picture' => 'wide-forest'], 'eyebrow' => ['ar' => 'سوريا كوزمتكس في المساء', 'en' => AuraIdentity::NAME . ' Evening'], 'title' => ['ar' => 'عمق الطبيعة في عنايتك', 'en' => 'The depth of nature in your care'], 'button_text' => ['ar' => 'ادخل عالمنا', 'en' => 'Step inside'], 'link' => ['to' => 'collection', 'of' => 'all'], 'align' => 'center', 'overlay' => 50]],
 ['product_slider', ['title' => ['ar' => 'الأكثر مبيعًا', 'en' => 'Best sellers'], 'source' => 'best_selling', 'style' => 'carousel', 'limit' => 10]],
 ['banner_strip', ['overlay' => 64, 'image' => ['picture' => 'wide-sand'], 'eyebrow' => ['ar' => 'العطور', 'en' => 'Fragrance'], 'title' => ['ar' => 'أثر يبقى بعدك', 'en' => 'A trace that stays'], 'link' => ['to' => 'category', 'of' => 'fragrance'], 'button_text' => ['ar' => 'اكتشف العطور', 'en' => 'Discover fragrance'], 'width' => 'full', 'height' => 460]],
 ['brand_slider', ['title' => ['ar' => 'علاماتنا', 'en' => 'Our brands'], 'style' => 'story', 'limit' => 10]],
