@@ -8,7 +8,6 @@ use App\Services\Marketplace\InsightsInTheGrant;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Lang;
 use App\Listeners\Security\RecordAuthenticationEvents;
-use App\Models\BusinessPage;
 use App\Models\BusinessSetting;
 use App\Models\Contact;
 use App\Models\Currency;
@@ -31,6 +30,7 @@ use App\Services\Localization\LanguageFileOfTheReader;
 use App\Services\Staff\StaffCountryScope;
 use App\Services\Staff\StaffModuleAccess;
 use App\Services\Seo\StorefrontPageMeta;
+use App\Services\Seo\WordsOfTheShop;
 use App\Services\Storefront\AccountAtAGlance;
 use App\Services\Theme\StorefrontBrand;
 use App\Services\SellerIntelligence\Producers\BrandComplianceProducer;
@@ -304,8 +304,8 @@ class AppServiceProvider extends ServiceProvider
                         'digital_product_authors' => $hasAuthors ? Cache::remember(storefrontCacheKey(key: '_product_authors_list'), 3600, fn() => ProductManager::getProductAuthorList()) : null,
                         'firebase_otp_verification' => $firebaseOTPVerification,
                         'firebase_otp_verification_status' => $firebaseOTPVerificationStatus,
-                        'meta_title' => getWebConfig(name: 'company_name') . ' ' . translate('Online_Shopping') . ' | ' . getWebConfig(name: 'company_name') . ' ' . translate('ecommerce'),
-                        'meta_description' => substr(strip_tags(str_replace('&nbsp;', ' ', (BusinessPage::where('slug', 'about-us')->first()?->description ?? ''))), 0, 160),
+                        'meta_title' => getWebConfig(name: 'company_name'),
+                        'meta_description' => WordsOfTheShop::description(),
                     ];
 
                     if (!RequestArea::isPanel()) {

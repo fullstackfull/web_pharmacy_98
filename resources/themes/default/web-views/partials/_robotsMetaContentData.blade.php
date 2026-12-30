@@ -1,21 +1,19 @@
 @if((!isset($productDetailsMeta) || !$productDetailsMeta) && !isset($blogData))
     @if(isset($robotsMetaContentData) && $robotsMetaContentData?->meta_title)
-        <title>{{ $robotsMetaContentData?->meta_title }}</title>
         <meta name="title" content="{{ $robotsMetaContentData?->meta_title }}">
         <meta property="og:title" content="{{ $robotsMetaContentData?->meta_title }}">
         <meta name="twitter:title" content="{{ $robotsMetaContentData?->meta_title }}">
     @elseif(isset($robotsMetaContentData) && $robotsMetaContentData?->title)
-        <title>{{ $robotsMetaContentData?->title }}</title>
         <meta name="title" content="{{ $robotsMetaContentData?->title }}">
         <meta property="og:title" content="{{ $robotsMetaContentData?->title }}">
         <meta name="twitter:title" content="{{ $robotsMetaContentData?->title }}">
-    @elseif($web_config['default_meta_content'])
-        <meta name="title" content="{{ $web_config['default_meta_content']['meta_title'] }} "/>
-        <meta property="og:title" content="{{ $web_config['default_meta_content']['meta_title'] }} "/>
+    @elseif($web_config['default_meta_content']?->meta_title)
+        <meta name="title" content="{{ $web_config['default_meta_content']['meta_title'] }}"/>
+        <meta property="og:title" content="{{ $web_config['default_meta_content']['meta_title'] }}"/>
         <meta name="twitter:title" content="{{ $web_config['default_meta_content']['meta_title'] }}"/>
     @else
-        <meta name="title" content="{{ $web_config['meta_title'] }} "/>
-        <meta property="og:title" content="{{ $web_config['meta_title'] }} "/>
+        <meta name="title" content="{{ $web_config['meta_title'] }}"/>
+        <meta property="og:title" content="{{ $web_config['meta_title'] }}"/>
         <meta name="twitter:title" content="{{ $web_config['meta_title'] }}"/>
     @endif
 
@@ -27,7 +25,7 @@
         <meta name="description" content="{{ $robotsMetaContentData?->description }}">
         <meta property="og:description" content="{{ $robotsMetaContentData?->description }}">
         <meta name="twitter:description" content="{{ $robotsMetaContentData?->description }}">
-    @elseif($web_config['default_meta_content'])
+    @elseif($web_config['default_meta_content']?->meta_description)
         <meta name="description" content="{{ mb_substr(strip_tags(str_replace('&nbsp;', ' ', $web_config['default_meta_content']['meta_description'])),0,160) }}">
         <meta property="og:description" content="{{ mb_substr(strip_tags(str_replace('&nbsp;', ' ', $web_config['default_meta_content']['meta_description'])),0,160) }}">
         <meta name="twitter:description" content="{{ mb_substr(strip_tags(str_replace('&nbsp;', ' ', $web_config['default_meta_content']['meta_description'])),0,160) }}">
@@ -50,8 +48,8 @@
         <meta name="twitter:image" content="{{ $robotsMetaContentData?->image_full_url['path'] }}">
         <meta name="twitter:card" content="summary_large_image">
     @elseif($web_config['default_meta_content'])
-        <meta property="og:image" content="{{ $web_config['default_meta_content']?->meta_image_full_url['path'] }}"/>
-        <meta name="twitter:image" content="{{ $web_config['default_meta_content']?->meta_image_full_url['path'] }}"/>
+        <meta property="og:image" content="{{ \App\Services\Seo\PictureOnASharedLink::firstOf($web_config['default_meta_content']->meta_image_full_url) }}"/>
+        <meta name="twitter:image" content="{{ \App\Services\Seo\PictureOnASharedLink::firstOf($web_config['default_meta_content']->meta_image_full_url) }}"/>
         <meta name="twitter:card" content="summary_large_image"/>
     @elseif(!data_get($web_config, 'web_logo.path'))
         <meta property="og:image" content="{{ dynamicAsset(path: 'public/assets/aura/brand/share-1200x630.png') }}"/>
@@ -67,41 +65,9 @@
         <link rel="canonical" href="{{ $robotsMetaContentData?->canonicals_url }}">
     @endif
 
-    @if(!isset($productDetailsMeta) || !$productDetailsMeta)
-
-            <?php
-            $robots = [];
-
-            if(isset($robotsMetaContentData)) {
-                if($robotsMetaContentData->index != 'noindex') {
-                    $robots[] = 'index';
-                } else {
-                    $robots[] = 'noindex';
-                }
-
-                if($robotsMetaContentData->no_follow) {
-                    $robots[] = 'nofollow';
-                } else {
-                    $robots[] = 'follow';
-                }
-
-                if($robotsMetaContentData->no_image_index) $robots[] = 'noimageindex';
-                if($robotsMetaContentData->no_archive) $robots[] = 'noarchive';
-                if($robotsMetaContentData->no_snippet) $robots[] = 'nosnippet';
-                if($robotsMetaContentData->meta_max_snippet) {
-                    $robots[] = 'max-snippet' . ($robotsMetaContentData->max_snippet_value ? ':' . $robotsMetaContentData->max_snippet_value : '');
-                }
-                if($robotsMetaContentData->max_video_preview) {
-                    $robots[] = 'max-video-preview' . ($robotsMetaContentData->max_video_preview_value ? ':' . $robotsMetaContentData->max_video_preview_value : '');
-                }
-                if($robotsMetaContentData->max_image_preview) {
-                    $robots[] = 'max-image-preview' . ($robotsMetaContentData->max_image_preview_value ? ':' . $robotsMetaContentData->max_image_preview_value : '');
-                }
-            }
-            ?>
-
-        <meta name="robots" content="{{ implode(', ', $robots) }}">
-    @endif
+    @isset($robotsMetaContentData)
+        <meta name="robots" content="{{ \App\Services\Seo\RulesForSearchEngines::saidBy($robotsMetaContentData) }}">
+    @endisset
 
 @endif
 @isset($marketPageCanonical)

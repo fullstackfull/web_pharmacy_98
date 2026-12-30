@@ -2,6 +2,7 @@
 
 namespace App\Services\PlatformAdmin;
 
+use App\Services\Settings\NameOfTheShop;
 use App\Services\Theme\AuraIdentity;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -38,10 +39,10 @@ final class PlatformOrderExport
     {
     }
 
-    /** The name the file is offered under. It carries the market and the window, so two downloads are not one file twice. */
+    /** The name the file is offered under. It carries the shop, the market and the window, so two downloads are not one file twice. */
     public function fileName(string $market, PlatformWindow $window): string
     {
-        return sprintf('aura-orders-%s-%s-to-%s.csv', strtolower($market), $window->from->toDateString(), $window->to->toDateString());
+        return ltrim(sprintf('%s-orders-%s-%s-to-%s.csv', NameOfTheShop::forAFile(), strtolower($market), $window->from->toDateString(), $window->to->toDateString()), '-');
     }
 
     /**

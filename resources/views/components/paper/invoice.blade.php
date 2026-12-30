@@ -24,7 +24,7 @@
     $isCustomerKnown = $customer && $customer['id'] != 0;
     $customerName = match (true) {
         (bool) $order->is_guest => translate('guest_User'),
-        $customer !== null => trim($customer['f_name'] . ' ' . $customer['l_name']),
+        $customer !== null => nameForItsReaders(trim($customer['f_name'] . ' ' . $customer['l_name'])),
         $isTillSale => translate('walking_customer'),
         default => translate('name_not_found'),
     };
@@ -43,7 +43,7 @@
     $facts = [translate('Order_ID') => $order->id, translate('order_date') => dateForItsReaders($order['created_at'], 'j F Y')]
         + ($invoiceNumber !== null ? [translate('issued_on') => dateForItsReaders($numbers->issuedAt($order), 'j F Y')] : [])
         + [translate('Status') => $inWords($order->order_status)]
-        + ($vendorTaxNumber !== null ? [translate('GST') => $vendorTaxNumber] : []);
+        + ($vendorTaxNumber !== null ? [translate('seller_tax_number') => $vendorTaxNumber] : []);
 
     $taken = [translate('Item_Discount') => $summary['itemDiscount']]
         + ($order->order_type != 'default_type' ? [translate('extra_Discount') => $summary['extraDiscount']] : []);
