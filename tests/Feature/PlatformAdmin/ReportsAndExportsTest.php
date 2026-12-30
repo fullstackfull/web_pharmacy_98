@@ -33,6 +33,7 @@ class ReportsAndExportsTest extends PlatformAdminTestCase
     {
         parent::setUp();
 
+        config(['app.name' => 'Aura']);
         $this->seedMarketScenario();
         $this->runOrderSnapshotMigrations();
         DB::table('legal_entities')->insert([
