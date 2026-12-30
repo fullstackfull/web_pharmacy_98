@@ -20339,4 +20339,6 @@ return [
 	'this_item_cannot_be_returned_here_so_ask_the_shop' => 'Este artículo no se puede devolver desde aquí. Consulta con la tienda',
 	'this_order_has_not_been_paid_so_there_is_nothing_to_refund' => 'Este pedido aún no se ha pagado, así que no hay nada que reembolsar',
 	'switch_the_wallet_of_the_customers_on_first_or_the_reward_cannot_reach_them' => 'Activa primero el monedero de los clientes o la recompensa no podrá llegar al cliente.',
+	'wellness' => 'Bienestar',
+	'refund_amount_from_which_a_second_person_approves_eur' => 'Importe de reembolso a partir del cual aprueba una segunda persona (EUR)',
 ];
