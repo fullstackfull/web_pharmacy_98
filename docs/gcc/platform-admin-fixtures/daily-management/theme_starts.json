@@ -62,7 +62,7 @@
                 },
                 {
                     "key": "pure_ivory",
-                    "name": "SY Cosmetics Pure Ivory",
+                    "name": "SY Cosmetics Pure",
                     "about": "Quiet light surfaces, wide margins and almost no glass",
                     "picture": "http://localhost/assets/aura/starters/pure_ivory.webp",
                     "pages": [
@@ -78,7 +78,7 @@
                 },
                 {
                     "key": "forest",
-                    "name": "SY Cosmetics Forest",
+                    "name": "SY Cosmetics Evening",
                     "about": "Deep scenes with light type",
                     "picture": "http://localhost/assets/aura/starters/forest.webp",
                     "pages": [
