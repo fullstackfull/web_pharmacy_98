@@ -1,6 +1,5 @@
 @use('App\Services\Theme\AuraIdentity')
 @use('App\Services\Theme\Experience\ExperienceStyles')
-@php($lookStyles = public_path('assets/aura/css/signature.css'))
 <style id="lk-experience">{!! ExperienceStyles::css($experience) !!}</style>
 @if (session('direction') === 'rtl')
     <link rel="preload" as="font" type="font/woff2" crossorigin href="{{ dynamicAsset(path: 'public/assets/aura/fonts/' . AuraIdentity::ARABIC_FILE . '-arabic-400-normal.woff2') }}">
@@ -8,7 +7,7 @@
 @else
     <link rel="preload" as="font" type="font/woff2" crossorigin href="{{ dynamicAsset(path: 'public/assets/aura/fonts/' . AuraIdentity::LATIN_FILE . '-latin-wght-normal.woff2') }}">
 @endif
-<link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/aura/css/signature.css') }}?v={{ @filemtime($lookStyles) ?: 1 }}">
+<link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/aura/css/signature.css') }}">
 <meta name="theme-color" content="{{ $experience[$experience['appearance']['color_mode'] === 'dark' ? 'dark' : 'light']['background'] }}">
 {{-- Settled before the first paint, from the visitor's own browser: the page a cache keeps is the same for everyone. --}}
 <script>

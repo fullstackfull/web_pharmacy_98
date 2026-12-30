@@ -3,8 +3,8 @@
 @section('title', translate('component_playground'))
 
 @push('css_or_js')
-    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/aura/css/builder.css') }}?v={{ @filemtime(public_path('assets/aura/css/builder.css')) ?: 1 }}">
-    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/aura/css/studio.css') }}?v={{ @filemtime(public_path('assets/aura/css/studio.css')) ?: 1 }}">
+    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/aura/css/builder.css') }}">
+    <link rel="stylesheet" href="{{ dynamicAsset(path: 'public/assets/aura/css/studio.css') }}">
 @endpush
 
 @section('content')
@@ -92,5 +92,5 @@
 @endsection
 
 @push('script')
-    <script src="{{ dynamicAsset(path: 'public/assets/aura/js/playground.js') }}?v={{ @filemtime(public_path('assets/aura/js/playground.js')) ?: 1 }}"></script>
+    <script src="{{ dynamicAsset(path: 'public/assets/aura/js/playground.js') }}"></script>
 @endpush
