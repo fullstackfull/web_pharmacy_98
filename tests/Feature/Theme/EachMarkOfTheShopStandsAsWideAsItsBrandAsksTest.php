@@ -3,6 +3,8 @@
 namespace Tests\Feature\Theme;
 
 use App\Models\Order;
+use App\Models\Seller;
+use App\Models\Shop;
 use App\Services\Documents\Paper;
 use App\Services\SellerCenter\ShippingLabels;
 use App\Services\Theme\AuraIdentity;
@@ -65,6 +67,8 @@ final class EachMarkOfTheShopStandsAsWideAsItsBrandAsksTest extends TestCase
             'the rail of a panel' => ['aura-panels/css/panels.css', '.v2-rail-mark img', self::SIGN],
             'the menu of a panel' => ['aura-panels/css/panels.css', '.v2-brand-logo img', self::LOGO],
             'the door of a panel on a phone' => ['aura-panels/css/entry.css', '.k-entry__logo img', self::LOGO],
+            'the invoice in its settings' => ['aura-panels/css/areas/settings.css', '.k-invoice__logo img', self::LOGO],
+            'the head of the app in its settings' => ['aura-panels/css/areas/studio.css', '.k-sign__head>img', self::LOGO],
             'the card of a person' => ['aura-panels/css/areas/team.css', '.k-mycard__mark', self::SIGN],
         ];
     }
@@ -135,7 +139,27 @@ final class EachMarkOfTheShopStandsAsWideAsItsBrandAsksTest extends TestCase
 
         $this->assertGreaterThanOrEqual(AuraIdentity::LOGO_IN_PRINT_AT_LEAST, $logo['wide']);
         $this->assertGreaterThan(2, $logo['room_below'], 'the line runs through the last word of the logo');
-        $this->assertSame(1, preg_match_all('~/Type /Page\b(?!s)~', $label), 'a label is one paper');
+        $this->assertSame(1, $this->papersOf($label), 'a label is one paper');
+    }
+
+    public function test_an_order_with_long_addresses_keeps_the_money_the_courier_collects_on_the_same_label(): void
+    {
+        $lineOf = static fn (string $words): string => str_replace(' ', "\u{A0}", $words);
+        $order = $this->anOrder()->forceFill([
+            'order_amount' => 50000, 'payment_method' => 'cash_on_delivery', 'payment_status' => 'unpaid',
+            'shipping_address_data' => json_encode([
+                'contact_person_name' => 'زينب عبد الكريم', 'phone' => '+966500000001', 'country' => 'بلد', 'city' => 'مدينة', 'state' => 'منطقة', 'district' => 'حي', 'national_address' => 'ABCD1234',
+                'address' => implode(' ', array_fill(0, 4, $lineOf('شارع النور بناء رقم 12 الطابق الثالث'))),
+            ]),
+        ]);
+        $shop = (new Shop())->forceFill(['name' => 'بيت الجمال', 'contact' => '+966500000002', 'address' => implode(' ', array_fill(0, 2, $lineOf('شارع الحمراء بناء رقم 4 الطابق الأول يمينًا')))]);
+        $order->setRelation('seller', (new Seller())->setRelation('shop', $shop));
+
+        foreach (['rtl', 'ltr'] as $direction) {
+            session(['direction' => $direction]);
+
+            $this->assertSame(1, $this->papersOf(app(ShippingLabels::class)->pdf(collect([$order]))), $direction);
+        }
     }
 
     public function test_the_logo_of_a_receipt_is_as_wide_as_the_brand_asks_in_print(): void
@@ -164,6 +188,11 @@ final class EachMarkOfTheShopStandsAsWideAsItsBrandAsksTest extends TestCase
         return (new Order())
             ->forceFill(['id' => 100, 'created_at' => '2026-12-01 10:00:00', 'order_amount' => 5, 'payment_method' => 'cash', 'payment_status' => 'paid'])
             ->setRelations(['orderDetails' => collect(), 'details' => collect(), 'customer' => null, 'seller' => null, 'shippingAddress' => null]);
+    }
+
+    private function papersOf(string $pdf): int
+    {
+        return (int) preg_match_all('~/Type /Page\b(?!s)~', $pdf);
     }
 
     /**

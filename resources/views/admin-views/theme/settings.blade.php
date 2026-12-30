@@ -1,4 +1,5 @@
 @extends('layouts.admin.app')
+@use('App\Services\Theme\LogoSize')
 
 @section('title', translate('logo_and_icon_of_the_store'))
 
@@ -34,7 +35,8 @@
                             <span class="k-sign__tab"><img src="{{ getStorageImages(path: getWebConfig(name: 'company_fav_icon'), type: 'own-icon') }}" alt=""><i></i></span>
                             <span class="k-window__address">{{ preg_replace('#^https?://#', '', url('/')) }}</span>
                         </div>
-                        <div class="k-sign__site"><img src="{{ app(\App\Services\Theme\UploadedLogos::class)->areWorn() ? getStorageImages(path: getWebConfig(name: 'company_web_logo'), type: 'logo') : dynamicAsset('public/assets/aura/brand/aura-logo-on-light.svg') }}" alt=""><span><i></i><i></i><i></i></span></div>
+                        @php($logo = app(\App\Services\Theme\UploadedLogos::class)->areWorn() ? getStorageImages(path: getWebConfig(name: 'company_web_logo'), type: 'logo') : dynamicAsset('public/assets/aura/brand/aura-logo-on-light.svg'))
+                        <div class="k-sign__site">@if (LogoSize::hasRoom(logo: $logo, height: 30, widest: 120))<img src="{{ $logo }}" alt="">@else<b>{{ getWebConfig(name: 'company_name') }}</b>@endif<span><i></i><i></i><i></i></span></div>
                         <div class="k-pagephone__drawn"><x-k.shape of="hero" /></div>
                     </div>
                     <div class="k-phone"><div class="k-phone__screen">

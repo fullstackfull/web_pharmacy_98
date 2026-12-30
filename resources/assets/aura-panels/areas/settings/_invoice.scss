@@ -6,7 +6,7 @@
 [dir="rtl"] .k-invoice { background: linear-gradient(135deg, transparent 33.5px, #fefeff 34px); &::after { background: linear-gradient(-45deg, #b0d1e8 50%, transparent 50.5%); } }
 .k-invoice__part { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); align-items: start; gap: 18px 40px; padding: 0 0 26px; }
 .k-invoice__part + .k-invoice__part { padding-top: 26px; border-top: 1.5px solid #2c234f; }
-.k-invoice__logo { display: grid; min-height: 92px; align-items: center; justify-items: start; padding-top: 10px; transition: opacity var(--p-base); img { width: min(100%, 210px); height: 78px; object-fit: contain; object-position: right center; } &[data-is-invoice-logo-status=""] { opacity: .16; } }
+.k-invoice__logo { display: grid; min-height: 92px; align-items: center; justify-items: start; padding-top: 10px; transition: opacity var(--p-base); img { width: min(100%, 210px); height: max(78px, $logo-least-height); object-fit: contain; object-position: right center; } &[data-is-invoice-logo-status=""] { opacity: .16; } }
 [dir="ltr"] .k-invoice__logo img { object-position: left center; }
 .k-invoice__nologo { display: grid; place-items: center; width: 210px; height: 72px; border: 1.5px dashed rgb(44 35 79 / .34); border-radius: 14px; font: 600 13px/1.4 inherit; font-style: normal; color: var(--p-muted); img:not([hidden]) + & { display: none; } }
 .k-invoice__set { min-width: 0; padding: 4px 20px 18px; border-radius: 20px; background: #f8f5fe; .k-line { padding-block: 12px; } .form-group { margin: 0; } > .form-group { margin-bottom: 14px; } .k-drop.k-drop { width: min(100%, 300px); margin-top: 4px; } }

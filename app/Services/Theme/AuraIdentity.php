@@ -26,7 +26,7 @@ final class AuraIdentity
     public const SIGN_SHAPE = 1.802;
     public const LOGO_AT_LEAST = 120;
     public const SIGN_AT_LEAST = 40;
-    public const LOGO_IN_PRINT_AT_LEAST = 32;
+    public const LOGO_IN_PRINT_AT_LEAST = 25;
 
     /** What stands at the head of the site, `logo` or `monogram`, and how tall. */
     public const HEAD = 'logo';

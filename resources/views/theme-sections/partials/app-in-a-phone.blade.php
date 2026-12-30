@@ -1,15 +1,17 @@
+@use('App\Services\Theme\LogoSize')
 @use('App\Services\Theme\SectionDataResolver')
 {{-- The home of the app as it opens in this shop: its mark, its departments and what it sells today, with today's prices of this market. It is a picture for the eye only; everything
      on it stands on the page itself, so it is said to nobody and led to by nothing. --}}
 @php
     $__finder = app(SectionDataResolver::class);
     $__departments = $__finder->categories(limit: 4);
+    $__logo = getStorageImages(path: $web_config['footer_logo'] ?? null, type: 'own-logo-on-dark');
     $__sold = $__finder->products(['source' => 'latest', 'limit' => 4])->take(3);
 @endphp
 <div class="ml-phone" aria-hidden="true" inert>
     <div class="ml-phone__screen">
         <div class="ml-phone__night">
-            <div class="ml-phone__bar"><img src="{{ getStorageImages(path: $web_config['footer_logo'] ?? null, type: 'own-logo-on-dark') }}" alt="" width="92" height="34" loading="lazy"><span><x-lk.icon name="bell" size="15" /><x-lk.icon name="user" size="15" /></span></div>
+            <div class="ml-phone__bar">@if (LogoSize::hasRoom(logo: $__logo, height: 30, widest: 92))<img src="{{ $__logo }}" alt="" width="92" height="34" loading="lazy">@else<b>{{ $web_config['company_name'] ?? getWebConfig(name: 'company_name') }}</b>@endif<span><x-lk.icon name="bell" size="15" /><x-lk.icon name="user" size="15" /></span></div>
             <div class="ml-phone__find"><x-lk.icon name="search" size="14" />{{ translate('search') }}</div>
             <x-lk.scene name="gift" height="116" />
         </div>

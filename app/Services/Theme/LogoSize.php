@@ -30,6 +30,14 @@ final class LogoSize
         return max($height, (int) ceil(AuraIdentity::SIGN_AT_LEAST / AuraIdentity::SIGN_SHAPE));
     }
 
+    /** Whether a logo is as wide as the brand asks in a place that cannot grow, such as a phone or a window drawn in small. The name of the shop is written there where it is not. */
+    public static function hasRoom(string $logo, int $height, int $widest): bool
+    {
+        $shape = self::shapeOf(logo: $logo);
+
+        return $shape === null || min($height, $widest / $shape) >= AuraIdentity::LOGO_AT_LEAST / max($shape, AuraIdentity::LOGO_SHAPE);
+    }
+
     private static function heightOf(string $logo, int $height, float $narrowest, int $widest): int
     {
         $shape = self::shapeOf(logo: $logo);

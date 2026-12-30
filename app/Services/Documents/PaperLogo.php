@@ -16,7 +16,18 @@ final class PaperLogo
     /** As tall as at the head of the site where that is more, and never so low that the logo is narrower than the brand allows. */
     public static function heightOf(string $logo): int
     {
-        return LogoSize::inPrint(logo: $logo, height: max(AuraIdentity::HEAD_HEIGHT, 46));
+        return LogoSize::inPrint(logo: $logo, height: self::usualHeight());
+    }
+
+    /** Whether the brand asks for so wide a logo that it stands taller than logos do. A small paper then sets it beside its first words, so that it takes no line away from them. */
+    public static function isTall(string $logo): bool
+    {
+        return self::heightOf(logo: $logo) > self::usualHeight();
+    }
+
+    private static function usualHeight(): int
+    {
+        return max(AuraIdentity::HEAD_HEIGHT, 46);
     }
 
     /** Null where the settings say that documents carry no logo. */

@@ -1,3 +1,5 @@
+@use('App\Services\Theme\LogoSize')
+@php($logo = getStorageImages(path: getWebConfig('company_footer_logo'), type: 'own-logo-on-dark'))
 {{-- The foot of the shop's site in small, as it will stand after saving. The words come from the fields beside it. --}}
 <x-k.look :note="translate('it_follows_what_you_type_before_you_save')">
     <div class="k-window k-shopfront" data-k-shopfront>
@@ -8,7 +10,9 @@
         <div class="k-shopfront__page" aria-hidden="true"><i></i><i></i><i></i></div>
         <div class="k-shopfront__foot">
             <div class="k-shopfront__name">
-                <img src="{{ getStorageImages(path: getWebConfig('company_footer_logo'), type: 'own-logo-on-dark') }}" alt="" class="k-shopfront__logo">
+                @if (LogoSize::hasRoom(logo: $logo, height: 30, widest: 104))
+                    <img src="{{ $logo }}" alt="" class="k-shopfront__logo">
+                @endif
                 <strong data-k-mirror="company_name" dir="auto"></strong>
             </div>
             <ul class="k-shopfront__lines">

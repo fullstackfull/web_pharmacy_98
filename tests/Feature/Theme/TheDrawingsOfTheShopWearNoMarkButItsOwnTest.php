@@ -4,6 +4,7 @@ namespace Tests\Feature\Theme;
 
 use App\Services\Catalog\ShopWindow;
 use App\Services\Theme\AuraIdentity;
+use App\Services\Theme\LogoSize;
 use App\Services\Theme\SectionRegistry;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
@@ -82,6 +83,43 @@ final class TheDrawingsOfTheShopWearNoMarkButItsOwnTest extends TestCase
         $this->assertStringEndsWith('/assets/aura/brand/app-icon.png', $this->addressIn(view('admin-views.notification.partials._phone')->render(), self::LOCK_SCREEN));
     }
 
+    /** @return array<string, array{string, array<string, mixed>, string, string, string}> the view and what it is given; where the logo stands; the sheet and the rule that say how large */
+    public static function placesTooLowForMostLogos(): array
+    {
+        $aDraft = ['version' => (object) ['id' => 1], 'editable' => true, 'settings' => [], 'assets' => collect()];
+
+        return [
+            'the app in a phone' => ['theme-sections.partials.app-in-a-phone', ['web_config' => ['company_name' => 'Aura', 'footer_logo' => null]], '#<div class="ml-phone__bar">(.*?)<span>#s', 'aura/css/areas/hands.css', '.ml-phone__bar img'],
+            'the foot of the site in small' => ['admin-views.business-settings.partials._shopfront', [], '#<div class="k-shopfront__name">(.*?)</div>#s', 'aura-panels/css/areas/settings.css', '.k-shopfront__logo'],
+            'the site under its sign' => ['admin-views.theme.settings', $aDraft, '#<div class="k-sign__site">(.*?)<span>#s', 'aura-panels/css/areas/studio.css', '.k-sign__site>img'],
+        ];
+    }
+
+    /** @param  array<string, mixed>  $with */
+    #[DataProvider('placesTooLowForMostLogos')]
+    public function test_the_name_of_the_shop_is_written_where_its_logo_would_be_too_small_to_read(string $view, array $with, string $place, string $sheet, string $rule): void
+    {
+        $this->assertSame(1, preg_match($place, view($view, $with)->render(), $drawn));
+        $this->assertSame(1, preg_match('~' . preg_quote($rule, '~') . '\{[^}]*max-width:(\d+)px;height:(\d+)px~', (string) file_get_contents(public_path("assets/{$sheet}")), $most));
+        [, $widest, $height] = $most;
+
+        if (min($widest, $height * AuraIdentity::LOGO_SHAPE) < AuraIdentity::LOGO_AT_LEAST) {
+            $this->assertStringNotContainsString('<img', $drawn[1]);
+            $this->assertMatchesRegularExpression('#<b>Aura</b>|<strong data-k-mirror="company_name"#', $drawn[1]);
+        } else {
+            $this->assertStringContainsString('/assets/aura/brand/aura-logo-on-', $drawn[1]);
+        }
+    }
+
+    public function test_an_uploaded_logo_that_can_be_read_in_a_small_drawing_stands_there(): void
+    {
+        Storage::fake('public')->put('company/a-long-logo.png', $this->aPicture(width: 400, height: 100));
+        $logo = getStorageImages(path: ['key' => 'a-long-logo.png', 'path' => Storage::disk('public')->url('company/a-long-logo.png'), 'status' => 200], type: 'own-logo');
+
+        $this->assertTrue(LogoSize::hasRoom(logo: $logo, height: 90, widest: 400));
+        $this->assertSame(AuraIdentity::LOGO_AT_LEAST === 0, LogoSize::hasRoom(logo: $logo, height: 3, widest: 400));
+    }
+
     public function test_no_ornament_of_the_panels_holds_two_linked_rings(): void
     {
         $counted = array_fill_keys([ShopWindow::FOR_SALE, ShopWindow::LOW, ShopWindow::SOLD_OUT, ShopWindow::HIDDEN, ShopWindow::WAITING, ShopWindow::SENT_BACK], 1);
@@ -101,6 +139,14 @@ final class TheDrawingsOfTheShopWearNoMarkButItsOwnTest extends TestCase
                 $this->assertHoldsNoLinkedRings(Blade::render('<x-k.shape :$kind :$of />', ['kind' => $kind, 'of' => $type['preview'] ?? 'block']));
             }
         }
+    }
+
+    private function aPicture(int $width, int $height): string
+    {
+        ob_start();
+        imagepng(imagecreatetruecolor($width, $height));
+
+        return (string) ob_get_clean();
     }
 
     /** Two rings of one size in one drawing that cross each other. */
