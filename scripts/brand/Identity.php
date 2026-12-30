@@ -41,7 +41,7 @@ final class Identity
     {
         ['ar' => $arabic, 'en' => $latin] = $brand['fonts'];
         ['on_light' => $logo, 'sign_on_light' => $sign] = $brand['logos'];
-        $head = $brand['header'];
+        ['header' => $head, 'least' => $least] = $brand;
         $measure = implode(' ', array_map(fn (string $name, string $value): string => "{$name}: {$value};", array_keys($arabic['measure'] ?? []), $arabic['measure'] ?? []));
         $lines = [
             ['Who this shop is. Written by scripts/brand/apply.php from brand/brand.json: change that file, never this one.', []],
@@ -50,8 +50,9 @@ final class Identity
                 'ARABIC' => $arabic['name'], 'ARABIC_FILE' => $arabic['file'], 'ARABIC_STATIC' => $arabic['static'], 'ARABIC_ID' => $arabic['id'], 'ARABIC_MEASURE' => $measure,
             ]],
             ['The letters of a page in English.', ['LATIN' => $latin['name'], 'LATIN_FILE' => $latin['file'], 'LATIN_ID' => $latin['id']]],
-            ['How wide the whole logo and the small sign are to their height, and how wide the whole logo stands at least.', [
-                'LOGO_SHAPE' => self::shape($logo), 'SIGN_SHAPE' => self::shape($sign), 'LOGO_AT_LEAST' => (int) ($brand['least']['logo'] ?? 0),
+            ['How wide the whole logo and the small sign are to their height, and how wide each of them stands at least, in points of a screen and on paper in millimetres; 0 where the brand asks for nothing.', [
+                'LOGO_SHAPE' => self::shape($logo), 'SIGN_SHAPE' => self::shape($sign), 'LOGO_AT_LEAST' => (int) ($least['logo'] ?? 0), 'SIGN_AT_LEAST' => (int) ($least['sign'] ?? 0),
+                'LOGO_IN_PRINT_AT_LEAST' => (int) ($least['logo_in_print_mm'] ?? round(($least['logo'] ?? 0) * 25.4 / 96)),
             ]],
             ['What stands at the head of the site, `logo` or `monogram`, and how tall.', ['HEAD' => $head['use'] === 'logo' ? 'logo' : 'monogram', 'HEAD_HEIGHT' => (int) $head['height']]],
         ];
@@ -82,8 +83,10 @@ final class Identity
             . "\$latin: \"{$latin['name']}\"; \$latin-file: \"{$latin['file']}\"; \$latin-stand-in: {$latin['stand_in']};\n"
             . "// What sets the Arabic letters to the measure the look was drawn in; null says nothing.\n"
             . "\$arabic-size: {$size('size-adjust')}; \$arabic-ascent: {$size('ascent-override')}; \$arabic-descent: {$size('descent-override')}; \$arabic-gap: {$size('line-gap-override')};\n"
-            . "// How wide the whole logo and the small sign are to their height; how wide the whole logo stands at least; how tall it, or the sign, stands at the head of the site.\n"
-            . '$logo-shape: ' . self::shape($logo) . '; $sign-shape: ' . self::shape($sign) . '; $logo-at-least: ' . (int) ($least['logo'] ?? 0) . 'px; $head-height: ' . (int) $head['height'] . "px;\n";
+            . "// How wide the whole logo and the small sign are to their height; how wide each of them stands at least; how tall the one at the head of the site stands.\n"
+            . '$logo-shape: ' . self::shape($logo) . '; $sign-shape: ' . self::shape($sign) . '; $logo-at-least: ' . (int) ($least['logo'] ?? 0) . 'px; $sign-at-least: ' . (int) ($least['sign'] ?? 0) . 'px; $head-height: ' . (int) $head['height'] . "px;\n"
+            . "// How tall they have to be to stand that wide.\n"
+            . "\$logo-least-height: ceil(\$logo-at-least / \$logo-shape); \$sign-least-height: ceil(\$sign-at-least / \$sign-shape);\n";
     }
 
     /** @param  array{width: int|float, height: int|float}  $drawing */

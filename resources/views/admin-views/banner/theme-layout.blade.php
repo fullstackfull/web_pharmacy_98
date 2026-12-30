@@ -45,7 +45,7 @@
                         </header>
                         @if ($shown->isNotEmpty())
                             <div class="k-window">
-                                <div class="k-window__bar" aria-hidden="true"><svg viewBox="0 0 40 20"><path d="M20 10c4-7 16-9 16 0s-12 7-16 0S4 1 4 10s12 7 16 0Z" fill="none" stroke="currentColor" stroke-width="3" /></svg><i></i><i></i><i></i></div>
+                                <div class="k-window__bar" aria-hidden="true"><img src="{{ getStorageImages(path: getWebConfig(name: 'company_fav_icon'), type: 'own-icon') }}" alt="" width="18" height="18"><i></i><i></i><i></i></div>
                                 <div class="k-walk__shop">
                                     @foreach ($shown as $group)
                                         @include('admin-views.banner.partials._section-as-displayed')

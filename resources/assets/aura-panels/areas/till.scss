@@ -175,7 +175,7 @@ body.v2-active :is(.k-scan, .k-whom__find, .k-holds__find, .k-times, .k-cash__bo
 // ---- the receipt, 80 mm wide. Black on white with its own measures, for the printer of the counter prints this element without the rest of the page.
 .k-receipt.k-receipt { box-sizing: border-box; width: 100%; max-width: 363px; margin: 0 auto; padding: 26px 20px 34px; background: #fffefa; color: #111; font-size: 13.5px; line-height: 1.6; overflow-wrap: anywhere; -webkit-mask: $torn; mask: $torn;
   :is(h2, p, dl, ol, dt, dd, small) { margin: 0; padding: 0; color: inherit; font-size: inherit; line-height: inherit; }
-  header { text-align: center; img { display: block; width: auto; max-width: 190px; height: 44px; margin: 0 auto 6px; object-fit: contain; } h2 { font-size: 16px; font-weight: 800; } }
+  header { text-align: center; img { display: block; width: auto; max-width: 190px; height: var(--k-logo, 44px); margin: 0 auto 6px; object-fit: contain; } h2 { font-size: 16px; font-weight: 800; } }
   > :is(dl, ol, footer) { margin-top: 12px; padding-top: 12px; border-top: 1px dashed #777; }
   dl > div { display: flex; justify-content: space-between; gap: 14px; dt { font-weight: 500; } dd { font-weight: 600; text-align: end; } }
   dl > .is-total { align-items: baseline; margin-top: 6px; padding-top: 6px; border-top: 2px solid #111; font-weight: 800; dt, dd { font-weight: 800; } dd { font-size: 19px; white-space: nowrap; } small { font-weight: 500; } }

@@ -2,7 +2,7 @@
 <x-k.look :note="translate('it_follows_what_you_type_before_you_save')">
     <div class="k-window k-shopfront" data-k-shopfront>
         <div class="k-window__bar">
-            <svg viewBox="0 0 24 12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 6C9.6 2.6 7.9 1.4 6 1.4a4.6 4.6 0 0 0 0 9.2c1.9 0 3.6-1.2 6-4.6s4.1-4.6 6-4.6a4.6 4.6 0 0 1 0 9.2c-1.9 0-3.6-1.2-6-4.6Z"/></svg>
+            <img src="{{ getStorageImages(path: getWebConfig(name: 'company_fav_icon'), type: 'own-icon') }}" alt="" width="18" height="18">
             <span class="k-window__address">{{ preg_replace('~^https?://~', '', url('/')) }}</span>
         </div>
         <div class="k-shopfront__page" aria-hidden="true"><i></i><i></i><i></i></div>

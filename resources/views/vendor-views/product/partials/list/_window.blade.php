@@ -39,7 +39,7 @@
                     <span class="k-behind__thing" aria-hidden="true">
                         @switch($state)
                             @case(ShopWindow::WAITING)
-                                <svg viewBox="0 0 64 58"><path class="is-body" d="M6 18h52v34a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z"/><path class="is-lid" d="M11 5h42l7 13H4z"/><path class="is-tape" d="M27 5h10l2 13v9H25v-9z"/><g class="is-rings"><circle cx="27" cy="40" r="7.5"/><circle cx="37" cy="40" r="7.5"/></g></svg>
+                                <svg viewBox="0 0 64 58"><path class="is-body" d="M6 18h52v34a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z"/><path class="is-lid" d="M11 5h42l7 13H4z"/><path class="is-tape" d="M27 5h10l2 13v9H25v-9z"/><rect class="is-label" x="20" y="33" width="24" height="16" rx="1.5"/><path class="is-written" d="M24 38h16M24 41.5h16M24 45h9"/></svg>
                                 @break
                             @case(ShopWindow::SENT_BACK)
                                 <svg viewBox="0 0 64 58"><path class="is-body" d="M6 18h52v34a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z"/><path class="is-lid" d="M11 5h42l7 13H4z"/><path class="is-paper" d="M17 9h30v36l-3.75 3.5L39.5 45l-3.75 3.5L32 45l-3.75 3.5L24.5 45l-3.75 3.5L17 45z"/><path class="is-back" d="M39 34v-3a7 7 0 0 0-7-7h-7m0 0 5-5m-5 5 5 5"/></svg>

@@ -21,10 +21,12 @@ final class AuraIdentity
     public const LATIN_FILE = 'jost';
     public const LATIN_ID = 'jost';
 
-    /** How wide the whole logo and the small sign are to their height, and how wide the whole logo stands at least. */
+    /** How wide the whole logo and the small sign are to their height, and how wide each of them stands at least, in points of a screen and on paper in millimetres; 0 where the brand asks for nothing. */
     public const LOGO_SHAPE = 1.996;
     public const SIGN_SHAPE = 1.802;
     public const LOGO_AT_LEAST = 120;
+    public const SIGN_AT_LEAST = 40;
+    public const LOGO_IN_PRINT_AT_LEAST = 32;
 
     /** What stands at the head of the site, `logo` or `monogram`, and how tall. */
     public const HEAD = 'logo';

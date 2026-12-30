@@ -9,7 +9,7 @@
         'featured_product' => [66, '<rect class="g" x="2" width="116" height="66" rx="8"/><path class="b" d="M12 58V30a19 19 0 0 1 38 0v28z"/><path class="c" d="M27 20h8v6h-8zM24 26h14a4 4 0 0 1 4 4v24H20V30a4 4 0 0 1 4-4z"/><path class="t" d="M62 16h38"/><path class="d" d="M62 26h44M62 34h30"/><rect class="a" x="60" y="44" width="42" height="12" rx="6"/>'],
         'deal_of_the_day' => [56, '<rect class="a" x="2" width="116" height="56" rx="7"/><path class="b" d="M12 48V26a13 13 0 0 1 26 0v22z"/><circle class="r" cx="92" cy="28" r="17"/><path class="w" d="M92 18v10l7 5"/><path class="e" d="M50 20h20M50 29h14"/><rect class="c" x="49" y="38" width="20" height="8" rx="4"/>'],
         'shop_the_look' => [62, '<rect class="g" x="2" width="116" height="62" rx="7"/><path class="b" d="M40 62V26a20 20 0 0 1 40 0v36z"/><path class="l" d="M54 24H22M66 40h34M56 52H28"/><circle class="c" cx="54" cy="24" r="4"/><circle class="c" cx="66" cy="40" r="4"/><circle class="c" cx="56" cy="52" r="4"/><rect class="a" x="8" y="19" width="16" height="10" rx="5"/><rect class="a" x="96" y="35" width="16" height="10" rx="5"/><rect class="a" x="12" y="47" width="16" height="10" rx="5"/>'],
-        'brand_story' => [58, '<rect class="g" x="2" width="116" height="58" rx="7"/><circle class="b" cx="60" cy="15" r="11"/><circle class="r" cx="56" cy="15" r="4"/><circle class="r" cx="64" cy="15" r="4"/><path class="t" d="M38 34h44"/><path class="d" d="M24 43h72M34 51h52"/>'],
+        'brand_story' => [58, '<rect class="g" x="2" width="116" height="58" rx="7"/><circle class="b" cx="60" cy="15" r="11"/><path class="t" d="M55 15h10"/><path class="t" d="M38 34h44"/><path class="d" d="M24 43h72M34 51h52"/>'],
         'container' => [50, '<path class="l" stroke-dasharray="3 4" d="M9 1h102a7 7 0 0 1 7 7v34a7 7 0 0 1-7 7H9a7 7 0 0 1-7-7V8a7 7 0 0 1 7-7z"/><rect class="b" x="10" y="8" width="46" height="34" rx="5"/><rect class="g" x="64" y="8" width="46" height="34" rx="5"/>'],
         'app_download' => [60, '<rect class="a" x="2" y="10" width="116" height="50" rx="7"/><rect class="b" x="80" width="27" height="54" rx="6"/><path class="f" d="M84 20h19v13H84zM84 37h8v8h-8zM95 37h8v8h-8z"/><path class="e" d="M12 23h46M12 32h32"/><rect class="c" x="12" y="42" width="25" height="9" rx="4.5"/><rect class="c" x="42" y="42" width="25" height="9" rx="4.5"/>'],
         'product_signs' => [58, '<rect class="b" x="34" y="4" width="52" height="54" rx="7"/><path class="f" d="M47 40V27a13 13 0 0 1 26 0v13z"/><path class="d" d="M42 49h24"/><path class="c" d="M28 0h26a5 5 0 0 1 5 5v7a5 5 0 0 1-5 5H28l-6-8.5z"/><path class="k" d="M34 8.5h15"/>'],
@@ -39,7 +39,7 @@
         'quote' => [50, '<path class="c" d="M20 22c0-9 4-15 13-18l2 4c-5 2-7 5-7 8h7v12H20zM41 22c0-9 4-15 13-18l2 4c-5 2-7 5-7 8h7v12H41z"/><path class="t" d="M66 14h44M66 23h34"/><path class="d" d="M20 40h32"/>'],
         'custom_html' => [42, '<rect class="a" x="2" width="116" height="42" rx="7"/><path class="r" d="m40 12-10 9 10 9M80 12l10 9-10 9M65 10 55 32"/>'],
         'section_heading' => [28, '<path class="t" stroke-width="7" d="M26 8h68"/><path class="d" d="M40 22h40"/>'],
-        'divider' => [18, '<path class="l" d="M6 9h44M70 9h44"/><circle class="r" cx="57" cy="9" r="4"/><circle class="r" cx="63" cy="9" r="4"/>'],
+        'divider' => [18, '<path class="l" d="M6 9h44M70 9h44"/><circle class="c" cx="60" cy="9" r="4"/>'],
         default => null,
     };
     [$height, $drawn] = $own ?? match ($of) {

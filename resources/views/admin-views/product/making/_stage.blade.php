@@ -24,7 +24,7 @@
     </x-slot:beside>
     <div class="k-stage__room" data-k-stage data-view="list">
         <div class="k-stage__frame">
-            <div class="k-window__bar"><svg viewBox="0 0 48 24" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true"><path d="M24 12C18 4 13 3 9.5 3a9 9 0 0 0 0 18C13 21 18 20 24 12s11-9 14.5-9a9 9 0 0 1 0 18C35 21 30 20 24 12Z"/></svg><span class="k-window__address">{{ preg_replace('~^https?://~', '', url('/')) }}</span></div>
+            <div class="k-window__bar"><img src="{{ getStorageImages(path: getWebConfig(name: 'company_fav_icon'), type: 'own-icon') }}" alt="" width="18" height="18"><span class="k-window__address">{{ preg_replace('~^https?://~', '', url('/')) }}</span></div>
             <div class="k-stage__sheet">
                 <div class="k-stage__photo">
                     <img data-k-mirror-picture="image" src="{{ $product ? getStorageImages(path: $product->thumbnail_full_url, type: 'backend-product') : '' }}" alt="" @unless ($product) hidden @endunless>

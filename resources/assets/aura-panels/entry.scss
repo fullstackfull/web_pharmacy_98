@@ -25,7 +25,7 @@ body.k-entry { margin: 0; min-height: 100vh; background: var(--p-canvas); color:
 .k-entry__door { display: grid; place-items: center; padding: 32px 24px; }
 .k-entry__form { width: 100%; max-width: 420px; }
 // Beside the panel the shop is named there already; on a phone, where that side is a strip, it is named above the form, in the picture that is for the ground it stands on.
-.k-entry__logo { display: none; margin-bottom: 40px; img { height: max(52px, round($logo-at-least / $logo-shape)); width: auto; max-width: 220px; object-fit: contain; } .k-entry__night { display: none; } }
+.k-entry__logo { display: none; margin-bottom: 40px; img { height: max(52px, $logo-least-height); width: auto; max-width: 220px; object-fit: contain; } .k-entry__night { display: none; } }
 :root[data-k-theme="dark"] .k-entry__logo:has(.k-entry__night) img { display: none; &.k-entry__night { display: block; } }
 :root[data-k-theme="dark"] .k-entry__logo:not(:has(.k-entry__night)) { background: #f5f5fb; border-radius: 14px; padding: 8px 14px; }
 .k-entry h1 { margin: 0 0 6px; color: var(--p-text); font-family: inherit; font-size: 30px; font-weight: 700; line-height: 1.25; letter-spacing: -.02em; }
@@ -76,7 +76,7 @@ body.k-entry { margin: 0; min-height: 100vh; background: var(--p-canvas); color:
   .k-entry__line { font-size: 20px; padding: 20px 22px; }
   .k-entry__shops { display: none; }
   .k-entry__door { padding: 28px 22px 32px; place-items: start center; }
-  .k-entry__logo { display: inline-flex; margin-bottom: 26px; img { height: max(42px, round($logo-at-least / $logo-shape)); } }
+  .k-entry__logo { display: inline-flex; margin-bottom: 26px; img { height: max(42px, $logo-least-height); } }
   .k-entry h1 { font-size: 26px; }
 }
 // The doors of a shop: the shop front in the evening, the doors of the work behind it, and the three doors of a forgotten password.

@@ -47,7 +47,7 @@
         </ul>
 
         <section class="lk-letter for-send-message" aria-labelledby="letter-title">
-            <svg class="lk-letter__stamp" viewBox="0 0 104 124" aria-hidden="true"><rect x="5" y="5" width="94" height="114" fill="none" stroke-width="10" stroke-dasharray="0 9.45" stroke-linecap="round"/><rect x="5" y="5" width="94" height="114"/><g fill="none" stroke-width="4.5"><circle cx="41" cy="60" r="19"/><circle cx="63" cy="60" r="19"/></g></svg>
+            <div class="lk-letter__stamp" aria-hidden="true"><svg viewBox="0 0 104 124"><rect x="5" y="5" width="94" height="114" fill="none" stroke-width="10" stroke-dasharray="0 9.45" stroke-linecap="round"/><rect x="5" y="5" width="94" height="114"/><rect x="10" y="10" width="84" height="104" fill="#fff"/></svg><img src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-on-light.svg') }}" alt=""></div>
             <svg class="lk-letter__mark" viewBox="0 0 190 100" fill="none" stroke-width="2.4" aria-hidden="true"><circle cx="50" cy="50" r="42"/><circle cx="50" cy="50" r="32"/><path d="M92 26q12-9 24 0t24 0 24 0 24 0M97 42q12-9 24 0t24 0 24 0 18 0M97 58q12-9 24 0t24 0 24 0 18 0M92 74q12-9 24 0t24 0 24 0 24 0"/><path d="M34 50h32M50 34v32" /></svg>
             @if ($isSent)
                 <div class="lk-letter__sent" role="status">

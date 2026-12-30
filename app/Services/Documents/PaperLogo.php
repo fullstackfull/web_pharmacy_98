@@ -4,16 +4,20 @@ namespace App\Services\Documents;
 
 use App\Services\Notification\LetterBrand;
 use App\Services\Theme\AuraIdentity;
+use App\Services\Theme\LogoSize;
 use App\Services\Theme\UploadedLogos;
 use Illuminate\Support\Facades\Storage;
 
 /** The logo at the head of a printed document, as the invoice settings of the panel choose it: their own picture, or the logo the site shows. */
 final class PaperLogo
 {
-    /** As tall as at the head of the site where that is more, so that it never stands under its least width. */
-    public const HEIGHT = AuraIdentity::HEAD_HEIGHT > 46 ? AuraIdentity::HEAD_HEIGHT : 46;
-
     private const OFFICIAL = 'public/assets/aura/mail/logo-on-light.png';
+
+    /** As tall as at the head of the site where that is more, and never so low that the logo is narrower than the brand allows. */
+    public static function heightOf(string $logo): int
+    {
+        return LogoSize::inPrint(logo: $logo, height: max(AuraIdentity::HEAD_HEIGHT, 46));
+    }
 
     /** Null where the settings say that documents carry no logo. */
     public static function path(): ?string

@@ -3,6 +3,7 @@
 @php
     use App\Services\Notification\LetterBrand;
     use App\Services\Storefront\OrderInvoiceIssuer;
+    use App\Services\Theme\LogoSize;
     use App\Utils\OrderManager;
     use Milon\Barcode\Facades\DNS1DFacade;
 
@@ -14,12 +15,16 @@
     $isTaxNamed = $isOnlyRead || (($taxConfig['SystemTaxVat']['is_active'] ?? false) && !$taxConfig['is_included']);
     $soldBy = $shopOfTheSale ?? null;
     $company = $soldBy?->name ?? getWebConfig(name: 'company_name');
+    $uploadedLogo = getWebConfig(name: 'company_web_logo') ?? getWebConfig(name: 'company_fav_icon');
+    $shopsOwnLogo = LetterBrand::logo(uploaded: $uploadedLogo, isInABrowser: true);
+    $logo = LetterBrand::logo(chosen: $soldBy?->image_full_url, uploaded: $uploadedLogo, isInABrowser: true);
+    $logoHeight = $logo === $shopsOwnLogo ? LogoSize::inPrint(logo: $logo, height: 44, widest: 190) : 44;
     $standsAt = $soldBy?->address ?? getWebConfig(name: 'shop_address');
     $isPlaceSaid = $issuerLines !== null && ($soldBy?->address === null || in_array($standsAt, array_column($issuerLines, 'value'), true));
 @endphp
 <article class="k-receipt" dir="{{ session('direction') ?? 'ltr' }}">
     <header>
-        <img src="{{ LetterBrand::logo(chosen: $soldBy?->image_full_url, uploaded: getWebConfig(name: 'company_web_logo') ?? getWebConfig(name: 'company_fav_icon'), isInABrowser: true) }}" alt="" height="44">
+        <img src="{{ $logo }}" alt="" height="{{ $logoHeight }}" style="--k-logo: {{ $logoHeight }}px">
         <h2>{{ $company }}</h2>
         @if (!$isPlaceSaid)
             <p>{{ $standsAt }}</p>

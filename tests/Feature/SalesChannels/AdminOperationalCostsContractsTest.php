@@ -8,6 +8,7 @@ use App\Models\OperationalCostContract;
 use App\Models\OperationalCostContractRevision;
 use App\Models\OperationalCostRule;
 use App\Services\OperationalCosts\ContractService;
+use App\Services\Theme\AuraIdentity;
 use Illuminate\Support\Carbon;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\CreatesOperationalCostData;
@@ -61,6 +62,15 @@ class AdminOperationalCostsContractsTest extends AdminPagesTestCase
         $this->activeContract();
 
         $this->get(route('admin.operational-costs.contracts.index', ['status' => ['x'], 'q' => ['y'], 'seller' => ['z'], 'provider' => ['p']]))->assertOk();
+    }
+
+    public function test_the_logo_beside_the_other_party_is_as_wide_as_the_brand_asks(): void
+    {
+        $html = $this->get(route('admin.operational-costs.contracts.create'))->assertOk()->getContent();
+
+        $this->assertSame(1, preg_match('~<div class="k-parties__us[^>]*>\s*<img src="[^"]*/aura/brand/aura-logo-on-light\.svg"[^>]*style="--k-logo: (\d+)px"~', $html, $logo));
+        $this->assertMatchesRegularExpression('~\.k-parties__us img\{height:calc\(var\(--k-logo~', (string) file_get_contents(public_path('assets/aura-panels/css/areas/costs.css')));
+        $this->assertGreaterThanOrEqual(AuraIdentity::LOGO_AT_LEAST, $logo[1] * AuraIdentity::LOGO_SHAPE);
     }
 
     public function test_a_new_contract_form_asks_for_no_price_and_fills_in_none(): void

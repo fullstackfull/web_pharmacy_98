@@ -10,5 +10,5 @@
         <div><dt>{{ translate('holder_name') }}</dt><dd><bdi {{ $follows('holder_name') }}>{{ $said('holder_name') ?: translate('not_written_yet') }}</bdi></dd></div>
         <div><dt>{{ translate('branch_Name') }}</dt><dd><bdi {{ $follows('branch') }}>{{ $said('branch') ?: translate('not_written_yet') }}</bdi></dd></div>
     </dl>
-    <svg class="k-paycard__rings" viewBox="0 0 64 36" width="64" height="36" fill="none" stroke="currentColor" stroke-width="3.2" aria-hidden="true"><circle cx="21" cy="18" r="14.5"/><circle cx="43" cy="18" r="14.5"/></svg>
+    <svg class="k-paycard__chip" viewBox="0 0 46 36" width="46" height="36" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M9 2h28a7 7 0 0 1 7 7v18a7 7 0 0 1-7 7H9a7 7 0 0 1-7-7V9a7 7 0 0 1 7-7zM2 13h12v10H2M44 13H32v10h12M14 2v32M32 2v32"/></svg>
 </div>

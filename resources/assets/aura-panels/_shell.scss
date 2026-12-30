@@ -69,7 +69,7 @@ body.v2-active::before {
   width: 100%;
   height: 60px;
 }
-.v2-rail-mark img { width: auto; height: auto; max-width: 58px; max-height: 44px; }
+.v2-rail-mark img { width: auto; height: auto; max-width: max(58px, $sign-at-least); max-height: max(44px, $sign-least-height); }
 .v2-rail-mark .k-by-night, :root[data-k-theme="dark"] .v2-rail-mark .k-by-day { display: none; }
 :root[data-k-theme="dark"] .v2-rail-mark .k-by-night { display: block; }
 .app-v2 > .v2-rail .v2-rail-items { gap: 2px; padding: 6px 0; scrollbar-width: none; justify-content: flex-start; }
@@ -131,12 +131,12 @@ body.v2-active::before {
 .app-v2 > .v2-ctxpanel > .v2-ctx-scroll { padding: 12px 10px 16px; scrollbar-width: thin; scrollbar-color: var(--p-line-strong) transparent; }
 .app-v2 > .v2-ctxpanel > .v2-menu-top { flex: none; padding: 14px 14px 10px; display: grid; gap: 14px; }
 .v2-menu-top .v2-brand-logo { display: flex; align-items: center; min-height: 34px; }
-.v2-menu-top .v2-brand-logo img { height: max(34px, round($logo-at-least / $logo-shape)); width: auto; max-width: 200px; object-fit: contain; }
+.v2-menu-top .v2-brand-logo img { height: max(34px, $logo-least-height); width: auto; max-width: 200px; object-fit: contain; }
 // The logo of the shop is a picture of its own: by day its paper disappears into the page, by night the one of the foot, uploaded for a dark ground, takes its place, and a shop without one has it on a small plate of paper.
 .v2-menu-top .v2-brand-logo img { mix-blend-mode: multiply; }
 .v2-menu-top .k-by-night, :root[data-k-theme="dark"] .v2-menu-top .k-by-day { display: none; }
 :root[data-k-theme="dark"] .v2-menu-top .v2-brand-logo .k-by-night { display: block; mix-blend-mode: normal; }
-:root[data-k-theme="dark"] .v2-menu-top .v2-brand-logo img:only-child { mix-blend-mode: normal; box-sizing: border-box; height: max(38px, round($logo-at-least / $logo-shape) + 10px); padding: 5px 10px; border-radius: 12px; background: #f5f5fb; }
+:root[data-k-theme="dark"] .v2-menu-top .v2-brand-logo img:only-child { mix-blend-mode: normal; box-sizing: border-box; height: max(38px, $logo-least-height + 10px); padding: 5px 10px; border-radius: 12px; background: #f5f5fb; }
 // At the head of a shop's places stand its picture, its name and a lamp that says whether customers find it open.
 .v2-menu-top .v2-shop-of-the-menu { --k-lamp: var(--p-ok); display: grid; min-width: 0; padding: 2px 2px 0; &.is-closed { --k-lamp: var(--p-muted); } &.is-holiday { --k-lamp: var(--p-sand); }
   .v2-brand-logo { height: auto; gap: 12px; min-width: 0; color: var(--p-text); text-decoration: none; b { display: -webkit-box; min-width: 0; margin-bottom: 21px; overflow: hidden; font-size: 15px; font-weight: 800; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; } }

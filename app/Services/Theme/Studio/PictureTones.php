@@ -196,7 +196,7 @@ final class PictureTones
     /** @return array<string, mixed> */
     private function recordOf(?string $address): array
     {
-        $file = $this->fileOf(address: (string) $address);
+        $file = self::fileOf(address: (string) $address);
         if ($file === null) {
             return [];
         }
@@ -211,7 +211,7 @@ final class PictureTones
     }
 
     /** Only a picture that came with the theme or was stored by the shop, and only below the folder it belongs to. */
-    private function fileOf(string $address): ?string
+    public static function fileOf(string $address): ?string
     {
         $path = rawurldecode((string) parse_url($address, PHP_URL_PATH));
         if (str_contains($path, '..') || preg_match('~\.(?:jpe?g|png|webp)$~i', $path) !== 1) {

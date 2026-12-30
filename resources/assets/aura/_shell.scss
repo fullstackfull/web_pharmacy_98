@@ -9,12 +9,14 @@ body.lk .lk-strip { position: relative; padding: 9px 52px; background: var(--lk-
   &__shut { position: absolute; top: 50%; inset-inline-end: 6px; display: grid; place-items: center; width: 44px; height: 44px; margin-top: -22px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; } }
 
 // ---- header -----------------------------------------------------------------------------------------------------------------------------------------
+// How tall the mark at the head of a phone is.
+$mark-of-a-phone: max(36px, $sign-least-height);
 body.lk > header { display: contents; }
 html:has(body.lk) { --lk-row: #{max(68px, $head-height + 12px)}; --lk-menu: 46px; --lk-aside: 12px; }
 html:has(body.lk[data-lk-header="bar"]) { --lk-aside: 0px; }
 @include wide { html:has(body.lk[data-lk-search="own_line"]) { --lk-menu: 108px; } }
 @include narrow { html:has(body.lk) { --lk-row: #{max(60px, $head-height + 8px)}; --lk-menu: 0px; --lk-aside: 8px; } html:has(body.lk[data-lk-header="bar"]) { --lk-aside: 0px; } html:has(body.lk[data-lk-search="own_line"]) { --lk-menu: 56px; } }
-@include phone { html:has(body.lk) { --lk-row: 60px; } }
+@include phone { html:has(body.lk) { --lk-row: #{max(60px, $mark-of-a-phone + 8px)}; } }
 // The height the header takes from the page; a stage a page begins with reaches up by as much and lies under it.
 html:has(body.lk) { --lk-top: calc(var(--lk-row) + var(--lk-menu) + var(--lk-aside) * 2); }
 
@@ -28,7 +30,7 @@ body.lk .lk-top.lk-top {
 body.lk .lk-top__row { position: relative; display: flex; align-items: center; gap: 12px; min-height: var(--lk-row); padding-inline: 22px 14px; }
 // Whole where there is room for the least width it may have; on a phone the small sign stands for it.
 body.lk .lk-top__logo { flex: none; display: block; height: $head-height; .lk-logo, .lk-logo img, img { height: $head-height; width: auto; } }
-body.lk .lk-top__sign { display: none; width: 36px * $sign-shape; height: 36px; background: url("../brand/aura-monogram-on-light.svg") center / contain no-repeat; &:only-child { display: block; width: $head-height * $sign-shape; height: $head-height; } }
+body.lk .lk-top__sign { display: none; width: $mark-of-a-phone * $sign-shape; height: $mark-of-a-phone; background: url("../brand/aura-monogram-on-light.svg") center / contain no-repeat; &:only-child { display: block; width: $head-height * $sign-shape; height: $head-height; } }
 html[data-lk-mode="dark"] body.lk .lk-top__sign, body.lk [data-lk-scheme="dark"] .lk-top__sign { background-image: url("../brand/aura-monogram-on-dark.svg"); }
 body.lk .lk-top__departments { display: inline-flex; align-items: center; gap: 9px; flex: none; min-height: 44px; margin-inline-start: 8px; padding: 0 18px 0 16px; border: 0; border-radius: 999px; background: var(--lk-fill-strong); color: var(--lk-text); font-size: calc(14.5px * var(--lk-scale, 1)); font-weight: 700; cursor: pointer; transition: background-color var(--lk-press), color var(--lk-press); &[aria-expanded="true"] { background: var(--lk-lamp); color: var(--lk-lamp-ink); } }
 
@@ -104,7 +106,7 @@ body.lk[data-lk-search="round"] {
     a, button { color: var(--lk-text); } }
   body.lk #navbarCollapse { padding: 0; background: var(--lk-pane-over) !important; }
   html[dir="rtl"] body.lk .lk-nav { --lk-dir: -1; } html:has(.lk-nav.show) { overflow: hidden; }
-  body.lk .lk-nav__head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 10px; .lk-logo img { height: $head-height; width: auto; } .lk-window__shut { margin: 0; } }
+  body.lk .lk-nav__head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 10px; .lk-logo img { height: max($head-height, $logo-least-height); width: auto; } .lk-window__shut { margin: 0; } }
   body.lk .lk-nav__held { flex: 1 1 auto; min-height: 0; padding: 4px 20px calc(24px + env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; }
   body.lk .lk-nav :is(.lk-nav__home, .navbar-nav > li > a, .navbar-nav > li > button, .lk-nav__own > a, .lk-nav__own > button) { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px; padding: 6px 2px; border: 0; background: none; font-size: calc(16px * var(--lk-scale, 1)); font-weight: 600; text-align: start; } body.lk .lk-nav [data-toggle="dropdown"] > .lk-icon { margin-inline-start: auto; opacity: .55; }
   body.lk .lk-nav .navbar-nav { display: block; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--lk-hair); > .lk-nav__at-home, > .lk-pill { display: none; } }
@@ -119,7 +121,7 @@ body.lk[data-lk-search="round"] {
   body.lk .lk-nav__all { display: inline-flex; align-items: center; min-height: 48px; font-weight: 700; text-decoration: underline; text-underline-offset: 6px; }
 }
 @include phone {
-  body.lk .lk-top__logo { position: relative; .lk-logo, > img { display: none; } .lk-logo.is-for-a-phone { display: inline-flex; img { height: 36px; max-width: 34vw; } } .lk-top__sign { display: block; width: min(#{36px * $sign-shape}, 30vw); height: 36px; } height: 36px; &::after { content: ""; position: absolute; inset: -6px; } }
+  body.lk .lk-top__logo { position: relative; .lk-logo, > img { display: none; } .lk-logo.is-for-a-phone { display: inline-flex; img { height: $mark-of-a-phone; max-width: 34vw; } } .lk-top__sign { display: block; width: min(#{$mark-of-a-phone * $sign-shape}, 30vw); height: $mark-of-a-phone; } height: $mark-of-a-phone; &::after { content: ""; position: absolute; inset: -6px; } }
   body.lk .lk-top__tools { > :not(.is-menu, .is-find) { > .lk-top__tool { display: none; } } > :is(.lk-mode, .is-hearts, .lk-top__me) { display: none; } }
   // The basket has its place in the bar under the thumb; where a page puts a bar of its own there, it is up here again.
   body.lk:has(.lk-dock):not(:has(.lk-buy-bar, .product-details-sticky, .bottom-sticky3)) .lk-top__cart > .lk-top__tool { display: none; }
@@ -243,7 +245,9 @@ body.lk :is(.lk-foot, .tb-footer) {
 }
 body.lk .lk-foot__first { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(300px, 400px); align-items: center; gap: 16px 30px; }
 body.lk .lk-foot__niche { display: grid; place-items: end center; width: 118px; height: 138px; border: 1px solid var(--lk-hair-strong); border-bottom: 0; border-radius: 999px 999px 0 0; background: linear-gradient(180deg, var(--lk-light-above), transparent 82%); overflow: hidden; }
-body.lk .lk-foot__logo { display: block; :is(.lk-logo, img) { height: round($head-height * 1.1); width: auto; } }
+body.lk .lk-foot__logo { display: block; :is(.lk-logo, img) { height: max(round($head-height * 1.1), $logo-least-height); width: auto; } }
+// A logo the owner uploaded may be long and low: where the room was made higher for the drawn one, it takes only as much of it as it fills.
+@if $logo-least-height > $head-height { body.lk :is(.lk-nav__head, .lk-foot__logo) .lk-logo.is-uploaded { &, img { height: auto; max-height: $logo-least-height; } } }
 body.lk .lk-foot__about { max-width: 56ch; margin: 10px 0 0; line-height: 1.75; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 body.lk .lk-foot__letter form, body.lk .tb-news-form { position: relative; display: flex; align-items: center; margin-top: 12px; padding: 4px; border: 1px solid var(--lk-hair-strong); border-radius: 999px; background: var(--lk-fill); transition: border-color var(--lk-press), box-shadow var(--lk-press); &:focus-within { border-color: var(--lk-sand); box-shadow: 0 0 0 4px var(--lk-fill); }
   > .lk-icon { flex: none; margin-inline-start: 14px; font-size: 15px; } input { flex: 1 1 0; min-width: 0; height: 48px; padding: 0 12px; border: 0; background: none; color: var(--lk-text); font-size: max(16px, calc(15px * var(--lk-scale, 1))); outline: 0; &::placeholder { color: var(--lk-muted-text); opacity: 1; } } .lk-btn { flex: none; } }
@@ -265,7 +269,7 @@ body.lk[data-lk-footer="light"] .lk-foot { border-top: 1px solid var(--lk-side-e
 body.lk[data-lk-footer="compact"] { .lk-foot { padding-top: 26px; } .lk-foot__niche, .lk-foot__about, .lk-foot__legal { display: none; } .lk-foot__first { grid-template-columns: minmax(0, 1fr) minmax(280px, 400px); } .lk-foot__ways { margin-top: 20px; padding-top: 20px; } .tb-footer .tb-footer__section { padding-block: 20px; } }
 @media (min-width: 768px) and (max-width: 1099.98px) { body.lk .lk-foot__ways { grid-template-columns: repeat(3, minmax(0, 1fr)); .lk-foot__marks { grid-column: 1 / -1; grid-auto-flow: column; justify-content: space-between; align-items: center; width: 100%; } } body.lk .lk-foot__first { grid-template-columns: auto minmax(0, 1fr); .lk-foot__letter { grid-column: 1 / -1; } } }
 @include phone {
-  body.lk .lk-foot { padding-top: 30px; } body.lk .lk-foot__first, body.lk[data-lk-footer="compact"] .lk-foot__first { grid-template-columns: auto minmax(0, 1fr); gap: 16px; .lk-foot__letter { grid-column: 1 / -1; } } body.lk .lk-foot__niche { width: 84px; height: 100px; .lk-scene { zoom: .74; } } body.lk .lk-foot__logo :is(.lk-logo, img) { height: $head-height; } body.lk .lk-foot__about { font-size: calc(13.5px * var(--lk-scale, 1)); -webkit-line-clamp: 2; margin-top: 6px; }
+  body.lk .lk-foot { padding-top: 30px; } body.lk .lk-foot__first, body.lk[data-lk-footer="compact"] .lk-foot__first { grid-template-columns: auto minmax(0, 1fr); gap: 16px; .lk-foot__letter { grid-column: 1 / -1; } } body.lk .lk-foot__niche { width: 84px; height: 100px; .lk-scene { zoom: .74; } } body.lk .lk-foot__logo :is(.lk-logo, img) { height: max($head-height, $logo-least-height); } body.lk .lk-foot__about { font-size: calc(13.5px * var(--lk-scale, 1)); -webkit-line-clamp: 2; margin-top: 6px; }
   body.lk .lk-foot__ways { display: block; margin-top: 22px; padding: 0; } body.lk .lk-foot__way { border-bottom: 1px solid var(--lk-hair); summary { min-height: 54px; margin: 0; cursor: pointer; pointer-events: auto; .lk-icon { display: block; opacity: .6; transition: transform var(--lk-swift) var(--lk-ease); } } &[open] { padding-bottom: 12px; summary .lk-icon { transform: rotate(180deg); } } :is(a, .lk-contact) { min-height: 44px; } }
   body.lk .lk-foot__marks { justify-items: center; margin-top: 22px; } body.lk .lk-foot__pay, body.lk .lk-foot__social, body.lk .lk-foot__apps { justify-content: center; } body.lk .lk-foot__last { justify-content: center; text-align: center; } body.lk .lk-foot__copy { flex: 1 0 100%; margin: 0; } body.lk :is(.lk-foot__legal, .lk-foot__more) { justify-content: center; }
 }

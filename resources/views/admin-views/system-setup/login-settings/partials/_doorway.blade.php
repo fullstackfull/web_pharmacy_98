@@ -1,10 +1,12 @@
 {{-- The door of the shop as a customer finds it, with the ways that are on. --}}
 @use('App\Services\Storefront\HomeCountry')
+@use('App\Services\Theme\AuraIdentity')
+@use('App\Services\Theme\LogoSize')
 <x-k.look :title="translate('what_a_customer_finds_at_the_door')">
     <div class="k-phone k-doorway" aria-hidden="true">
         <div class="k-phone__screen">
             <div class="k-doorway__page">
-                <img src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-on-light.svg') }}" alt="" width="{{ (int) round(40 * \App\Services\Theme\AuraIdentity::SIGN_SHAPE) }}" height="40">
+                <img src="{{ dynamicAsset(path: 'public/assets/aura/brand/aura-monogram-on-light.svg') }}" alt="" width="{{ (int) round(LogoSize::ofTheSign(height: 40) * AuraIdentity::SIGN_SHAPE) }}" height="{{ LogoSize::ofTheSign(height: 40) }}">
                 <b class="k-doorway__name">{{ translate('sign_in') }}</b>
                 <div data-k-when="manual_login">
                     <i class="k-doorway__field">{{ translate('email_or_phone') }}</i>

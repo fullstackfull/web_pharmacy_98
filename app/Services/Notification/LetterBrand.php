@@ -4,6 +4,7 @@ namespace App\Services\Notification;
 
 use App\Models\EmailTemplate;
 use App\Services\Theme\AuraIdentity;
+use App\Services\Theme\LogoSize;
 use App\Services\Theme\UploadedLogos;
 
 /**
@@ -12,8 +13,7 @@ use App\Services\Theme\UploadedLogos;
  */
 final class LetterBrand
 {
-    /** As tall as at the head of the site where that is more, so that the logo never stands under its least width. */
-    public const LOGO_HEIGHT = AuraIdentity::HEAD_HEIGHT > 38 ? AuraIdentity::HEAD_HEIGHT : 38;
+    public const LOGO_AT_MOST = 220;
 
     private const FOLDER = 'public/assets/aura/mail/';
 
@@ -34,6 +34,12 @@ final class LetterBrand
         $ofTheShop = $uploaded === null ? $logos->onALetter() : $logos->onWhatLeavesTheShop(pictures: [$uploaded]);
 
         return self::firstDrawable(pictures: [$chosen, ...$ofTheShop], isInABrowser: $isInABrowser) ?? self::picture(name: 'logo-on-light');
+    }
+
+    /** As tall as at the head of the site where that is more, and never so low that the logo is narrower than the brand allows. */
+    public static function heightOf(string $logo): int
+    {
+        return LogoSize::onAScreen(logo: $logo, height: max(AuraIdentity::HEAD_HEIGHT, 38), widest: self::LOGO_AT_MOST);
     }
 
     /** @param list<mixed> $pictures as the settings hold them, the preferred one first */
