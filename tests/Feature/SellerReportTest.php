@@ -40,9 +40,9 @@ class SellerReportTest extends TestCase
         Schema::create('storages', function (Blueprint $table) {
             $table->id();
             $table->string('data_type');
-            $table->unsignedBigInteger('data_id');
+            $table->string('data_id', 100);
             $table->string('key')->nullable();
-            $table->string('value')->nullable();
+            $table->string('value');
             $table->timestamps();
         });
         Schema::create('business_settings', function (Blueprint $table) {

@@ -14,9 +14,9 @@
 | account of its own (GCC-21, `payment_gateway_accounts`) brings its own key and webhook secret, is
 | called on the host `account_hosts` lists for its country, and is charged in its market's currency.
 |
-| The gateway is OFF until two independent switches are both on:
-|   1. this file's `enabled` (environment kill switch, MYFATOORAH_ENABLED), and
-|   2. the gateway's own `is_active` flag in the admin panel.
+| The gateway is OFF until the shop switches it on:
+|   1. the gateway's own `is_active` flag in the admin panel, with its key and, for real payments, its address, and
+|   2. this file's `enabled` (environment kill switch, MYFATOORAH_ENABLED), which ships ON here, so the panel alone decides.
 |
 | The endpoint paths live here rather than in the client because MyFatoorah publishes v2 and v3
 | side by side and only some v3 paths are documented. A path that moves can be corrected by
@@ -26,17 +26,18 @@
 /*
 | The one host a COMPANY's gateway account is called on: storefront country => environment => host.
 |
-| A security gate like `allowed_hosts` below, and for the same reason it lives here and never in the
-| database: an account names its country and its environment, and nothing on an account, on a panel
-| screen or in a stored row can name a host. A country and environment with no host listed is refused
+| A security gate like `allowed_hosts` below. For real payments of a country without a line here, the
+| owner of the shop writes the address on the page of the gateway (decided on 2026-12-30), and it is
+| taken only while it is a host of myfatoorah.com itself, over https: `AddressesWrittenInThePanel`.
+| Nothing else can name a host. A country and environment with no host at all is refused
 | with a reason BEFORE the account's key is used -- no payment starts, nothing is looked up and no
 | refund is sent -- and it is never answered with another country's host.
 |
 | Shipped with the two hosts this integration already calls. The sandbox is one and the same for every
 | country, so it is listed for all six. For production only Saudi Arabia is listed: the provider serves
-| each country from a host of its own, and a host goes in here once somebody has read it in the
-| company's own MyFatoorah agreement or portal, because a wrong one is where a live key would be sent.
-| To open one: 'KW' => ['test' => ..., 'live' => 'https://<the host MyFatoorah gave for Kuwait>'].
+| each country from a host of its own, which stands in the company's own MyFatoorah agreement or portal.
+| A line here comes before what the panel says, and the panel then does not ask for that country.
+| To open one here: 'KW' => ['test' => ..., 'live' => 'https://<the host MyFatoorah gave for Kuwait>'].
 | To close it again: take the line out; payments already taken through it are then refused until it is
 | put back, and are never sent anywhere else.
 */
@@ -51,7 +52,7 @@ $accountHosts = [
 
 /*
 | The platform's own account belongs to the country of the shop (config/home.php), so its production host is the one listed above for that country and no other.
-| Where none is listed the live mode is refused before its key is used, exactly as a company's account of that country is.
+| Where none is listed the address written in the panel is used, and without that the live mode is refused before its key is used, exactly as a company's account of that country is.
 */
 $home = require __DIR__ . '/home.php';
 $liveAtHome = $accountHosts[$home['country']]['live'] ?? null;
@@ -68,7 +69,7 @@ return [
     | "off" (off, no, n, disabled, 0.0) into TRUE, so someone typing one in a hurry would switch it ON.
     | Here only true, 1, on and yes mean on; anything else, a typo included, means off.
     */
-    'enabled' => filter_var(env('MYFATOORAH_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+    'enabled' => filter_var(env('MYFATOORAH_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
 
     /*
     | A payment that has already been handed to MyFatoorah must stay verifiable even after the gateway
@@ -88,7 +89,7 @@ return [
     | production wants the first without the second — two hosts sweeping the same account would double
     | the provider reads to no purpose.
     */
-    'schedule_enabled' => filter_var(env('MYFATOORAH_SCHEDULE_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+    'schedule_enabled' => filter_var(env('MYFATOORAH_SCHEDULE_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
 
     /*
     | API hosts. MyFatoorah gives every country its own production host and one shared sandbox; an

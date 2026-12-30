@@ -82,7 +82,8 @@ class ASaleOverTheCounterIsClosedAsItIsRungUpTest extends ApiAddressTestCase
     #[DataProvider('tillsThatWait')]
     public function test_a_sale_of_a_panel_is_paid_and_waits_until_a_person_says_it_was_handed_over(string $till): void
     {
-        User::query()->forceCreate(['id' => 0, 'email' => User::EMAIL_OF_THE_TILLS_OWN_ACCOUNT, 'f_name' => 'walking', 'phone' => '0']);
+        $walking = User::query()->forceCreate(['email' => User::EMAIL_OF_THE_TILLS_OWN_ACCOUNT, 'f_name' => 'walking', 'phone' => '0']);
+        DB::table('users')->where('id', $walking->id)->update(['id' => 0]);
 
         foreach ([null, 0] as $sales => $customerId) {
             DB::table('transactions')->delete();
