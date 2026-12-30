@@ -105,7 +105,7 @@ class POSFulfillmentTest extends TestCase
 
         $order = $this->makeOrder('instant', 'cash');
 
-        $this->assertSame('delivered', $order['order_status']);
+        $this->assertSame('pending', $order['order_status'], 'a person says when it was handed over: the owner\'s word of 2026-12-30');
         $this->assertSame('paid', $order['payment_status']);
         $this->assertSame('cash', $order['payment_method']);
         $this->assertNull($order['shipping_address_data']);

@@ -80,8 +80,12 @@ class AWalletSaleAtAShopsTillIsOwedToTheShopTest extends ApiAddressTestCase
     ): void {
         $order = $this->{$till}($country, $productId, $price, 'instant', $off);
 
-        // Either till closes the sale whose goods it has handed over, so nobody has to mark it delivered before the shop is paid.
-        $this->assertSame('delivered', $order->order_status);
+        if ($till === self::PANEL) {
+            // A panel's till leaves its sale to be marked delivered, so until then the money is held.
+            $this->assertTheRowSays($order, 'hold', $paid);
+            $this->assertSame([0.0, $paid], [$this->earned(), $this->held()]);
+            $this->deliverTheOrder($order);
+        }
         $this->assertSame([$paid, 0.0], [$this->taken(), $this->held()]);
         $this->assertSame($paid, $this->earned());
         $this->assertTheRowSays($order, 'disburse', $paid);
@@ -296,7 +300,7 @@ class AWalletSaleAtAShopsTillIsOwedToTheShopTest extends ApiAddressTestCase
     }
 
     /**
-     * The books were recorded when a panel's till left its sale over the counter pending, with the address of the customer on it, and no till noted the
+     * The books were recorded when a panel's till wrote the address of the customer on its sale over the counter, and the till of the app did not note the
      * first day of its returns. Those are the only differences: each is asserted here and then taken back, and every other field is held to the record.
      *
      * @param array<string, list<array<string, string>>> $books
@@ -313,15 +317,15 @@ class AWalletSaleAtAShopsTillIsOwedToTheShopTest extends ApiAddressTestCase
             if ($till === null) {
                 continue;
             }
-            $this->assertSame('delivered', $order['order_status']);
+            $this->assertSame($till === self::PANEL ? 'pending' : 'delivered', $order['order_status']);
             $this->assertArrayNotHasKey('shipping_address_data', $order, 'goods handed over are sent nowhere');
             if ($till === self::PANEL) {
-                $books['orders'][$row] = ['order_status' => 'pending', ...$addresses] + $order;
+                $books['orders'][$row] = $addresses + $order;
                 ksort($books['orders'][$row]);
             }
         }
         foreach ($books['order_details'] as $row => $line) {
-            if (isset($overTheCounter[(int) $line['order_id']])) {
+            if (($overTheCounter[(int) $line['order_id']] ?? self::PANEL) !== self::PANEL) {
                 $this->assertSame('2026-12-10 09:00:00', $line['refund_started_at']);
                 unset($books['order_details'][$row]['refund_started_at']);
             }

@@ -37,8 +37,7 @@ class OrderService
             ? $figure
             : (float) withinTheMarketOf(market: $market, callback: static fn (): float|int => currencyConverter(amount: $figure));
 
-        // A sale for delivery starts pending and follows the statuses of every other order; one over the counter is delivered as it is written,
-        // and GoodsHandedOver books with it what the move to delivered would have booked.
+        // Every sale of a panel's till starts pending, and a person says when it was handed over (the owner's word of 2026-12-30).
         $isDelivery = $fulfillment === 'delivery';
         $isCashOnDelivery = $isDelivery && $paymentType === 'cash';
 
@@ -137,9 +136,7 @@ class OrderService
                 ? 'unpaid'
                 : 'paid',
 
-            'order_status' => $isDelivery
-                ? 'pending'
-                : 'delivered',
+            'order_status' => 'pending',
 
             /*
              * Seller / admin

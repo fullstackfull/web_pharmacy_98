@@ -18,8 +18,8 @@ use Tests\Support\BuildsWhatAHandedOverSaleBooks;
 use Tests\Support\FollowsASaleThroughTheSellersAccounts;
 
 /**
- * DEF-SHOP-37: a sale over the counter is delivered as it is written, at each of the three tills, and books with itself what a click on "delivered" would have
- * booked a request later, once.
+ * DEF-SHOP-37: a sale over the counter is delivered as it is written in the till of the seller app, and books with itself what a click on "delivered" would have
+ * booked a request later, once. In the till of either panel it is paid and waits, and a person says when it was handed over (the owner's word of 2026-12-30).
  *
  * The figures are worked by hand. Two units at 100.55 are 201.10; the coupon of 10.00 leaves 191.10. Every till is given the same goods and the same coupon.
  */
@@ -66,7 +66,41 @@ class ASaleOverTheCounterIsClosedAsItIsRungUpTest extends ApiAddressTestCase
         return [self::APP => [self::APP], self::VENDOR => [self::VENDOR], self::ADMIN => [self::ADMIN]];
     }
 
-    #[DataProvider('tills')]
+    /** @return array<string, array{string}> */
+    public static function tillsThatWait(): array
+    {
+        return array_diff_key(self::tills(), self::tillsThatClose());
+    }
+
+    /** @return array<string, array{string}> */
+    public static function tillsThatClose(): array
+    {
+        return [self::APP => [self::APP]];
+    }
+
+    /** A customer nobody named is no hindrance: the status of their sale is changed by hand as well. */
+    #[DataProvider('tillsThatWait')]
+    public function test_a_sale_of_a_panel_is_paid_and_waits_until_a_person_says_it_was_handed_over(string $till): void
+    {
+        User::query()->forceCreate(['id' => 0, 'email' => User::EMAIL_OF_THE_TILLS_OWN_ACCOUNT, 'f_name' => 'walking', 'phone' => '0']);
+
+        foreach ([null, 0] as $sales => $customerId) {
+            DB::table('transactions')->delete();
+            $order = $this->sell($till, 'instant', 'cash', customerId: $customerId);
+
+            $this->assertSame(['pending', 'paid', 'cash', self::PAID], [$order->order_status, $order->payment_status, $order->payment_method, $this->figure($order->order_amount)]);
+            $this->assertSame([[], 0], [$this->expenses(), DB::table('order_status_histories')->where('status', 'delivered')->count() - $sales]);
+
+            $this->openTheAdminPanel();
+            $this->postJson(route('admin.orders.status'), ['id' => $order->id, 'order_status' => 'delivered'])->assertOk();
+
+            $books = $this->theBooksOf($order);
+            $this->assertSame([['delivered', 'paid'], $this->theCouponIsWrittenOff($till), 1], [array_slice($books['order'], 0, 2), $this->expenses(), $books['history']]);
+            $this->assertSame([['delivered', 'paid', '2026-12-10 09:00:00']], $this->linesOf($order));
+        }
+    }
+
+    #[DataProvider('tillsThatClose')]
     public function test_the_sale_is_delivered_and_paid_and_everything_of_it_is_booked_once(string $till): void
     {
         $order = $this->sell($till, 'instant', 'cash');
@@ -82,7 +116,7 @@ class ASaleOverTheCounterIsClosedAsItIsRungUpTest extends ApiAddressTestCase
     }
 
     /** What the panel books when somebody marks a sale delivered is measured on one that was sold for delivery and paid by card. */
-    #[DataProvider('tills')]
+    #[DataProvider('tillsThatClose')]
     public function test_it_books_what_marking_it_delivered_would_have_booked(string $till): void
     {
         $sentHome = $this->sell($till, 'delivery', 'card');
@@ -99,7 +133,7 @@ class ASaleOverTheCounterIsClosedAsItIsRungUpTest extends ApiAddressTestCase
     }
 
     /** The button is still on the list of the orders, and pressing it on a closed sale must not book it again. */
-    #[DataProvider('tills')]
+    #[DataProvider('tillsThatClose')]
     public function test_marking_a_closed_sale_delivered_books_nothing_more(string $till): void
     {
         $order = $this->sell($till, 'instant', 'cash');
@@ -116,13 +150,13 @@ class ASaleOverTheCounterIsClosedAsItIsRungUpTest extends ApiAddressTestCase
     {
         $order = $this->sell($till, 'instant', 'wallet');
 
-        $this->assertSame(['delivered', 'paid'], [$order->order_status, $order->payment_status]);
+        $this->assertSame([$till === self::APP ? 'delivered' : 'pending', 'paid'], [$order->order_status, $order->payment_status]);
         $this->assertSame([self::PAID], DB::table('wallet_transactions')->pluck('debit')->map($this->figure(...))->all());
         $this->assertSame(808.9, $this->figure(DB::table('users')->where('id', $this->customer->id)->value('wallet_balance')), '1000.00 less 191.10');
     }
 
     /** Nobody could mark the sale of a nameless customer delivered, so it stayed open for good. */
-    #[DataProvider('tills')]
+    #[DataProvider('tillsThatClose')]
     public function test_a_sale_to_nobody_in_particular_is_closed_too(string $till): void
     {
         $order = $this->sell($till, 'instant', 'cash', customerId: 0);
@@ -131,7 +165,7 @@ class ASaleOverTheCounterIsClosedAsItIsRungUpTest extends ApiAddressTestCase
         $this->assertSame([['delivered', 'paid', '2026-12-10 09:00:00']], $this->linesOf($order));
     }
 
-    #[DataProvider('tills')]
+    #[DataProvider('tillsThatClose')]
     public function test_whoever_brought_the_customer_is_thanked_on_their_first_sale_and_not_on_the_second(string $till): void
     {
         $friend = $this->makeCustomer(['wallet_balance' => 0, 'email' => 'friend@example.test', 'phone' => '+966500000002']);

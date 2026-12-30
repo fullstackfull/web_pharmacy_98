@@ -12,9 +12,9 @@ use App\Services\Settlement\DeliverySettlement;
 use App\Utils\OrderManager;
 
 /**
- * What a sale over the counter books because its goods are in the customer's hand already.
+ * What a sale over the counter books in the seller app, because its goods are in the customer's hand already.
  *
- * The till writes such a sale as delivered, so nobody moves it there later, and what that move books has to be booked with the sale: the settlement, the first
+ * The till of the app writes such a sale as delivered (those of the panels write it pending, and a person says when it was handed over), so nobody moves it there later, and what that move books has to be booked with the sale: the settlement, the first
  * day of its returns, and the line that says who closed it when. Its stock is taken with its lines and its money by the till, so neither is touched here. A sale
  * at a till records no points on its lines, so the move credits none and neither does this. The customer is not told that the goods in their hand have arrived.
  */
