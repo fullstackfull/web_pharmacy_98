@@ -19,6 +19,8 @@ echo "==> تحديث مكتبات PHP"
 php composer.phar install --no-dev --optimize-autoloader
 
 echo "==> ترحيلات قاعدة البيانات"
+# A kept copy of the old settings would name the wrong country to the migrations.
+php artisan optimize:clear
 php artisan migrate --force
 
 echo "==> تنظيف الكاش"
