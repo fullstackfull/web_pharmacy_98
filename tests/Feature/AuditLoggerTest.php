@@ -98,15 +98,13 @@ class AuditLoggerTest extends TestCase
 
     public function test_it_records_an_eloquent_model_by_class_and_key(): void
     {
-        $subject = new class extends \Illuminate\Database\Eloquent\Model {
-            protected $table = 'audit_logs';
-            public $id = 99;
-            public function getKey() { return 99; }
-        };
+        // A model of the shop: the name of a class without one carries the path of its file, longer than a real database keeps.
+        $subject = (new AuditLog())->forceFill(['id' => 99]);
 
         $log = $this->logger->record(action: 'thing.did', subject: $subject);
 
         $this->assertSame('99', (string) $log->subject_id);
+        $this->assertStringContainsString('AuditLog', (string) $log->subject_type);
     }
 
     public function test_a_missing_table_returns_null_rather_than_throwing(): void

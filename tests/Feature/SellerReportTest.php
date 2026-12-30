@@ -31,12 +31,20 @@ class SellerReportTest extends TestCase
         parent::setUp();
         $this->freezeTime();
 
-        foreach (['order_details', 'orders', 'products', 'translations', 'reviews', 'categories', 'sellers', 'order_edit_histories', 'business_settings'] as $table) {
+        foreach (['order_details', 'orders', 'products', 'translations', 'reviews', 'categories', 'sellers', 'order_edit_histories', 'business_settings', 'storages'] as $table) {
             Schema::dropIfExists($table);
         }
 
         // The product model resolves settings and translations while hydrating, so the report cannot
         // be exercised against products alone.
+        Schema::create('storages', function (Blueprint $table) {
+            $table->id();
+            $table->string('data_type');
+            $table->unsignedBigInteger('data_id');
+            $table->string('key')->nullable();
+            $table->string('value')->nullable();
+            $table->timestamps();
+        });
         Schema::create('business_settings', function (Blueprint $table) {
             $table->id();
             $table->string('type')->nullable();
@@ -81,6 +89,7 @@ class SellerReportTest extends TestCase
             $table->unsignedBigInteger('user_id')->nullable();
             $table->string('product_type', 20)->default('physical');
             $table->boolean('request_status')->default(0);
+            $table->boolean('status')->default(1);
             $table->integer('current_stock')->default(0);
             $table->decimal('unit_price', 24, 3)->default(0);
             $table->string('thumbnail')->nullable();

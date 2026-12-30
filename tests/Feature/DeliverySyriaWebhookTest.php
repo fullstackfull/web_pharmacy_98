@@ -37,7 +37,7 @@ class DeliverySyriaWebhookTest extends TestCase
         });
         Schema::dropIfExists('orders');
         Schema::create('orders', function (Blueprint $t) {
-            $t->unsignedBigInteger('id')->primary();
+            $t->id();
             $t->string('order_status');
             $t->string('payment_status')->nullable();
             $t->decimal('order_amount', 24, 2)->default(0);

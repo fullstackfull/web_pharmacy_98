@@ -78,8 +78,10 @@ jobs:
           restore-keys: composer-${{ inputs.php }}-
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --prefer-dist --no-scripts
-      - name: Environment (the example file carries a throwaway APP_KEY; no secret is used)
-        run: cp .env.example .env
+      - name: Environment (the example file carries no APP_KEY, so a throwaway one is made here; no secret is used)
+        run: |
+          cp .env.example .env
+          sed -i "s|^APP_KEY=$|APP_KEY=base64:$(head -c 32 /dev/urandom | base64)|" .env
       - name: strace (a deployment-tooling test watches the order in which a rollback restores and deletes)
         run: sudo apt-get install -y --no-install-recommends strace
 
