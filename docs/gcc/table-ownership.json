@@ -1126,6 +1126,20 @@
             "by": "source, the selling market the rate is quoted from",
             "why": "A row is a ROUTE and not a destination (H1-07): Riyadh to Kuwait City and Kuwait City to Riyadh are two prices, from two warehouses, in two currencies, which `shipping_zones` cannot say because a zone has no source. `source` is the selling market the rate is quoted from, and the figures are that storefront's own currency at three decimals, because the dinar and the rial have three."
         },
+        "customer_group_customer": {
+            "scope": "customer",
+            "by": "customer_id",
+            "why": "Which group a customer was put into. The customer is one identity across markets and so is the membership; the group's own row says what it gives."
+        },
+        "customer_group_prices": {
+            "scope": "derived",
+            "by": "product_id -> products.storefront_country",
+            "why": "The price or the percentage a group pays for one product. An amount is in the money of the market that sells the product, so the product answers for the row."
+        },
+        "customer_groups": {
+            "scope": "shared",
+            "why": "The groups a shop names for itself (wholesale, contract) with one percentage off. A percentage is the same in every money; what differs by market is an amount, and that stands per product in `customer_group_prices`."
+        },
         "customer_market_loyalty_accounts": {
             "scope": "customer",
             "by": "customer_id with market"
