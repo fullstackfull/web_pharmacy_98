@@ -55,8 +55,11 @@ class GccMigrationsContractTest extends TestCase
     /**
      * How many migration files are dated before the boundary. Pinned so that a new file BACKDATED into the platform's era -- which would
      * not be read by any test below -- fails here instead of passing unseen.
+     *
+     * 300 are the platform's and five are this shop's own, from before the platform came: the three tables of the wholesale groups, their
+     * removal, and the row of the Paymera gateway.
      */
-    private const MIGRATIONS_BEFORE_THE_BOUNDARY = 300;
+    private const MIGRATIONS_BEFORE_THE_BOUNDARY = 305;
 
     /** `Schema::create` without a `hasTable`, and why re-running it is safe all the same. */
     private const CREATES_WITHOUT_A_GUARD = [];
