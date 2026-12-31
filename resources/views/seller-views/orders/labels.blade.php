@@ -15,7 +15,7 @@
         .strong { font-weight: bold; font-size: 13pt; }
         .center { text-align: center; }
         .mark { padding-bottom: 2.5mm; }
-        .beside { width: 1mm; padding-{{ Shell::isRtl() ? 'right' : 'left' }}: 4mm; }
+        .beside { width: 1mm; padding-{{ isReadFromTheRight() ? 'right' : 'left' }}: 4mm; }
         .collect { border: 0.6mm solid #000; padding: 2.5mm; text-align: center; font-size: 13pt; font-weight: bold; }
     </style>
 </head>
