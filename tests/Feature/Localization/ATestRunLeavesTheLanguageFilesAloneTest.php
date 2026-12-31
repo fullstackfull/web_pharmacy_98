@@ -135,7 +135,7 @@ class ATestRunLeavesTheLanguageFilesAloneTest extends TestCase
 
         $held = (new ReflectionProperty(LanguageFiles::class, 'copies'))->getValue();
 
-        $this->assertCount(7, (array) $held, 'one copy of each tracked locale, for the whole process');
+        $this->assertCount(8, (array) $held, 'one copy of each tracked locale, for the whole process');
     }
 
     /**
