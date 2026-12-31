@@ -75,11 +75,13 @@ class PrivacyGateTest extends TestCase
 
     public function test_the_cookie_it_reads_is_the_one_the_storefront_writes(): void
     {
-        // The banner in the default theme writes this name; a gate reading a different one would
+        // The question of the website writes this name; a gate reading a different one would
         // silently refuse every visit on a shop that had turned consent on.
-        $this->assertStringContainsString(
-            "'" . PrivacyGate::CONSENT_COOKIE . "=accepted",
-            str_replace('"', "'", file_get_contents(resource_path('themes/default/layouts/front-end/app.blade.php'))),
-        );
+        $script = file_get_contents(public_path('assets/front-end/js/consent.js'));
+
+        $this->assertStringContainsString("var COOKIE = '" . PrivacyGate::CONSENT_COOKIE . "';", $script);
+        $this->assertStringContainsString("document.cookie = COOKIE + '=' + said", $script);
+        $this->assertStringContainsString("'" . PrivacyGate::ACCEPTED . "'", $script);
+        $this->assertStringContainsString('js/consent.js', file_get_contents(resource_path('views/system-partials/_consent.blade.php')));
     }
 }
