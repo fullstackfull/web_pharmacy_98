@@ -14270,4 +14270,5 @@ return [
 	'features_papers' => 'कागज़ और आँकड़े',
 	'features_connections' => 'जुड़ाव',
 	'features_safety' => 'सुरक्षा',
+	'your_sign_in_is_over_sign_in_again' => 'आपका साइन-इन समाप्त हो गया है। फिर से साइन इन करें।',
 ];

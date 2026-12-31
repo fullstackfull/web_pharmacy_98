@@ -25116,4 +25116,5 @@ return [
 	'features_papers' => 'Papers and figures',
 	'features_connections' => 'Connections',
 	'features_safety' => 'Safety',
+	'your_sign_in_is_over_sign_in_again' => 'Your sign-in is over. Sign in again.',
 ];
