@@ -1,9 +1,8 @@
 @use('App\Services\Address\AddressCountry')
 @use('App\Services\Address\AddressSnapshotLines')
 @use('App\Services\Documents\PaperLogo')
-@use('App\Services\SellerCenter\Shell')
 <!DOCTYPE html>
-<html dir="{{ Shell::isRtl() ? 'rtl' : 'ltr' }}">
+<html dir="{{ isReadFromTheRight() ? 'rtl' : 'ltr' }}">
 <head>
     <meta charset="UTF-8">
     <title>{{ translate('print_labels') }}</title>
@@ -16,7 +15,7 @@
         .strong { font-weight: bold; font-size: 13pt; }
         .center { text-align: center; }
         .mark { padding-bottom: 2.5mm; }
-        .beside { width: 1mm; padding-{{ Shell::isRtl() ? 'right' : 'left' }}: 4mm; }
+        .beside { width: 1mm; padding-{{ isReadFromTheRight() ? 'right' : 'left' }}: 4mm; }
         .collect { border: 0.6mm solid #000; padding: 2.5mm; text-align: center; font-size: 13pt; font-weight: bold; }
     </style>
 </head>
@@ -24,7 +23,7 @@
 @foreach ($orders as $order)
     @php($address = $order->shippingAddressSnapshot() ?? $order->shippingAddress?->toArray() ?? [])
     @php($place = AddressSnapshotLines::location($address))
-    @php($sender = $order->seller?->shop)
+    @php($sender = $order->seller_is === 'admin' ? getInHouseShopConfig() : $order->seller?->shop)
     @php($isCollected = $order->payment_method === 'cash_on_delivery' && $order->payment_status !== 'paid')
     @php($logo = PaperLogo::path())
     @php($isLogoBeside = $logo !== null && PaperLogo::isTall(logo: $logo))

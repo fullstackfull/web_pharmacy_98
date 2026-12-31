@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\ProductBatch;
 use App\Models\StockMovement;
 use App\Services\Marketplace\BatchService;
+use App\Services\Marketplace\InventoryService;
 use Carbon\Carbon;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -16,8 +17,8 @@ use Tests\TestCase;
  *
  * Batches are a tracking overlay: recording one does not touch sellable stock. The one action that
  * does — writing off an expired batch — goes through the inventory adjustment path, so it reduces
- * `current_stock` AND leaves an `expiry` movement, and is refused (leaving the batch intact) when it
- * would drive stock negative.
+ * `current_stock` AND leaves an `expiry` movement. It takes no more than the shelf still holds, and
+ * leaves the batch intact when the stock refuses the change.
  */
 class BatchExpiryTest extends TestCase
 {
@@ -107,12 +108,27 @@ class BatchExpiryTest extends TestCase
         $this->assertSame('expiry', $m->reason);
     }
 
-    public function test_a_write_off_that_would_make_stock_negative_is_refused_and_leaves_the_batch(): void
+    public function test_a_write_off_of_more_than_the_shelf_holds_takes_only_what_is_left(): void
     {
         $id = $this->product(10);
         $batch = $this->svc->addBatch($id, 'BIG', Carbon::now()->subDay()->toDateString(), 30); // more than on hand
 
         $res = $this->svc->writeOff($batch);
+
+        $this->assertTrue($res['ok']);
+        $this->assertSame(10, $res['units'], 'the answer says how many really left');
+        $this->assertSame(0, (int) DB::table('products')->where('id', $id)->value('current_stock'), 'never below nothing');
+        $this->assertSame('depleted', $batch->fresh()->status);
+    }
+
+    public function test_a_write_off_the_stock_refuses_leaves_the_batch(): void
+    {
+        $id = $this->product(10);
+        $batch = $this->svc->addBatch($id, 'BIG', Carbon::now()->subDay()->toDateString(), 30);
+        $refusing = $this->createMock(InventoryService::class);
+        $refusing->method('adjust')->willReturn(['ok' => false, 'reason' => 'adjustment_would_make_stock_negative']);
+
+        $res = (new BatchService(inventory: $refusing))->writeOff($batch);
 
         $this->assertFalse($res['ok']);
         $this->assertSame('adjustment_would_make_stock_negative', $res['reason']);

@@ -44,7 +44,7 @@ class DetectorSetTest extends TestCase
         foreach ([
             'orders', 'order_details', 'order_status_histories', 'products', 'product_price_changes',
             'refund_requests', 'return_shipments', 'delivery_syria_parcels', 'vendor_ledger_entries',
-            'category_governance', 'business_settings',
+            'category_governance', 'business_settings', 'attributes', 'translations',
         ] as $table) {
             Schema::dropIfExists($table);
         }
@@ -54,6 +54,19 @@ class DetectorSetTest extends TestCase
             $table->string('type')->nullable();
             $table->text('value')->nullable();
             $table->timestamps();
+        });
+        Schema::create('attributes', function (Blueprint $table) {
+            $table->id();
+            $table->string('name', 100);
+            $table->timestamps();
+        });
+        Schema::create('translations', function (Blueprint $table) {
+            $table->id();
+            $table->string('translationable_type');
+            $table->unsignedBigInteger('translationable_id');
+            $table->string('locale');
+            $table->string('key')->nullable();
+            $table->longText('value');
         });
         Schema::create('orders', function (Blueprint $table) {
             $table->id();
@@ -334,11 +347,12 @@ class DetectorSetTest extends TestCase
 
     public function test_a_listing_missing_what_its_category_requires_is_raised_before_it_is_rejected(): void
     {
+        [$expiry, $origin] = array_map(static fn (string $name): int => DB::table('attributes')->insertGetId(['name' => $name]), ['expiry_date', 'origin']);
         DB::table('category_governance')->insert([
-            'category_id' => 9, 'required_attributes' => json_encode(['expiry_date', 'origin']),
+            'category_id' => 9, 'required_attributes' => json_encode([$expiry, $origin]),
             'created_at' => now(), 'updated_at' => now(),
         ]);
-        $this->product(['category_id' => 9, 'attributes' => json_encode(['origin' => 'SY']), 'current_stock' => 0]);
+        $this->product(['category_id' => 9, 'attributes' => json_encode([(string) $origin]), 'current_stock' => 0]);
 
         $draft = collect($this->drafts(CatalogIntegrityProducer::class))->firstWhere('entityId', 'missing_attributes');
 

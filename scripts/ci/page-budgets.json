@@ -1,0 +1,141 @@
+{
+    "pages": {
+        "home": {
+            "view": "web-views.home",
+            "css": 1040384,
+            "js": 428032
+        },
+        "list-and-search": {
+            "view": "web-views.products.view",
+            "css": 1001472,
+            "js": 407552
+        },
+        "product": {
+            "view": "web-views.products.details",
+            "css": 1022976,
+            "js": 407552
+        },
+        "brands": {
+            "view": "web-views.products.brands",
+            "css": 989184,
+            "js": 407552
+        },
+        "categories": {
+            "view": "web-views.products.categories",
+            "css": 989184,
+            "js": 407552
+        },
+        "shop": {
+            "view": "web-views.seller-view.shopview",
+            "css": 989184,
+            "js": 407552
+        },
+        "cart": {
+            "view": "web-views.cart.cart-list",
+            "css": 968704,
+            "js": 397312
+        },
+        "address": {
+            "view": "web-views.checkout.shipping",
+            "css": 1005568,
+            "js": 846848
+        },
+        "payment": {
+            "view": "web-views.checkout.payment",
+            "css": 969728,
+            "js": 419840
+        },
+        "thanks": {
+            "view": "web-views.checkout.complete",
+            "css": 968704,
+            "js": 396288
+        },
+        "account": {
+            "view": "web-views.users-profile.account-hall",
+            "css": 976896,
+            "js": 401408
+        },
+        "orders": {
+            "view": "web-views.users-profile.account-orders",
+            "css": 1034240,
+            "js": 419840
+        },
+        "order": {
+            "view": "web-views.users-profile.account-order-details",
+            "css": 1049600,
+            "js": 458752
+        },
+        "admin-dashboard": {
+            "view": "admin-views.system.dashboard",
+            "css": 1495040,
+            "js": 3443712
+        },
+        "admin-orders": {
+            "view": "admin-views.order.list",
+            "css": 1549312,
+            "js": 3440640
+        },
+        "admin-order": {
+            "view": "admin-views.order.order-details",
+            "css": 1556480,
+            "js": 4330496
+        },
+        "admin-products": {
+            "view": "admin-views.product.list",
+            "css": 1553408,
+            "js": 3420160
+        },
+        "seller-dashboard": {
+            "view": "vendor-views.dashboard.index",
+            "css": 2168832,
+            "js": 7330816
+        },
+        "seller-orders": {
+            "view": "vendor-views.order.list",
+            "css": 2168832,
+            "js": 7349248
+        },
+        "seller-products": {
+            "view": "vendor-views.product.list",
+            "css": 2194432,
+            "js": 7329792
+        }
+    },
+    "themes": {
+        "beauty_house": {
+            "css": 168960,
+            "js": 25600,
+            "pictures": 1425408
+        },
+        "celebration": {
+            "css": 160768,
+            "js": 27648,
+            "pictures": 113664
+        },
+        "classic": {
+            "css": 119808,
+            "js": 19456,
+            "pictures": 40960
+        },
+        "forest": {
+            "css": 160768,
+            "js": 27648,
+            "pictures": 236544
+        },
+        "pure_ivory": {
+            "css": 168960,
+            "js": 25600,
+            "pictures": 55296
+        },
+        "signature_glass": {
+            "css": 160768,
+            "js": 27648,
+            "pictures": 128000
+        },
+        "soft_beauty": {
+            "css": 198656,
+            "js": 27648,
+            "pictures": 133120
+        }
+    }
+}
