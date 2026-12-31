@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Profiles;
 
+use App\Services\Marketplace\OutsideSellers;
+use App\Models\BusinessSetting;
 use App\Http\Middleware\VerifyCsrfToken;
 use App\Models\Admin;
 use App\Models\Profile\ProfileChangeRequest;
@@ -71,6 +73,45 @@ class AMemberLooksAfterTheOwnPageTest extends ProfilesOfTheWholeShopTestCase
         $this->comesInWith(self::PASSWORD)->assertRedirect(route('member.page'));
         $this->assertTrue(Auth::guard('member')->check());
         $this->assertFalse(Auth::guard('seller')->check());
+    }
+
+    public function test_the_address_where_sellers_sign_in_leads_a_member_to_the_own_page(): void
+    {
+        $member = $this->joined();
+        $knocks = function (string $password): TestResponse {
+            $this->travel(2)->minutes();
+
+            return $this->from(route('vendor.auth.login'))->post(route('vendor.auth.login'), ['email' => 'noor@example.com', 'password' => $password]);
+        };
+
+        $knocks('Another-One-2!')->assertRedirect(route('vendor.auth.login'));
+        $this->assertFalse(Auth::guard('member')->check());
+        $this->turnOn(['door.on' => false]);
+        $knocks(self::PASSWORD)->assertRedirect(route('vendor.auth.login'));
+        $this->turnOn(['door.on' => true]);
+        $member->update(['state' => ProfileMember::STOPPED]);
+        $knocks(self::PASSWORD)->assertRedirect(route('vendor.auth.login'));
+        $this->assertFalse(Auth::guard('member')->check());
+
+        $member->update(['state' => ProfileMember::ACTIVE]);
+        $knocks(self::PASSWORD)->assertRedirect(route('member.page'));
+        $this->assertSame([true, false], [Auth::guard('member')->check(), Auth::guard('seller')->check()]);
+        $this->get(route('vendor.auth.login'))->assertRedirect(route('member.page'));
+        $this->get(route('vendor.dashboard.index'))->assertRedirect(route('vendor.auth.login'));
+    }
+
+    public function test_a_shop_without_outside_sellers_leads_a_member_on_from_the_same_address(): void
+    {
+        $this->joined();
+        BusinessSetting::query()->updateOrInsert(['type' => OutsideSellers::SETTING], ['value' => OutsideSellers::ALONE]);
+        clearWebConfigCacheKeys();
+
+        $this->get('/vendor/auth/login')->assertRedirect(route('member.login'));
+        $this->comesInWith(self::PASSWORD)->assertRedirect(route('member.page'));
+        $this->get(route('member.page'))->assertOk();
+        $this->get('/vendor/dashboard')->assertForbidden();
+        $this->turnOn(['door.on' => false]);
+        $this->get('/vendor/auth/login')->assertForbidden()->assertSee(OutsideSellers::said());
     }
 
     public function test_a_link_that_is_too_old_and_one_that_was_made_anew_open_nothing(): void
