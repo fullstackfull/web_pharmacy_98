@@ -118,6 +118,8 @@ class AbandonedCartSelectionTest extends TestCase
             $t->unsignedBigInteger('customer_id')->nullable();
             $t->boolean('is_guest')->default(0);
             $t->string('email');
+            $t->string('channel', 16)->default('email');
+            $t->string('currency', 8)->nullable();
             $t->unsignedInteger('stage')->default(1);
             $t->decimal('cart_value', 24, 2)->default(0);
             $t->unsignedInteger('item_count')->default(0);
@@ -260,6 +262,11 @@ class AbandonedCartSelectionTest extends TestCase
             'cart_group_id' => 'grp-1', 'customer_id' => $customer->id, 'is_guest' => false,
             'email' => 'buyer@example.com', 'stage' => 1, 'sent_at' => $this->now->copy()->subHour(),
         ]);
+
+        $this->assertCount(0, $this->service->findAbandoned(stage: 1, now: $this->now));
+        $this->assertCount(0, $this->service->findAbandoned(stage: 2, now: $this->now), 'the second reminder waits its hours after the first');
+
+        AbandonedCartReminder::query()->update(['sent_at' => $this->now->copy()->subHours($this->service->hoursBetween())]);
 
         $this->assertCount(0, $this->service->findAbandoned(stage: 1, now: $this->now));
         $this->assertCount(1, $this->service->findAbandoned(stage: 2, now: $this->now), 'a later stage is a different message');
