@@ -179,7 +179,7 @@
     "resources/views/seller-views/orders/labels.blade.php": {
         "name": "Orders: labels",
         "kind": "page",
-        "tables": 2,
+        "tables": 3,
         "old look": 0,
         "state": "composed",
         "composed": "A label of ten by fifteen centimetres: from, to, barcode, number and what the courier collects, as a paper of the same hand."
