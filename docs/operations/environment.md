@@ -3,7 +3,7 @@
 Written by `php docs/gcc/tools/build_environment_register.php`, not by hand. Every name the shop reads, by the file that reads it: what it is for and what counts without it stand there.
 A name without a mark has no line in `.env.example`: the shop runs without it.
 
-541 names, 225 of them in the example file.
+541 names, 227 of them in the example file.
 
 ## `config/address.php`
 
@@ -123,7 +123,7 @@ A name without a mark has no line in `.env.example`: the shop runs without it.
 
 ## `config/developer_portal.php`
 
-- `DEVELOPER_CONSOLE_ALLOW_WRITES`
+- `DEVELOPER_CONSOLE_ALLOW_WRITES` (in the example file)
 - `DEVELOPER_CONSOLE_ENABLED`
 - `DEVELOPER_CONSOLE_RATE_LIMIT`
 - `DEVELOPER_PORTAL_RECORD_RESPONSES`
@@ -362,7 +362,7 @@ A name without a mark has no line in `.env.example`: the shop runs without it.
 
 - `LOG_CHANNEL` (in the example file)
 - `LOG_DAYS`
-- `LOG_LEVEL`
+- `LOG_LEVEL` (in the example file)
 - `LOG_SLACK_WEBHOOK_URL`
 - `LOG_STDERR_FORMATTER`
 - `PAPERTRAIL_PORT`
@@ -735,9 +735,5 @@ A name without a mark has no line in `.env.example`: the shop runs without it.
 - `APP_ENV` (in the example file)
 
 ## `bootstrap/app.php`
-
-- `DOMAIN_POINTED_DIRECTORY`
-
-## `bootstrap/backup/app.php`
 
 - `DOMAIN_POINTED_DIRECTORY`
