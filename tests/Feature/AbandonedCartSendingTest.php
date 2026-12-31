@@ -84,6 +84,7 @@ class AbandonedCartSendingTest extends TestCase
             $t->boolean('is_guest')->default(0); $t->boolean('is_checked')->default(1); $t->timestamps();
         });
         (require database_path('installation-tables/2026_08_09_200001_create_abandoned_cart_reminders_table.php'))->up();
+        (require database_path('migrations/2027_06_01_100100_say_how_a_cart_reminder_went_and_in_which_money.php'))->up();
 
         Mail::fake();
         $this->switchOn();
@@ -151,7 +152,7 @@ class AbandonedCartSendingTest extends TestCase
         $this->abandonedCart();
 
         $this->artisan('cart:remind-abandoned --dry-run')
-            ->expectsOutputToContain('Nothing was emailed')
+            ->expectsOutputToContain('Nothing was sent')
             ->assertSuccessful();
 
         Mail::assertNothingSent();
@@ -217,6 +218,10 @@ class AbandonedCartSendingTest extends TestCase
         $this->abandonedCart();
 
         $this->artisan('cart:remind-abandoned --stage=1')->assertSuccessful();
+        $this->artisan('cart:remind-abandoned --stage=2')->assertSuccessful();
+        Mail::assertSent(AbandonedCartReminderMail::class, 1);
+
+        $this->travel(AbandonedCartService::DEFAULT_HOURS_BETWEEN)->hours();
         $this->artisan('cart:remind-abandoned --stage=2')->assertSuccessful();
 
         Mail::assertSent(AbandonedCartReminderMail::class, 2);

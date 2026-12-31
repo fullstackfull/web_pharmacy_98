@@ -49,6 +49,7 @@ class SegmentExperienceTest extends TestCase
         Schema::create('orders', function (Blueprint $table) {
             $table->id(); $table->unsignedBigInteger('customer_id')->nullable();
             $table->boolean('is_guest')->default(false);
+            $table->string('order_status', 50)->default('pending'); $table->string('currency_code', 191)->nullable();
             $table->decimal('order_amount', 24, 2)->default(0); $table->timestamps();
         });
         Schema::create('customer_segments', function (Blueprint $table) {

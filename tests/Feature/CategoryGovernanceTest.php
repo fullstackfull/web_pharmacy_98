@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Models\Attribute;
 use App\Models\BusinessSetting;
 use App\Models\CategoryGovernance;
+use App\Services\Catalog\WhatACategoryAsksOfAProduct;
 use App\Services\Marketplace\CategoryGovernanceService;
 use Carbon\Carbon;
 use Illuminate\Database\Schema\Blueprint;
@@ -26,7 +28,7 @@ class CategoryGovernanceTest extends TestCase
     {
         parent::setUp();
 
-        foreach (['category_governance', 'business_settings'] as $t) {
+        foreach (['category_governance', 'business_settings', 'attributes', 'translations'] as $t) {
             Schema::dropIfExists($t);
         }
 
@@ -44,6 +46,14 @@ class CategoryGovernanceTest extends TestCase
         });
         Schema::create('business_settings', function (Blueprint $t) {
             $t->id(); $t->string('type')->nullable(); $t->text('value')->nullable(); $t->timestamps();
+        });
+
+        Schema::create('attributes', function (Blueprint $t) {
+            $t->id(); $t->string('name', 100); $t->timestamps();
+        });
+        Schema::create('translations', function (Blueprint $t) {
+            $t->id(); $t->string('translationable_type'); $t->unsignedBigInteger('translationable_id');
+            $t->string('locale'); $t->string('key')->nullable(); $t->longText('value');
         });
 
         BusinessSetting::updateOrCreate(['type' => 'refund_day_limit'], ['value' => 7]);
@@ -127,23 +137,44 @@ class CategoryGovernanceTest extends TestCase
 
     public function test_it_reports_which_required_attributes_a_product_is_missing(): void
     {
-        CategoryGovernance::create(['category_id' => 3, 'required_attributes' => ['strength', 'volume', 'brand']]);
+        [$strength, $volume, $brand] = $this->attributesOfTheShop('strength', 'volume', 'brand');
+        CategoryGovernance::create(['category_id' => 3, 'required_attributes' => [$strength, $volume, $brand]]);
 
-        $missing = $this->governance->missingRequiredAttributes(3, ['brand' => 'Feme', 'volume' => '']);
+        $missing = $this->categoryAsks()->missingOf(categoryId: 3, attributes: json_encode([(string) $brand, '']));
 
-        $this->assertEqualsCanonicalizing(['strength', 'volume'], $missing, 'strength absent, volume blank');
+        $this->assertEqualsCanonicalizing(['strength', 'volume'], $missing, 'two are absent, and a blank one is none');
     }
 
     public function test_a_product_that_satisfies_the_category_is_missing_nothing(): void
     {
+        [$strength] = $this->attributesOfTheShop('strength');
+        CategoryGovernance::create(['category_id' => 3, 'required_attributes' => [$strength]]);
+
+        $this->assertSame([], $this->categoryAsks()->missingOf(categoryId: 3, attributes: [$strength]));
+    }
+
+    /** What a category asks for is chosen from the attributes of the shop. A word somebody once typed there names none of them. */
+    public function test_a_word_that_was_typed_before_asks_for_nothing(): void
+    {
         CategoryGovernance::create(['category_id' => 3, 'required_attributes' => ['strength']]);
 
-        $this->assertSame([], $this->governance->missingRequiredAttributes(3, ['strength' => '5mg']));
+        $this->assertSame([], $this->categoryAsks()->missingOf(categoryId: 3, attributes: []));
     }
 
     public function test_an_ungoverned_category_requires_no_attributes(): void
     {
-        $this->assertSame([], $this->governance->missingRequiredAttributes(3, []));
+        $this->assertSame([], $this->categoryAsks()->missingOf(categoryId: 3, attributes: []));
+    }
+
+    private function categoryAsks(): WhatACategoryAsksOfAProduct
+    {
+        return app(WhatACategoryAsksOfAProduct::class);
+    }
+
+    /** @return list<int> */
+    private function attributesOfTheShop(string ...$names): array
+    {
+        return array_map(static fn (string $name): int => Attribute::create(['name' => $name])->id, $names);
     }
 
     // ---- tax class ----
@@ -152,7 +183,7 @@ class CategoryGovernanceTest extends TestCase
     {
         CategoryGovernance::create(['category_id' => 3, 'tax_class' => 'zero_rated']);
 
-        $this->assertSame('zero_rated', $this->governance->taxClass(3));
-        $this->assertNull($this->governance->taxClass(999));
+        $this->assertSame('zero_rated', CategoryGovernance::where('category_id', 3)->value('tax_class'));
+        $this->assertNull(CategoryGovernance::where('category_id', 999)->value('tax_class'));
     }
 }

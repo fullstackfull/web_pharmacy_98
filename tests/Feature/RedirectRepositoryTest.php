@@ -58,7 +58,7 @@ class RedirectRepositoryTest extends TestCase
         $this->assertCount(1, $rules);
 
         $resolver = new RedirectResolverService();
-        $this->assertSame(['to' => '/new', 'status' => 301], $resolver->resolve('/old', $rules));
+        $this->assertSame(['to' => '/new', 'status' => 301, 'from' => '/old'], $resolver->resolve('/old', $rules));
         $this->assertNull($resolver->resolve('/inactive', $rules));
     }
 

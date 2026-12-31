@@ -48,7 +48,7 @@ class DynamicCollectionsTest extends TestCase
             });
         }
 
-        foreach (['product_collections', 'product_metrics', 'order_details', 'wishlists', 'analytics_daily'] as $table) {
+        foreach (['product_collections', 'product_metrics', 'orders', 'order_details', 'wishlists', 'analytics_daily'] as $table) {
             Schema::dropIfExists($table);
         }
         Schema::create('product_collections', function (Blueprint $table) {
@@ -65,6 +65,9 @@ class DynamicCollectionsTest extends TestCase
             $table->decimal('rating', 4, 2)->default(0);
             $table->unsignedBigInteger('wishlist_count')->default(0);
             $table->timestamp('computed_at')->nullable();
+        });
+        Schema::create('orders', function (Blueprint $table) {
+            $table->id(); $table->string('order_status', 50)->default('pending'); $table->timestamps();
         });
         Schema::create('order_details', function (Blueprint $table) {
             $table->id(); $table->unsignedBigInteger('product_id')->nullable();
@@ -243,11 +246,15 @@ class DynamicCollectionsTest extends TestCase
     {
         $product = $this->product(['name' => 'Measured']);
 
+        $kept = DB::table('orders')->insertGetId(['order_status' => 'delivered']);
+        $sentBack = DB::table('orders')->insertGetId(['order_status' => 'returned']);
         DB::table('order_details')->insert([
-            ['product_id' => $product->id, 'created_at' => now()->subDays(3), 'updated_at' => now()],
-            ['product_id' => $product->id, 'created_at' => now()->subDays(5), 'updated_at' => now()],
+            ['order_id' => $kept, 'product_id' => $product->id, 'created_at' => now()->subDays(3), 'updated_at' => now()],
+            ['order_id' => $kept, 'product_id' => $product->id, 'created_at' => now()->subDays(5), 'updated_at' => now()],
+            // An order that came back is no sale.
+            ['order_id' => $sentBack, 'product_id' => $product->id, 'created_at' => now()->subDays(4), 'updated_at' => now()],
             // Outside the 30-day window: must not count.
-            ['product_id' => $product->id, 'created_at' => now()->subDays(60), 'updated_at' => now()],
+            ['order_id' => $kept, 'product_id' => $product->id, 'created_at' => now()->subDays(60), 'updated_at' => now()],
         ]);
         DB::table('wishlists')->insert(['product_id' => $product->id, 'customer_id' => 1]);
         DB::table('reviews')->insert([

@@ -17,7 +17,7 @@ class RedirectResolverTest extends TestCase
     public function test_exact_match_returns_target_and_status(): void
     {
         $rules = [['from_path' => '/old', 'to_path' => '/new', 'status_code' => 301, 'match_type' => 'exact', 'is_active' => true]];
-        $this->assertSame(['to' => '/new', 'status' => 301], $this->svc->resolve('/old', $rules));
+        $this->assertSame(['to' => '/new', 'status' => 301, 'from' => '/old'], $this->svc->resolve('/old', $rules));
     }
 
     public function test_no_match_returns_null(): void
@@ -29,7 +29,7 @@ class RedirectResolverTest extends TestCase
     public function test_trailing_slash_and_query_are_normalized(): void
     {
         $rules = [['from_path' => '/old', 'to_path' => '/new', 'is_active' => true]];
-        $this->assertSame(['to' => '/new', 'status' => 301], $this->svc->resolve('/old/?ref=x', $rules));
+        $this->assertSame(['to' => '/new', 'status' => 301, 'from' => '/old'], $this->svc->resolve('/old/?ref=x', $rules));
     }
 
     public function test_inactive_rule_is_ignored(): void

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\BusinessSetting;
+use App\Models\Order;
 use App\Models\OrderDetail;
 use App\Models\Product;
 use App\Services\Storefront\BoughtTogetherService;
@@ -40,6 +41,16 @@ class BoughtTogetherTest extends TestCase
                 $table->unsignedBigInteger('product_id')->nullable();
                 $table->timestamps();
             });
+        }
+
+        Schema::dropIfExists('orders');
+        Schema::create('orders', function (Blueprint $table) {
+            $table->id();
+            $table->string('order_status', 50)->default('pending');
+            $table->timestamps();
+        });
+        foreach (['delivered', 'delivered', 'pending', 'canceled', 'returned'] as $status) {
+            Order::query()->forceCreate(['order_status' => $status]);
         }
 
         $this->enable();
@@ -101,7 +112,8 @@ class BoughtTogetherTest extends TestCase
         $alsoWithIt = $this->product('Toner');
         $unrelated = $this->product('Shampoo');
 
-        // Two orders that contain the serum; the cleanser rides along in both.
+        $oftenSentBack = $this->product('Perfume');
+        // Two orders that contain the serum; the cleanser rides along in both, the toner in one, which may be chance.
         OrderDetail::create(['order_id' => 1, 'product_id' => $product->id]);
         OrderDetail::create(['order_id' => 1, 'product_id' => $withIt->id]);
         OrderDetail::create(['order_id' => 2, 'product_id' => $product->id]);
@@ -109,12 +121,32 @@ class BoughtTogetherTest extends TestCase
         OrderDetail::create(['order_id' => 2, 'product_id' => $alsoWithIt->id]);
         // An order the serum is not part of.
         OrderDetail::create(['order_id' => 3, 'product_id' => $unrelated->id]);
+        // Two orders that came to nothing say nothing.
+        foreach ([4, 5] as $lost) {
+            OrderDetail::create(['order_id' => $lost, 'product_id' => $product->id]);
+            OrderDetail::create(['order_id' => $lost, 'product_id' => $oftenSentBack->id]);
+        }
 
         $companions = $this->service->for($product)->pluck('id')->all();
 
         $this->assertSame($withIt->id, $companions[0], 'the most co-purchased product comes first');
-        $this->assertContains($alsoWithIt->id, $companions);
+        $this->assertNotContains($alsoWithIt->id, $companions);
+        $this->assertNotContains($oftenSentBack->id, $companions);
         $this->assertNotContains($unrelated->id, $companions);
+    }
+
+    public function test_the_more_often_bought_companion_stands_first(): void
+    {
+        $product = $this->product('Serum');
+        $twice = $this->product('Toner');
+        $threeTimes = $this->product('Cleanser');
+        foreach ([1 => [$twice, $threeTimes], 2 => [$twice, $threeTimes], 3 => [$threeTimes]] as $orderId => $companions) {
+            foreach ([$product, ...$companions] as $bought) {
+                OrderDetail::create(['order_id' => $orderId, 'product_id' => $bought->id]);
+            }
+        }
+
+        $this->assertSame([$threeTimes->id, $twice->id], $this->service->for($product)->pluck('id')->all());
     }
 
     public function test_auto_fill_can_be_switched_off(): void
@@ -122,8 +154,10 @@ class BoughtTogetherTest extends TestCase
         $this->enable(autoFill: false);
         $product = $this->product('Serum');
         $withIt = $this->product('Cleanser');
-        OrderDetail::create(['order_id' => 1, 'product_id' => $product->id]);
-        OrderDetail::create(['order_id' => 1, 'product_id' => $withIt->id]);
+        foreach ([1, 2] as $orderId) {
+            OrderDetail::create(['order_id' => $orderId, 'product_id' => $product->id]);
+            OrderDetail::create(['order_id' => $orderId, 'product_id' => $withIt->id]);
+        }
 
         $this->assertTrue(app(BoughtTogetherService::class)->for($product)->isEmpty());
     }
