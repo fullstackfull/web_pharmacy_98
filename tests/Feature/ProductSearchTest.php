@@ -36,7 +36,7 @@ class ProductSearchTest extends TestCase
 
         $normalizer = new ArabicTextNormalizer();
         $this->indexer = new ProductSearchIndexer($normalizer);
-        $this->search = new ProductSearchService($normalizer);
+        $this->search = app(ProductSearchService::class);
 
         Schema::dropIfExists('product_search_index');
         Schema::dropIfExists('translations');
@@ -54,6 +54,7 @@ class ProductSearchTest extends TestCase
             $t->boolean('status')->default(true);
             $t->boolean('request_status')->default(true);
             $t->string('product_type', 20)->default('physical');
+            $t->integer('current_stock')->nullable();
             $t->timestamps();
         });
         Schema::create('translations', function (Blueprint $t) {
@@ -244,9 +245,13 @@ class ProductSearchTest extends TestCase
     {
         $product = $this->product('Old Name');
 
-        // mutate in memory, exactly as an observer would see it mid-save
+        // The observer asks for the index while the save is still being told of, when the model still holds what it was before.
+        Product::saved(function (Product $saved): void {
+            $this->assertSame('Old Name', $saved->getRawOriginal('name'));
+            $this->indexer->index($saved);
+        });
         $product->name = 'Brand New Name';
-        $this->indexer->index($product);
+        $product->save();
 
         $this->assertSame([$product->id], $this->search->productIds('brand new name'));
         $this->assertSame([], $this->search->productIds('old name'));

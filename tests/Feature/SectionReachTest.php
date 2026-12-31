@@ -152,6 +152,17 @@ class SectionReachTest extends TestCase
             ],
         ]);
 
+        // Eighty and four different shoppers, two of them on three days: who came again is still one shopper.
+        $seen = static fn (int $section, int $shopper, int $daysAgo): array => [
+            'name' => AnalyticsEvent::SECTION_VIEWED, 'entity_type' => 'theme_section', 'entity_id' => (string) $section,
+            'visitor_id' => "shopper-$shopper", 'session_id' => 1000 * $daysAgo + $shopper, 'occurred_at' => Carbon::now()->subDays($daysAgo),
+        ];
+        DB::connection(self::CONNECTION)->table('analytics_events')->insert([
+            ...array_map(static fn (int $shopper): array => $seen(section: 41, shopper: $shopper, daysAgo: 0), range(1, 80)),
+            ...array_map(static fn (int $shopper): array => $seen(section: 42, shopper: $shopper, daysAgo: 0), range(1, 4)),
+            $seen(section: 41, shopper: 1, daysAgo: 1), $seen(section: 41, shopper: 1, daysAgo: 2), $seen(section: 42, shopper: 2, daysAgo: 1),
+        ]);
+
         $reach = app(SectionReach::class)->visitors();
 
         // Visitors rather than events: the same person passing a rail on three visits is one

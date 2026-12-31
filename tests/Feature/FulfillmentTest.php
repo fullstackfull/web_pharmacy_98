@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\Order;
+use App\Models\OrderDetail;
 use App\Models\OrderFulfillment;
 use App\Services\Marketplace\FulfillmentService;
 use Illuminate\Database\Schema\Blueprint;
@@ -11,7 +13,7 @@ use Tests\TestCase;
 /**
  * Order fulfilment workflow (Phase 3, Stage C).
  *
- * The forward-only pick → pack → ready → shipped machine: it opens once per order+seller, moves only
+ * The forward-only pick → pack → ready → shipped machine: it opens while units lie in no parcel, moves only
  * forward, stamps packed/shipped as they happen, and closes on ship or cancel. It never touches order
  * status — this table is the whole of its state.
  */
@@ -31,6 +33,23 @@ class FulfillmentTest extends TestCase
             $t->timestamp('picked_at')->nullable(); $t->timestamp('packed_at')->nullable(); $t->timestamp('shipped_at')->nullable();
             $t->string('note')->nullable(); $t->unsignedBigInteger('created_by')->nullable(); $t->timestamps();
         });
+
+        foreach (['orders', 'order_details', 'order_fulfillment_lines', 'business_settings'] as $table) {
+            Schema::dropIfExists($table);
+        }
+        Schema::create('orders', function (Blueprint $t) {
+            $t->id(); $t->string('order_status', 50)->default('pending'); $t->timestamps();
+        });
+        Schema::create('order_details', function (Blueprint $t) {
+            $t->id(); $t->bigInteger('order_id')->nullable(); $t->bigInteger('product_id')->nullable(); $t->bigInteger('seller_id')->nullable();
+            $t->longText('product_details'); $t->integer('qty')->default(0); $t->string('variant')->nullable(); $t->timestamps();
+        });
+        Schema::create('business_settings', function (Blueprint $t) {
+            $t->id(); $t->string('type'); $t->longText('value'); $t->timestamps();
+        });
+        (require database_path('migrations/2027_05_14_100100_say_what_lies_in_a_parcel.php'))->up();
+        Order::query()->forceCreate(['id' => 100]);
+        OrderDetail::query()->forceCreate(['order_id' => 100, 'product_id' => 1, 'seller_id' => 7, 'qty' => 2, 'product_details' => '{}']);
 
         $this->svc = new FulfillmentService();
     }

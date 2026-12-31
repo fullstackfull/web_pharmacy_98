@@ -74,7 +74,7 @@ class ProductModerationTest extends TestCase
             $t->id(); $t->string('type')->nullable(); $t->text('value')->nullable(); $t->timestamps();
         });
 
-        $this->moderation = new ProductModerationService(new AuditLogger());
+        $this->moderation = app(ProductModerationService::class);
     }
 
     private function pendingProduct(): Product

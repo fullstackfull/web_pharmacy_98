@@ -3,6 +3,7 @@
 namespace Tests\Feature\Monitoring;
 
 use App\Http\Controllers\RestAPI\v1\AppHealthController;
+use App\Services\Monitoring\Ingest\AppFaultRecorder;
 use App\Services\Monitoring\Ingest\AppHealthRecorder;
 use App\Services\Monitoring\Ingest\BucketWriter;
 use App\Services\Monitoring\Panels\AndroidPanel;
@@ -197,6 +198,7 @@ class MobileAppSectionTest extends TestCase
         $post = fn (array $payload) => (new AppHealthController)->__invoke(
             Request::create('/api/v1/app-health', 'POST', $payload),
             app(AppHealthRecorder::class),
+            app(AppFaultRecorder::class),
         )->getStatusCode();
 
         $this->assertSame(204, $post(['platform' => ['android'], 'sessions' => 1]));

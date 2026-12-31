@@ -45,7 +45,9 @@ class EveryEventCanFireTest extends TestCase
                 continue;
             }
 
-            if (!str_contains($door, 'AnalyticsEvent::' . $constants[$name])) {
+            $isAStepTheDoorLooksUp = isset(AnalyticsEvent::CHECKOUT_STEPS[$name]) && str_contains($door, 'AnalyticsEvent::CHECKOUT_STEPS');
+
+            if (!$isAStepTheDoorLooksUp && !str_contains($door, 'AnalyticsEvent::' . $constants[$name])) {
                 $missing[] = $name;
             }
         }
