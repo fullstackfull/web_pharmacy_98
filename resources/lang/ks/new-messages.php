@@ -22929,4 +22929,7 @@ return [
 	'only_visitors_who_may_be_measured_are_counted' => 'لا يُحسب إلا الزوار الذين يجوز قياس زياراتهم.',
 	'each_visitor_is_counted_once_and_an_order_that_was_cancelled_or_came_back_is_left_out' => 'يُحسب كل زائر مرة واحدة، ولا يُحسب طلب أُلغي أو أُرجع.',
 	'a_product_belongs_to_the_part_it_was_taken_from_last_within_a_day' => 'يُنسب المنتج إلى آخر جزء أُخذ منه خلال يوم.',
+	'the_employee_who_asked_for_this_has_no_open_account_any_more' => 'الموظف الذي طلب هذا لم يعد لديه حساب مفتوح',
+	'the_employee_who_asked_for_this_may_not_change_products_any_more' => 'الموظف الذي طلب هذا لم يعد يملك صلاحية تعديل المنتجات',
+	'the_employee_who_asked_for_this_does_not_work_with_the_country_of_this_product_now' => 'الموظف الذي طلب هذا لا يعمل الآن على بلد هذا المنتج',
 ];
