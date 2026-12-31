@@ -313,6 +313,11 @@ class CiStrictModeSplitRunsEveryDirectoryTest extends TestCase
         'tests/Unit/SitemapHreflangGeneratorTest.php',
         'tests/Unit/StripeSessionBindingTest.php',
         'tests/Unit/StructuredDataBuilderTest.php',
+        'tests/Feature/Profiles',
+        'tests/Feature/CourierCash',
+        'tests/Feature/Media',
+        'tests/Feature/Orders',
+        'tests/Feature/SellersSupervised',
     ];
 
     public function test_the_job_declares_three_cells_and_each_names_the_part_it_runs(): void
