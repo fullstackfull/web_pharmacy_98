@@ -1,5 +1,5 @@
 {{-- The phone the message arrives on: its lock screen, with the message as it lies there. $title, $text and $picture are what stands now; the fields named title, description
-     and image are followed key by key (data-k-mirror). $note is said under it. --}}
+     and image are followed key by key (data-k-mirror), unless it is $written already. $note is said under it. --}}
 <x-k.look class="k-lockscreen" :title="translate('as_it_arrives')" :note="$note ?? null">
     <div class="k-phone k-lockscreen__phone">
         <div class="k-phone__screen">
@@ -9,8 +9,8 @@
                     <img src="{{ getStorageImages(path: null, type: 'own-app-icon') }}" alt="" width="24" height="24">
                     <b>{{ getWebConfig(name: 'company_name') }}</b><span>{{ translate('now') }}</span>
                 </header>
-                <p class="k-ringing__title" dir="auto" data-k-mirror="title">{{ $title ?? '' }}</p>
-                <p class="k-ringing__text" dir="auto" data-k-mirror="description">{{ $text ?? '' }}</p>
+                <p class="k-ringing__title" dir="auto" @empty($written) data-k-mirror="title" @endempty>{{ $title ?? '' }}</p>
+                <p class="k-ringing__text" dir="auto" @empty($written) data-k-mirror="description" @endempty>{{ $text ?? '' }}</p>
                 <img class="k-ringing__picture" data-k-mirror-picture="image" src="{{ $picture ?? '' }}" alt="" @if (empty($picture)) hidden @endif>
             </article>
         </div>

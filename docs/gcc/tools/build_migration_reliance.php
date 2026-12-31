@@ -51,6 +51,12 @@ const ALSO_RELIES_ON = [
         'purchase_orders' => ['subtotal', 'total'], 'purchase_order_items' => ['unit_cost', 'line_total'],
     ],
     '2027_05_01_100000_give_every_shop_an_address_of_its_own' => ['shops' => ['slug', 'name'], 'shop_followers' => ['shop_id', 'user_id']],
+    '2027_05_05_100000_lead_the_old_address_of_a_category_to_its_page' => ['redirects' => ['created_by_type', 'from_path', 'to_path']],
+    '2027_05_05_100000_let_a_search_ask_for_more_than_the_name' => ['product_tag' => ['product_id'], 'product_search_index' => ['name_normalized', 'text_normalized']],
+    '2027_05_05_100100_write_down_what_the_wallet_gave_back_before' => [
+        'wallet_transactions' => ['transaction_type', 'reference', 'credit', 'created_at'], 'orders' => ['order_status', 'order_amount'],
+    ],
+    '2027_06_01_100000_create_the_messages_to_customers' => ['restock_products' => ['product_id'], 'restock_product_customers' => ['restock_product_id']],
 ];
 
 /** @var array<string, string> migration => why it may rightly add nothing to a database that has everything it relies on */

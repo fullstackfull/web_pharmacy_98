@@ -48,7 +48,14 @@ $shipsWith = [
     'money_tills_round_as_the_checkout',
     'money_coupons_are_judged_by_their_discount',
     'money_points_are_taken_back_as_given',
+    'money_a_sale_handed_over_is_booked',
 ];
 $moneyRules = array_values(array_filter(array_map('trim', explode(',', (string) env('STORE_MONEY_RULES', implode(',', $shipsWith))))));
 
-return ['country' => $country, 'writes_decimals_as_typed' => $isWrittenAsTyped, 'money_rules' => $moneyRules, ...$known[$country]];
+/*
+| The features this shop ships with switched on, by their keys on the page of the features. This says only what stands until the owner decides there, so a shop that
+| worked with one of them before the page had it goes on with it. Only a feature that asks this list is moved by it (`App\Services\Features\ShippedFeatures`).
+*/
+$features = array_values(array_filter(array_map('trim', explode(',', (string) env('STORE_FEATURES', '')))));
+
+return ['country' => $country, 'writes_decimals_as_typed' => $isWrittenAsTyped, 'money_rules' => $moneyRules, 'features' => $features, ...$known[$country]];
