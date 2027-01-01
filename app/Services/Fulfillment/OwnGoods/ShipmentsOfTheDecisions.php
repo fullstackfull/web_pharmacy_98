@@ -15,6 +15,7 @@ use App\Services\Fulfillment\Decision\Data\Candidate;
 use App\Services\Fulfillment\Decision\Data\WhoShips;
 use App\Services\Fulfillment\Decision\KeptDecisions;
 use App\Services\Fulfillment\Decision\Parcels\WhoShipsAnOrder;
+use App\Services\Fulfillment\Decision\Prices\KeptPrices;
 use App\Services\Fulfillment\Depots\CarrierDesks;
 use App\Services\Fulfillment\Depots\NotDone;
 use App\Services\Fulfillment\ProviderRegistry;
@@ -39,6 +40,7 @@ final readonly class ShipmentsOfTheDecisions
         private ParcelsOfOwnGoods $parcels,
         private CarrierDesks $desks,
         private ProviderRegistry $carriers,
+        private KeptPrices $prices,
     ) {
     }
 
@@ -73,6 +75,16 @@ final readonly class ShipmentsOfTheDecisions
     }
 
     /**
+     * Makes the shipment of one parcel with what a person says the company should know of it. It waits like every other until it is released.
+     *
+     * @throws NotDone
+     */
+    public function makeWith(int $orderId, string $name, BoxOfAParcel $box): ProviderFulfillment
+    {
+        return ($this->isAsked() ? $this->makeOne($orderId, $name, $box) : null) ?? throw new NotDone(translate('this_parcel_has_its_shipment_or_is_not_made_here'));
+    }
+
+    /**
      * The kept parcels that could have a shipment made here and have none.
      *
      * @param list<int>|null $orderIds all orders where null
@@ -98,7 +110,7 @@ final readonly class ShipmentsOfTheDecisions
     }
 
     /** @throws NotDone */
-    private function makeOne(int $orderId, string $name): ?ProviderFulfillment
+    private function makeOne(int $orderId, string $name, BoxOfAParcel $box = new BoxOfAParcel()): ?ProviderFulfillment
     {
         $row = $this->waitingIn([$orderId])->where('parcel', $name)->first();
         $answer = $row === null ? null : WhoShips::fromArray($row->decision);
@@ -113,9 +125,13 @@ final readonly class ShipmentsOfTheDecisions
             decision: FrozenDecision::of($answer),
             units: array_column($row->goods['lines'] ?? [], 'units', 'line') ?: throw new NotDone(translate('nothing_of_this_order_is_left_to_send')),
             leavesFrom: self::placeOf($row, $account),
+            box: $box,
         );
         // The company may be asked for a place or a price here, so nothing is locked yet.
         $seen = $this->parcels->look($plan);
+        // A price the company itself told for this very parcel comes before the one of its contract.
+        $contract = ($seen['facts']?->price ?? $plan->decision->price) === null ? $this->prices->ofOrder($orderId)->get($name)?->tariff : null;
+        $plan = $contract === null ? $plan : $plan->with($plan->decision->pricedBy($contract));
 
         return DB::transaction(function () use ($orderId, $name, $row, $plan, $seen): ?ProviderFulfillment {
             // The order first and then its decisions: whoever books or decides takes them in the same turn.

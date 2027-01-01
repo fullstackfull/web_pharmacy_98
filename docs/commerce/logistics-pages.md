@@ -30,6 +30,7 @@ All under `/admin/fulfillment-providers/who-ships`, in the area sheet `dispatch`
 | The report by company | What did each company cost, deliver, lose and still owe, within one market, period and service? |
 | What it keeps (Bosta, Flextock) | What did the company tell us: places, matches, stock, and the visits of its courier? |
 | Its files (Mylerz) | Which file goes out, which came back, and what would it do? |
+| What it needs from us (Aramex, Mylerz) | What is still missing: a code of the contract, a place the parcels leave from, its hours? |
 | Its courier (Aramex) | Which parcels wait, when does the courier come, and which price went up? |
 | Its goods (a further account of M5AZN), and how they come into the shop | What does it supply, what was taken, and by which switches, price and checked map? |
 
@@ -88,20 +89,29 @@ What stood before keeps its own rule (`3rd_party_setup`) until the owner turns o
 | M5AZN: the goods of a further account, its import and its maps; `SuppliedProducts` and one part draw both kinds of account | built |
 | A condition the shop does not record (`RuleFact::isRecorded()`) is shown, says so and cannot be picked; areas, groups of customers and kinds of goods are chosen from a list | built |
 | A price of a company on the page of an account | not built: no part keeps one yet |
+| Aramex and Mylerz: the places their parcels leave from with their hours, and the codes of Aramex's contract; the page of a parcel names the hours that are missing | built |
+| Cash at the door has one answer (`VerifiedForCash`): for Aramex, Mylerz, Bosta, Flextock, the branches of M5AZN and OTO it is the role "cash at the door", proved and given; a proof taken back closes it. Torod and the first account of M5AZN keep `cod_verified`. OTO's page shows the answer and no longer ticks it. For OTO it decides only where several collect one order's cash, as its tick did | built |
+| What a person tells Bosta or Flextock of a parcel before its booking: size, opening, a word for the courier, the shop's own courier and waybill. On the page of the parcel; on the page of its order where the company takes no parcel without it | built |
+| A parcel booked in the company's own panel is followed here (`EntrustedParcels::follow`), and the code Flextock gave an order is kept once Flextock knows it (`learnCode`): the page «حُجز عندها» of an account of Bosta or Flextock | built |
 | Aramex: its courier is asked for, looked for and called off; a price that went up waits there for a person | built |
 | «جرّب طلباً» for a return or an exchange, with the company that delivered it | built, over DECISION |
 | English and Arabic with long names, wide and phone: nothing is cut on the fifteen pages | looked at |
 | Order from several places, for each market: which warehouse sends, and how one delivery price is shared among the parcels; the reason of the warehouse is read on the page of the order | built, over DECISION |
 | Prices: the contract of an account, how a price is made in «جرّب طلباً», the three prices of each parcel of an order | built, over DECISION. Costs are read with `operational_costs` only, here and in the report |
-| The return of one parcel given to a company by hand (`WhoBringsItBack::choose()`) | **waits**: no part asks that service yet when goods come back, so a choice would be kept and never used |
-| Storage fees without a parcel, a choice for each account | **next**: waits for RUNNING |
+| The return or exchange of one parcel given to a company by hand, with the reason, and left to the rules again: on the page of the delivered parcel. `StepsOfAParcel::chooseWhoGoes()` keeps it under the name by which the next ask looks, so the ask reads it before the rules; choosing asks no company. Another company than the one that brought it is arranged there, and its number is written here. Only for companies whose steps are asked from that page | built, over DECISION |
+| Storage billed for no parcel: the choice is on the page of places (RUNNING); the page of an account shows this month and the last, and who bears it or why it stays one sum | built; an account that stood before has no such page, its storage is in the report |
 | A trial against a real company | not run: it needs an account of the owner |
 
 **First step for whoever goes on:** `app/Services/Fulfillment/Centre` for what the pages show, `app/Http/Controllers/Admin/Fulfillment/WhoShips` for what they take.
 
+## Questions for the owner
+
+- The page of a parcel shows what the carrier charged. For an account of a new company only who may read costs sees it. For Torod, the first account of M5AZN and OTO everybody who opens the page sees it, as before. Should the same right be asked there too?
+- An OTO account that had *settlement verified* ticked is closed for cash shared between several collectors until its role "cash at the door" is proved and given. The old tick is kept in its settings and read by nothing. Is the contract at hand to prove it?
+
 ## The way back
 
-Everything is off until the owner turns it on. In this order: switch the rules off on their page (`who_ships_status`), stop new bookings on the account, switch "separate permissions for shipping" and "sellers see the parcels of their orders" off. Orders then go the way they went, and parcels that were booked stay with their company. Nothing has to be deleted. `2027_09_15_100000_keep_the_draft_of_who_ships_for_whom` goes back by itself and takes only the draft with it. The apps read the new answers only where they are there, so either side can go first or back alone.
+Everything is off until the owner turns it on. In this order: switch the rules off on their page (`who_ships_status`), stop new bookings on the account, switch "separate permissions for shipping" and "sellers see the parcels of their orders" off. Orders then go the way they went, and parcels that were booked stay with their company. Nothing has to be deleted. `2027_09_15_100000_keep_the_draft_of_who_ships_for_whom` goes back by itself and takes only the draft with it. `2027_09_15_100100_keep_why_a_return_was_given_by_hand` takes back only the written reasons; without it the choice of a return is not offered. The apps read the new answers only where they are there, so either side can go first or back alone.
 
 ## Lines proposed for the guards
 
@@ -203,4 +213,9 @@ For the pages of Bosta and Flextock, Mylerz and the further accounts of M5AZN:
 - `StaffProductInventory`: `KeptByTheCompanyController` and `SuppliedGoodsController`, `SCOPED`, slice 6: every action is `shipping_account` in StaffIntegrationRoutes, the market of the account; a product is found by its code or out of the account's own list.
 - `StaffOrderInventory`: `FilesByHandController` and `CourierController`, `SCOPED`, slice 6: the same rule; each reads the parcels of that account only.
 - The document of the staff scopes lists `who-ships/{carrier}/{account}/kept`, `/kept/goods`, `/kept/goods/pair`, `/kept/goods/make`, `/goods` and `/goods/take/{item}` under the products.
-- `StaffSliceSixScreensTest` counts five controllers of `WhoShips` more; `WarehousesController` reads names of warehouses only and is `unavailable` to anybody who is restricted.
+- `StaffSliceSixScreensTest` counts six controllers of `WhoShips` more, `NeedsController` the last; `WarehousesController` reads names of warehouses only and is `unavailable` to anybody who is restricted.
+- `StaffOrderInventory`: `WishesOfAParcelController`, `SCOPED`, slice 6: one parcel by its order. The document of the staff scopes lists `fulfillments/{id}/wishes` and `who-ships/orders/{order}/make` under the orders, and `StaffSliceSixScreensTest` counts one controller more.
+- `StaffOrderInventory`: `WhoBringsItBackController` and `BookedThereController`, `SCOPED`, slice 6: one parcel by its order, and an order of the shop the account serves. The document of the staff scopes lists `fulfillments/{id}/back-with`, `who-ships/{carrier}/{account}/booked` and `/booked/{fulfillment}/code` under the orders, and `StaffSliceSixScreensTest` counts both.
+- `storefront-key-stored-readings.php`: `fulfillment-show.blade.php`, the market of the order, to ask who may read its costs; one reading more in `PageOfAnAccount` and in `_own-parcel.blade.php`.
+- `EveryColumnAddedToOurOwnTablesRollsBackTest`, `REACHES_OUR_OWN_TABLES`: `'2027_09_15_100100_keep_why_a_return_was_given_by_hand.php',` (its way back is driven in `APersonNamesWhoBringsGoodsBackTest`).
+- `storefront-key-stored-readings.php`: `PageOfWhatWasBookedThere.php`, the order of the shop an account serves; two readings more in `_own-parcel.blade.php`.

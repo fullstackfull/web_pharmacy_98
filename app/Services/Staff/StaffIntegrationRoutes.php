@@ -21,9 +21,11 @@ use App\Http\Controllers\Admin\Fulfillment\ProviderFulfillmentController;
 use App\Http\Controllers\Admin\Fulfillment\TorodMatchingController;
 use App\Http\Controllers\Admin\Fulfillment\WhoShips\AccountController;
 use App\Http\Controllers\Admin\Fulfillment\WhoShips\CompaniesController;
+use App\Http\Controllers\Admin\Fulfillment\WhoShips\BookedThereController;
 use App\Http\Controllers\Admin\Fulfillment\WhoShips\CourierController;
 use App\Http\Controllers\Admin\Fulfillment\WhoShips\FilesByHandController;
 use App\Http\Controllers\Admin\Fulfillment\WhoShips\KeptByTheCompanyController;
+use App\Http\Controllers\Admin\Fulfillment\WhoShips\NeedsController;
 use App\Http\Controllers\Admin\Fulfillment\WhoShips\RoadsController;
 use App\Http\Controllers\Admin\Fulfillment\CarrierStatementsController;
 use App\Http\Controllers\Admin\Fulfillment\ParcelStepsController;
@@ -40,12 +42,14 @@ use App\Http\Controllers\Admin\Accounting\OdooTaxReportController;
 use App\Http\Controllers\Admin\Accounting\OdooTaxRuleController;
 use App\Http\Controllers\Admin\Accounting\OdooTaxSourcesController;
 use App\Http\Controllers\Admin\Accounting\OdooTaxWhoController;
+use App\Http\Controllers\Admin\Accounting\OdooTradeController;
+use App\Http\Controllers\Admin\Fulfillment\WhoBringsItBackController;
+use App\Http\Controllers\Admin\Fulfillment\WishesOfAParcelController;
 use App\Http\Controllers\Admin\Odoo\Documents\DocumentChoiceController;
 use App\Http\Controllers\Admin\Odoo\Documents\OdooDocumentController;
 use App\Http\Controllers\Admin\Odoo\StockAndOrders\SaleSettingsController;
 use App\Http\Controllers\Admin\Odoo\StockAndOrders\SetAsideController;
 use App\Http\Controllers\Admin\Odoo\StockAndOrders\ShelfController;
-use App\Http\Controllers\Admin\Accounting\OdooTradeController;
 use App\Http\Controllers\Admin\MyFatoorah\SettingsController as MyFatoorahSettingsController;
 use App\Http\Controllers\Admin\Odoo\CentreController as OdooCentreController;
 use App\Http\Controllers\Admin\Odoo\ConnectionController as OdooShopConnectionController;
@@ -268,6 +272,11 @@ final class StaffIntegrationRoutes
             'lookForTheCourier' => ['shipping_account'],
             'callOff' => ['shipping_account'],
         ],
+        NeedsController::class => [
+            'show' => ['shipping_account'],
+            'terms' => ['shipping_account'],
+            'place' => ['shipping_account'],
+        ],
         CourierController::class => [
             'show' => ['shipping_account'],
             'ask' => ['shipping_account'],
@@ -312,6 +321,18 @@ final class StaffIntegrationRoutes
             'turn' => ['unavailable'],
             'goBack' => ['unavailable'],
             'choices' => ['unavailable'],
+        ],
+        WhoBringsItBackController::class => [
+            'choose' => ['fulfillment.route:id'],
+        ],
+        BookedThereController::class => [
+            'show' => ['shipping_account'],
+            'follow' => ['shipping_account'],
+            'code' => ['shipping_account'],
+        ],
+        WishesOfAParcelController::class => [
+            'write' => ['fulfillment.route:id'],
+            'make' => ['order.route:order'],
         ],
         ParcelsOfAnOrderController::class => [
             'show' => ['order.route:order'],
