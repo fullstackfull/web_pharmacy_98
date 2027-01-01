@@ -14,9 +14,9 @@
 | account of its own (GCC-21, `payment_gateway_accounts`) brings its own key and webhook secret, is
 | called on the host `account_hosts` lists for its country, and is charged in its market's currency.
 |
-| The gateway is OFF until the shop switches it on:
-|   1. the gateway's own `is_active` flag in the admin panel, with its key and, for real payments, its address, and
-|   2. this file's `enabled` (environment kill switch, MYFATOORAH_ENABLED), which ships ON here, so the panel alone decides.
+| The gateway is OFF until two independent switches are both on:
+|   1. this file's `enabled` (environment kill switch, MYFATOORAH_ENABLED), and
+|   2. the gateway's own `is_active` flag in the admin panel.
 |
 | The endpoint paths live here rather than in the client because MyFatoorah publishes v2 and v3
 | side by side and only some v3 paths are documented. A path that moves can be corrected by
@@ -69,7 +69,7 @@ return [
     | "off" (off, no, n, disabled, 0.0) into TRUE, so someone typing one in a hurry would switch it ON.
     | Here only true, 1, on and yes mean on; anything else, a typo included, means off.
     */
-    'enabled' => filter_var(env('MYFATOORAH_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+    'enabled' => filter_var(env('MYFATOORAH_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
 
     /*
     | A payment that has already been handed to MyFatoorah must stay verifiable even after the gateway
@@ -89,7 +89,7 @@ return [
     | production wants the first without the second — two hosts sweeping the same account would double
     | the provider reads to no purpose.
     */
-    'schedule_enabled' => filter_var(env('MYFATOORAH_SCHEDULE_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+    'schedule_enabled' => filter_var(env('MYFATOORAH_SCHEDULE_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
 
     /*
     | API hosts. MyFatoorah gives every country its own production host and one shared sandbox; an
