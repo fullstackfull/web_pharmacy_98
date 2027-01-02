@@ -39,9 +39,13 @@ class AppBuilderPagesTest extends TestCase
         Cache::flush();
         session(['local' => 'en']);
 
-        foreach (['theme_blocks', 'theme_sections', 'theme_versions', 'experience_pages', 'themes'] as $table) {
+        foreach (['theme_blocks', 'theme_sections', 'theme_versions', 'experience_pages', 'themes', 'business_settings'] as $table) {
             Schema::dropIfExists($table);
         }
+        // The boxes of a role ask the settings of the shop which doors it has open.
+        Schema::create('business_settings', function (Blueprint $table) {
+            $table->id(); $table->string('type'); $table->longText('value')->nullable(); $table->timestamps();
+        });
         Schema::create('themes', function (Blueprint $table) {
             $table->id(); $table->string('name'); $table->string('slug', 120)->unique();
             $table->boolean('is_active')->default(false); $table->boolean('is_system')->default(false);
