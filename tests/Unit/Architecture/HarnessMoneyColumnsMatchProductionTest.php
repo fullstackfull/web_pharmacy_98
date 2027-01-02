@@ -77,6 +77,7 @@ class HarnessMoneyColumnsMatchProductionTest extends TestCase
         // The wholesale groups this shop once had: made in 2026_08_09, taken away again in 2026_09_10 where they were empty.
         'customer_groups.default_discount_percent', 'customer_group_prices.discount_percent',
         'legal_entity_commission_invoices.tax_percent', 'profile_commission_lines.share_percent', 'profile_commission_rules.percent', 'profile_order_credits.share_percent',
+        'wholesale_groups.percent', 'wholesale_order_lines.percent',
     ];
 
     /** What a trait writes in a comment to say that a narrower declaration models an earlier state on purpose. */
@@ -162,6 +163,10 @@ class HarnessMoneyColumnsMatchProductionTest extends TestCase
         'tests/Support/Structure/TheInstallation.php' => [
             'count' => 1,
             'why' => 'it builds the tables of an installation from its own dump, and each amount has the precision the dump gives it',
+        ],
+        'tests/Support/BuildsOdooDocuments.php' => [
+            'count' => 1,
+            'why' => 'the tables come from whole-shop-structure.json, and an amount is declared decimal(30,12), wider than production',
         ],
     ];
 
