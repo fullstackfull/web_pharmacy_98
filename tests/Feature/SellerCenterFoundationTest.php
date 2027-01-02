@@ -361,7 +361,7 @@ class SellerCenterFoundationTest extends TestCase
         // error — an absent module is absent, not broken.
         $this->assertFalse(ModuleFlags::hasBatches(self::SELLER));
         $this->assertSame(
-            ['warehouses_enabled' => false, 'batches_enabled' => false],
+            ['warehouses_enabled' => false, 'product_cards' => false, 'batches_enabled' => false, 'suggested_orders_enabled' => false],
             ModuleFlags::forSeller(self::SELLER),
         );
     }

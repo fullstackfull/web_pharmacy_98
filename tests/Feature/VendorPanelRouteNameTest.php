@@ -28,7 +28,7 @@ class VendorPanelRouteNameTest extends TestCase
             $blade = (string) file_get_contents($file);
 
             foreach ($this->routeNames($blade) as $name) {
-                if ($this->isGuarded($blade, $name) || Route::has($name)) {
+                if ($this->isGuarded($blade, $name) || Route::has($name) || $this->isCompletedByThePage($name)) {
                     continue;
                 }
 
@@ -53,6 +53,13 @@ class VendorPanelRouteNameTest extends TestCase
         }
 
         $this->assertSame([], $missing, "these names do not exist:\n" . implode("\n", $missing));
+    }
+
+    /** A page that writes `'vendor.wholesale.' . $door` names a group of addresses: the group has to exist. */
+    private function isCompletedByThePage(string $name): bool
+    {
+        return str_ends_with($name, '.')
+            && array_filter(array_keys(Route::getRoutes()->getRoutesByName()), static fn (string $known): bool => str_starts_with($known, $name)) !== [];
     }
 
     /** The optional module a route name belongs to, or null when it belongs to the core panel. */
