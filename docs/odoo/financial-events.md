@@ -367,6 +367,8 @@ Each of these needs a decision of accounting, of tax or of the owner. None is gu
 | `category_shipping_costs` | A price or a rate offered. What was charged stands in the order. |
 | `commission_rules` | A rule. What it came to stands in `order_item_commissions` and in the ledger of the seller. |
 | `cross_border_shipping_rates` | A price or a rate offered. What was charged stands in the order. |
+| `customer_group_prices` | The prices of the first wholesale, which nothing reads any more. |
+| `customer_groups` | The prices of the first wholesale, which nothing reads any more. |
 | `deal_of_the_days` | A price or a rate offered. What was charged stands in the order. |
 | `delivery_syria_governorate_rates` | A price or a rate offered. What was charged stands in the order. |
 | `digital_product_variations` | A price or a rate offered. What was charged stands in the order. |

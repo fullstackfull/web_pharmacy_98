@@ -59,6 +59,8 @@ final class EventsOfTheOtherParts implements DeclaresFinancialEvents, StatesFact
             ...array_fill_keys(['analytics_daily', 'analytics_events', 'analytics_sessions', 'analytics_visitors', 'telemetry_daily', 'seller_insights', 'seller_sla_breaches', 'product_metrics'], $figure),
             ...array_fill_keys(['operational_cost_reconciliations', 'odoo_reconciliations', 'odoo_matching_items', 'odoo_matching_closing_items', 'odoo_matching_shares'], 'A comparison of records that have events of their own.'),
             ...array_fill_keys(['inventory_pools', 'inventory_source_policies', 'seller_pricing_policies', 'sellers', 'taxes', 'wholesale_groups'], $rule),
+            // Of this shop alone: made and taken away again by the migrations. A server where they held rows still has them.
+            ...array_fill_keys(['customer_group_prices', 'customer_groups'], 'The prices of the first wholesale, which nothing reads any more.'),
             'odoo_matching_limits' => 'How much of rounding may stand between two records. A limit.',
             'inventory_location_balances' => 'Pieces, not money. Their value stands in `inventory_cost_consumptions`.',
             ...array_fill_keys([
